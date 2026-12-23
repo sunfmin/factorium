@@ -16,8 +16,10 @@ use std::path::Path;
 use std::time::{Duration, SystemTime};
 
 use factorium_domain::checkout::Checkout;
-use factorium_domain::daemon::{Daemons, GateLacks, NoteGateLacks, NoteGlobalSync, NoteRole, RoleChecked, daemon_id};
-use factorium_domain::needs::{CHECK_LIMIT_S, GateLack, Lacking, RECHECK_S};
+use factorium_domain::daemon::{
+    CHECK_LIMIT_S, Daemons, GateLack, GateLacks, Lacking, NoteGateLacks, NoteGlobalSync, NoteRole, RECHECK_S,
+    RoleChecked, SAID_LINES, daemon_id,
+};
 use factorium_host::rolesmith::{RECORD, Rolesmith};
 use factorium_host::{Priority, Ran};
 use serde_json::{Value, json};
@@ -346,7 +348,7 @@ pub(crate) struct Repairing(pub(crate) String, pub(crate) Task<Ran>);
 /// What a probe, a repair or a gate need's check said, as a finding quotes it: its last lines.
 fn said(ran: &Ran, limit: Duration) -> String {
     let lines: Vec<&str> = ran.said.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
-    let last = lines[lines.len().saturating_sub(factorium_domain::needs::SAID_LINES)..].join(" / ");
+    let last = lines[lines.len().saturating_sub(SAID_LINES)..].join(" / ");
     match (ran.timed_out, ran.code) {
         (true, _) => format!("it ran past {} s: {last}", limit.as_secs()),
         (false, Some(code)) => format!("exit {code}: {last}"),

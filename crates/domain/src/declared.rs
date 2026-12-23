@@ -41,7 +41,7 @@ pub struct Gate {
     pub left_out: BTreeMap<String, String>,
     /// Held besides `host`, all at once ([`Gate::holds`]).
     pub resources: Vec<String>,
-    /// What it needs of the host, by name: the command that checks it ([`crate::needs::GateLack`]).
+    /// What it needs of the host, by name: the command that checks it ([`crate::daemon::GateLack`]).
     pub needs: BTreeMap<String, String>,
 }
 

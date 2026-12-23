@@ -8,7 +8,6 @@ use serde::{Deserialize, Serialize};
 
 use std::collections::BTreeMap;
 
-use crate::needs::{GateLack, Lacking};
 use crate::settings::{Setting, Settings, Time};
 use crate::watch::Found;
 use crate::when::minutes;
@@ -229,6 +228,90 @@ pub struct Daemon {
 
 /// What this host lacks of each checkout's `[gate.needs]`, by its name.
 pub type GateLacks = BTreeMap<String, Vec<GateLack>>;
+
+/// One thing a role needs that this host lacks, as rolesmith names it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Lack {
+    /// `program` or `entry` (an optokens Secret, as rolesmith names it).
+    pub kind: String,
+    pub name: String,
+    pub reason: String,
+    /// The command that fixes it.
+    pub fix: String,
+}
+
+/// What a role directory lacks, as its last check found: each thing rolesmith names, and why
+/// the check or install failed, where one did.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Lacking {
+    pub lacks: Vec<Lack>,
+    /// What rolesmith said where it named nothing: its install failed, or it could not check.
+    pub failed: Option<String>,
+}
+
+impl Lacking {
+    /// Whether an install may give what it lacks: a program, never an entry, and not the same
+    /// lack an install already left so.
+    pub fn to_install(&self, before: Option<&Lacking>) -> bool {
+        self.lacks.iter().any(|l| l.kind == "program") && before.is_none_or(|b| b.lacks != self.lacks)
+    }
+
+    /// What it lacks, each thing with why: one line for the watch.
+    pub fn what(&self) -> String {
+        let mut said: Vec<String> =
+            self.lacks.iter().map(|l| format!("{} `{}` ({})", l.kind, l.name, l.reason)).collect();
+        said.extend(self.failed.iter().map(|f| format!("rolesmith: {f}")));
+        said.join("; ")
+    }
+
+    /// The fixes rolesmith gives, each once, in its order.
+    fn fixes(&self) -> Vec<String> {
+        let mut fixes = Vec::new();
+        for l in &self.lacks {
+            if !fixes.contains(&l.fix) {
+                fixes.push(l.fix.clone());
+            }
+        }
+        fixes
+    }
+}
+
+/// How long one gate-need check runs before it counts as failed, s.
+pub const CHECK_LIMIT_S: u64 = 60;
+/// How long what gate-need checks found is trusted while a gate asks, and kept once none does, s.
+pub const RECHECK_S: i64 = 60;
+/// How many of the last lines a gate-need check printed a finding quotes.
+pub const SAID_LINES: usize = 3;
+
+/// One of a checkout's `[gate.needs]` that this host lacks (ADR 0075).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GateLack {
+    pub name: String,
+    /// How its check failed and the last lines it said: how to fix it.
+    pub said: String,
+}
+
+impl GateLack {
+    fn found(&self, checkout: &str) -> Found {
+        let GateLack { name, said } = self;
+        Found::new(
+            format!("need:{checkout}:{name}"),
+            format!(
+                "this host lacks `{name}`, which the gate of {checkout} needs ([gate.needs] in its factorium.toml), so \
+                 its landings and promotion wait, none of them red for it: {said}"
+            ),
+            format!(
+                "do what its check says: {said}. It is checked again while a gate waits for it, and the gate starts \
+                 once it passes; where the check itself is wrong, fix it in the repo's factorium.toml"
+            ),
+        )
+    }
+}
+
+/// The names of `lacks`, as one line.
+pub fn lacks_named(lacks: &[GateLack]) -> String {
+    lacks.iter().map(|l| l.name.as_str()).collect::<Vec<_>>().join(", ")
+}
 
 #[derive(Serialize, Deserialize)]
 #[serde(tag = "type", content = "data")]

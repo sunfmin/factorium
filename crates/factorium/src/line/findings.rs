@@ -5,11 +5,11 @@ use std::collections::BTreeMap;
 
 use factorium_domain::checkout::Checkout;
 use factorium_domain::daemon::{Daemon, Daemons, daemon_id};
+use factorium_domain::daemon::{GateLack, lacks_named};
 use factorium_domain::heavy::Queue;
 use factorium_domain::idle::{Idle, Idles, Run, idle_id};
 use factorium_domain::issue::{self, IssueRef, Status};
 use factorium_domain::line::{self, Line, Lines, Stalls};
-use factorium_domain::needs::{self, GateLack};
 use factorium_domain::settings::{Settings, Time};
 use factorium_domain::stack::{Stack, Stacks, stack_id};
 use factorium_domain::watch::Found;
@@ -53,7 +53,7 @@ fn stacked(stack: &Stack, worker: Uuid, queue: &Queue, lacks: &[GateLack]) -> Va
         }
         (None, None, Some(e)) if let Some(r) = queue.full_for(e) => format!("its gate waits for {r}"),
         (None, None, None) if !lacks.is_empty() => {
-            format!("its gate waits for what this host lacks: {}", needs::named(lacks))
+            format!("its gate waits for what this host lacks: {}", lacks_named(lacks))
         }
         (None, None, Some(_)) => "its gate waits its turn in the heavy queue".into(),
         (None, None, None) => "its gate waits to be asked for: the heavy queue holds no entry of it".into(),
