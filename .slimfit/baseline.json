@@ -2502,14 +2502,6 @@
     },
     {
       "suite": "rust",
-      "file": "crates/factorium/src/lib.rs",
-      "prod_lines": 292,
-      "commits_90d": 84,
-      "commits_total": 84,
-      "reason": "Kept again (factorium#487): the root module is App's few private primitives (open, submit/decide, state, rows, settings, checkout, declared) plus two registries. Of the 86 commits, the lines that change are .command/.aggregate lines in model(), which docs/adr/0001 keeps beside Engine::new on purpose (Model is factum's engine type, the domain stays on factum-core), mod lines for new modules, and one field each in Memory, the daemon process's in-memory state, read by ~12 modules (heavy, swap, line/*, session/outbox, workdir, upgrade). Each field is owned by one feature; nesting them into per-module structs or moving Memory into daemon.rs would relocate the same lines without hiding anything, since App's methods in those modules would still reach through it. No pass-through, no tests reaching past the interface (the 3 tests are of read_state)."
-    },
-    {
-      "suite": "rust",
       "file": "crates/domain/src/issue.rs",
       "prod_lines": 714,
       "commits_90d": 48,
@@ -2779,6 +2771,14 @@
       "commits_90d": 27,
       "commits_total": 27,
       "reason": "The tick and between-tick pass use hear and a cheap any_heard probe. Supervision, missed-message listing, deduplication, card checks and applying commands stay together. The probe avoids an idle store read, and only the tick restarts listeners. Scenarios exercise both through daemon behavior."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/factorium/src/lib.rs",
+      "prod_lines": 364,
+      "commits_90d": 172,
+      "commits_total": 172,
+      "reason": "Root module of App: holds mod declarations, model() command/aggregate registrations (ADR 0001 keeps Model beside Engine::new), daemon Memory fields owned by feature modules, and App's core primitives (open, submit/decide, state, rows, settings, checkout, declared_at). Churn is new commands and module folds landing in their one home; no shallow pass-throughs or tests reaching past App."
     }
   ],
   "kept_spans": [
