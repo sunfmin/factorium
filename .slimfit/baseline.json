@@ -2357,6 +2357,54 @@
       "test": "factorium::scenarios::mutants::a_worktree_set_aside_by_a_daemon_that_died_is_removed_by_the_next",
       "hash": "93d754b0a1c2642f",
       "reason": "only it has the daemon die between a close's setting the worktree aside and its removal"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::down::a_gate_asking_for_a_resource_down_waits_while_its_repair_runs_and_lands_once_it_is_up",
+      "hash": "a8c6bbbc3b618288",
+      "reason": "only it has a landing's gate ask for the resource, and land once it is repaired"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::down::a_resource_its_repair_leaves_down_or_that_declares_none_is_named_so_and_repaired_at_most_once",
+      "hash": "3816400ba0a58b04",
+      "reason": "only it asserts what is said of a resource whose repair fails, and of one that declares none"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::down::a_resource_down_past_the_down_bound_under_a_holder_is_not_repaired_until_it_ends",
+      "hash": "f90f9d9eec2030ca",
+      "reason": "only it has a holder outlast the down bound with nobody asking"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::down::a_repair_past_the_down_bound_that_leaves_it_down_runs_once_in_the_episode",
+      "hash": "4fbb82af052c5b41",
+      "reason": "only it asserts that a failed repair nobody asked for runs once in an episode"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::down::a_resource_down_with_nobody_asking_stays_down_quietly_until_an_entry_asks_for_it",
+      "hash": "ce240b7f953ecd4d",
+      "reason": "only it counts the failed probes before anyone asks, and the repair at the first ask"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::down::a_resource_down_under_a_holder_is_left_to_the_watch_and_repaired_once_it_ends",
+      "hash": "54dc20613d4ce72a",
+      "reason": "only it has an asker wait behind a holder of a resource that is down"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::down::a_probe_that_fails_twice_and_then_passes_runs_no_repair_and_what_waits_for_it_starts",
+      "hash": "6280dfa753f9192c",
+      "reason": "only it asserts that a probe that passes starts the count again, with no repair"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::down::the_count_of_failed_probes_survives_a_restart_of_the_daemon",
+      "hash": "542d08d31bacbcf4",
+      "reason": "only it restarts the daemon between two failed probes"
     }
   ],
   "kept_files": [
