@@ -1,12 +1,12 @@
 {
   "suites": {
     "rust": {
-      "prod_lines": 30682,
-      "test_lines": 35576,
-      "tests": 1098,
+      "prod_lines": 30711,
+      "test_lines": 35585,
+      "tests": 1097,
       "failures": 0,
       "test_seconds": 186.755,
-      "covered_lines": 19402,
+      "covered_lines": 19424,
       "uncovered_lines": 107
     }
   },
@@ -2150,12 +2150,6 @@
     },
     {
       "suite": "rust",
-      "test": "factorium::scenarios_owner::feishu_answers::a_listing_feishu_holds_holds_no_tick_and_the_answer_it_lists_is_handled_once_it_answers",
-      "hash": "ddfd7d0828c0f8f9",
-      "reason": "It checks a held listing blocks no tick, runs one at a time, and logs slow; the other faults reply-refused on a quoted reply: conflicting mocks and outcomes."
-    },
-    {
-      "suite": "rust",
       "test": "factorium::scenarios_owner::feishu_answers::another_operator_a_repeated_event_an_unknown_act_and_a_stale_button_change_nothing",
       "hash": "06462590c4716388",
       "reason": "It checks non-owner taps, unknown acts, cross-card acts, out-of-order timestamps, duplicate events, and partial disk failure; the other faults answer-refused on one valid tap: different cases."
@@ -2261,18 +2255,6 @@
       "test": "factorium::scenarios_host::limit::a_reset_at_a_time_of_day_alone_is_its_next_on_the_host_s_clock",
       "hash": "6a3a98cc44099fe9",
       "reason": "Direct clock checks include equality and tomorrow across a Tokyo midnight. The worker scenario exercises one later reset only, and cannot distinguish an equal wall time from one already past on that setup."
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios_host::global_sync::a_global_sync_retry_waits_out_a_swap_drain_and_clears_after_restart",
-      "hash": "8f6ce44414d86557",
-      "reason": "A swap held by an upgrade must drain past the retry deadline with no calls and recover the persisted failure in a fresh App. The uninterrupted daemon must start a retry at the deadline and hold restart while it runs."
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios_host::global_sync::a_failed_global_sync_retries_beside_the_ticks_and_clears_without_another_cut_or_promotion",
-      "hash": "af4335ba402fbdfe",
-      "reason": "The retry test needs a failed install-time sync, a paused second failure, two timed retry windows and a count of calls after recovery. The TMPDIR sweep checks the exact contents left after a clean worker teardown. Adding in-flight programs would obscure which cleanup or retry failed."
     },
     {
       "suite": "rust",
@@ -2763,8 +2745,8 @@
   "mutants_from": "aecedfe95ea64c2ffd1051647d481738087a510c",
   "measured": {
     "rust": {
-      "uncovered_lines": 295,
-      "test_seconds": 833.68
+      "uncovered_lines": 275,
+      "test_seconds": 917.724
     }
   }
 }
