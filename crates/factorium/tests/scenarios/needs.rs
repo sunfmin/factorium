@@ -242,3 +242,22 @@ async fn a_role_check_that_exits_without_json_reports_its_error_or_its_silence()
         assert!(found["what"].as_str().unwrap().ends_with(why), "{found}");
     }
 }
+
+/// A role checked as Homebrew has rolesmith unlinked is checked again once the install ends.
+#[tokio::test]
+async fn a_role_checked_as_brew_installs_rolesmith_is_checked_again_and_lacks_nothing() {
+    let w = World::new();
+    w.checkout("web").await;
+    w.kit().await;
+    let dir = role(&w, "ios", true);
+    let on = On { role: Some(dir.clone()), account: None, model: None };
+    w.app.issue_add_on("web", "One", "body", None, &[], on).await.unwrap();
+    w.installed_at_the_first_wait("rolesmith");
+    let n = ran_so_far(&w);
+    assert_eq!(started(&tick_checking(&w).await), None);
+    assert_eq!(rolesmith_ran(&w, n), vec![format!("doctor --project {dir} --json"); 2]);
+    // The install changed what PATH holds: checked once more, then it starts.
+    assert_eq!(started(&tick_checking(&w).await), None);
+    assert_eq!(started(&w.tick().await), Some(json!("web#1")));
+    assert_eq!(w.recorded("RoleChecked"), 0, "no lack was recorded");
+}

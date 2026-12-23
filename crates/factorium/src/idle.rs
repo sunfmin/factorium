@@ -82,7 +82,7 @@ impl OnEnded for Running {
 
 impl App {
     /// The running idle work, if any: recorded once it ended; unrecorded if
-    /// it was unqueued, or gave way as the host is no longer idle, the `live` workers busy.
+    /// it was unqueued, is red as an install ran ([`App::spoilt`]), or gave way as the host is no longer idle, the `live` workers busy.
     pub(crate) async fn idle_check(&self, live: &[WorkerRow]) -> Answer<Option<Value>> {
         let workers: Vec<_> = live.iter().map(|w| w.state.status).collect();
         let busy = heavy::working(&workers).is_err();
@@ -90,7 +90,13 @@ impl App {
             return Ok(None);
         };
         match ended {
-            Ok(done) => self.idle_ran(idle, Ok(done.rans)).await.map(Some),
+            Ok(done) => match self.spoilt(&idle.dir, &done) {
+                Some(why) => {
+                    self.work_dir_ended(&idle);
+                    Ok(Some(json!({ "idle": idle.checkout, "tip": idle.tip, "yielded": why })))
+                }
+                None => self.idle_ran(idle, Ok(done.rans)).await.map(Some),
+            },
             Err(ends) => {
                 self.work_dir_ended(&idle);
                 Ok(Some(json!({ "idle": idle.checkout, "tip": idle.tip, "yielded": ends.to_string() })))

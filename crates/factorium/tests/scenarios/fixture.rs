@@ -40,7 +40,12 @@ mod trace;
 mod world;
 
 pub use binary::*;
-pub use fakes::{FakeHost, backend::*, brew::link_bin, lark::OWNER};
+pub use fakes::{
+    FakeHost,
+    backend::*,
+    brew::{installing, link_bin, unlinked},
+    lark::OWNER,
+};
 pub use feishu::*;
 pub use heavy::*;
 pub use kept_trace::*;

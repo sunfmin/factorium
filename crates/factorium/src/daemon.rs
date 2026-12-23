@@ -202,6 +202,9 @@ pub(crate) fn contained<T>(
 /// A tick's last step: whether to swap to the linked binary, and its proof.
 const PROVING: &str = "proving the binary";
 
+/// The span over which a tick's failures on an install are counted together, ms.
+const AGAIN_WITHIN_MS: i64 = 10 * 60_000;
+
 impl App {
     pub(crate) async fn listed(&self) -> Answer<Vec<Checkout>> {
         self.rows(tracker::listed()).await
@@ -241,7 +244,7 @@ impl App {
             (t.steps, t.longest) = (steps.all, longest);
         }
         let failed = match &done {
-            Ok(t) => Some(self.failed_still(&t.failed).await),
+            Ok(t) => Some(self.failed_still(&self.not_installs(start, &t.failed).await).await),
             Err(_) => None,
         };
         let noted = self.submit::<NoteTick>(Ticked { error, slow, failed }).await;
@@ -253,6 +256,20 @@ impl App {
             }
         }
         noted.and(done)
+    }
+
+    /// Those of `failed`, a tick's begun at `start`, to be judged: one an install is why of is
+    /// tried again by a later tick, unless it stands already or so many went so within
+    /// [`AGAIN_WITHIN_MS`] ([`App::tries_again`]). A tick without one ends no count: the next try
+    /// may still run beside it.
+    async fn not_installs(&self, start: i64, failed: &[Failed]) -> Vec<Failed> {
+        let standing = self.state::<Daemons>(daemon::daemon_id()).await.unwrap_or_default().failed;
+        let stands = |f: &Failed| standing.iter().any(|s| (&s.checkout, &s.kind) == (&f.checkout, &f.kind));
+        let brew = self.host.brew();
+        let judged = |f: &&Failed| stands(f) || brew.installed_over(start, &f.error).is_none();
+        let judged: Vec<_> = failed.iter().filter(judged).cloned().collect();
+        let spent = judged.len() < failed.len() && !self.tries_again("", &(start / AGAIN_WITHIN_MS).to_string());
+        if spent { failed.to_vec() } else { judged }
     }
 
     /// What a tick that could not carry on `now` leaves standing: that, and what the one before it

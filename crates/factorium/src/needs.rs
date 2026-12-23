@@ -21,7 +21,7 @@ use factorium_domain::daemon::{
     RoleChecked, SAID_LINES, daemon_id,
 };
 use factorium_host::rolesmith::{RECORD, Rolesmith};
-use factorium_host::{Priority, Ran};
+use factorium_host::{Host, Priority, Ran};
 use serde_json::{Value, json};
 
 use crate::beside::{Task, Work};
@@ -65,13 +65,21 @@ fn changed(p: &Path) -> Option<SystemTime> {
     std::fs::metadata(p).and_then(|m| m.modified()).ok()
 }
 
+/// `rolesmith source update && rolesmith sync --global`, past an install that has a program it
+/// needs missing. Blocks.
+pub(crate) fn sync_global(host: &dyn Host) -> Result<(), String> {
+    host.brew().past_installs(|| Rolesmith(host.programs()).sync_global(), |synced| synced.clone().err())
+}
+
 /// Checks `dir`, installs a program it lacks, unless an install already left the same lack
-/// (`before`), and checks again: what it lacks after.
-fn check_role(rolesmith: &Rolesmith, dir: &str, before: Option<&Lacking>) -> Option<Lacking> {
-    let mut lacking = rolesmith.doctor(dir);
+/// (`before`), and checks again: what it lacks after. A check waits out another's install.
+fn check_role(host: &dyn Host, dir: &str, before: Option<&Lacking>) -> Option<Lacking> {
+    let rolesmith = Rolesmith(host.programs());
+    let doctor = || host.brew().past_installs(|| rolesmith.doctor(dir), |l| l.as_ref().map(Lacking::what));
+    let mut lacking = doctor();
     if lacking.as_ref().is_some_and(|l| l.to_install(before)) {
         let failed = rolesmith.install(dir).err();
-        lacking = rolesmith.doctor(dir).map(|after| match failed {
+        lacking = doctor().map(|after| match failed {
             Some(why) => Lacking { failed: Some(format!("`rolesmith tool install` failed: {why}")), ..after },
             None => after,
         });
@@ -97,7 +105,7 @@ impl App {
         if due && !self.beside_any::<RoleCheck>(|c| c.dir == dir) {
             let before = self.state::<Daemons>(daemon_id()).await?.roles.remove(dir);
             let (host, d) = (self.host.clone(), dir.to_string());
-            let task = Task::blocking(move || check_role(&Rolesmith(host.programs()), &d, before.as_ref()));
+            let task = Task::blocking(move || check_role(host.as_ref(), &d, before.as_ref()));
             self.beside_add(Work::RoleCheck(RoleCheck { dir: dir.into(), at: self.now(), stamp, task }));
         }
         Ok(ready_at.is_some())
@@ -151,9 +159,7 @@ impl App {
             return Ok(None);
         }
         let host = self.host.clone();
-        self.beside_add(Work::GlobalSync(GlobalSyncing(Task::blocking(move || {
-            Rolesmith(host.programs()).sync_global()
-        }))));
+        self.beside_add(Work::GlobalSync(GlobalSyncing(Task::blocking(move || sync_global(host.as_ref())))));
         Ok(Some(json!({ "syncing": true })))
     }
 }
@@ -177,10 +183,13 @@ pub(crate) struct GateCheck {
     pub(crate) task: Task<Vec<GateLack>>,
 }
 
-/// Runs each check of `needs` in `dir`: those that fail, with what each said. Blocks.
-fn check_gate(dir: &Path, needs: &BTreeMap<String, String>) -> Vec<GateLack> {
+/// Runs each check of `needs` in `dir`, past an install that has its program missing: those that
+/// fail, with what each said. Blocks.
+fn check_gate(host: &dyn Host, dir: &Path, needs: &BTreeMap<String, String>) -> Vec<GateLack> {
     let limit = Duration::from_secs(CHECK_LIMIT_S);
-    let ran = needs.iter().map(|(name, line)| (name, shell(dir, line.clone(), limit)()));
+    let fault = |ran: &Ran| (!ran.ok && !ran.timed_out).then(|| ran.said.clone());
+    let check = |line: &String| host.brew().past_installs(|| shell(dir, line.clone(), limit)(), fault);
+    let ran = needs.iter().map(|(name, line)| (name, check(line)));
     ran.filter(|(_, ran)| !ran.ok).map(|(name, ran)| GateLack { name: name.clone(), said: said(&ran, limit) }).collect()
 }
 
@@ -205,8 +214,8 @@ impl App {
             return Ok(true);
         }
         let run = || {
-            let (dir, needs) = (dir.to_path_buf(), needs.clone());
-            Task::blocking(move || check_gate(&dir, &needs))
+            let (host, dir, needs) = (self.host.clone(), dir.to_path_buf(), needs.clone());
+            Task::blocking(move || check_gate(host.as_ref(), &dir, &needs))
         };
         if by_hand {
             let lacks = run().result().await.unwrap_or_else(panicked);

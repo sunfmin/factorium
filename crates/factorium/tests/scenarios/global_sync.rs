@@ -191,3 +191,30 @@ async fn a_global_sync_retry_waits_out_a_swap_drain_and_clears_after_restart() {
     assert_eq!(rolesmith_ran(&w, n), SYNC);
     assert_eq!(w.finding("rolesmith:global").await, None);
 }
+
+/// Homebrew unlinks rolesmith's keg before it links the new one: a sync that finds it missing then
+/// is that install's, tried again beside the tick, and nothing is recorded of it.
+#[tokio::test]
+async fn a_sync_that_finds_rolesmith_missing_as_brew_installs_it_is_tried_again_and_is_no_finding() {
+    let w = World::new();
+    library(&w, "lore").await;
+    w.installed_at_the_first_wait("rolesmith");
+    let n = ran_so_far(&w);
+    let lines = w.lands("lore", 1, "a").await.tick.lines;
+    let promoted = lines.iter().find(|l| l["promoted"] == "lore").expect("promoted");
+    assert!(promoted["global_sync"].is_null(), "{promoted}");
+    assert_eq!(rolesmith_ran(&w, n), [SYNC[0], SYNC[0], SYNC[1]], "missing once, then synced");
+    assert_eq!((w.recorded("GlobalSynced"), w.finding("rolesmith:global").await), (0, None));
+}
+
+#[tokio::test]
+async fn a_sync_that_finds_rolesmith_missing_with_no_install_under_way_is_a_finding_at_once() {
+    let w = World::new();
+    library(&w, "lore").await;
+    w.host.missing.lock().unwrap().push("rolesmith".into());
+    let n = ran_so_far(&w);
+    w.lands("lore", 1, "a").await;
+    assert_eq!(rolesmith_ran(&w, n), [SYNC[0]], "tried once");
+    let found = w.finding("rolesmith:global").await.expect("a finding");
+    assert!(found["what"].as_str().unwrap().contains("`rolesmith source update` failed: not found"), "{found}");
+}

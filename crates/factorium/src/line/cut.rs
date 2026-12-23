@@ -12,11 +12,12 @@ use factorium_domain::line_id;
 use factorium_domain::settings::{Settings, Time};
 use serde_json::{Value, json};
 
-use factorium_host::{Git, Host, Ran, Rolesmith};
+use factorium_host::{Git, Host, Ran};
 
 use super::{Record, Stage, Synced};
 use crate::beside::Task;
 use crate::heavy::Job;
+use crate::needs::sync_global;
 use crate::{Answer, App, LineDir, fail};
 
 /// A cut whose steps passed, finished beside the daemon's ticks: its tag pushed, its formula
@@ -110,7 +111,7 @@ fn install(
     };
     // The tap brew's clone holds moved with the install: its agent tools reach this host's global
     // file, whether or not the binary proves.
-    let synced = Some(Rolesmith(host.programs()).sync_global());
+    let synced = Some(sync_global(host));
     Finished { made: made.map(|()| (tagged, Some(formula), newer)), synced }
 }
 
