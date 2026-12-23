@@ -298,6 +298,9 @@ struct Memory {
     /// it owes no record, or its listing failed. A promotion waiting its turn does not list the
     /// same tip again.
     listed: std::collections::BTreeMap<String, (String, String)>,
+    /// The tip each checkout's promotion last listed again as an install had slimfit missing, and
+    /// how many times.
+    relisted: std::collections::BTreeMap<String, (String, u32)>,
     /// When each checkout's fetch was collected (ms), and the error that refuses tip reads
     /// until its next successful fetch.
     last_fetch: std::collections::BTreeMap<String, (i64, Option<String>)>,

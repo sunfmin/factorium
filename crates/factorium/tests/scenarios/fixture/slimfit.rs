@@ -24,6 +24,8 @@ pub struct FakeSlimfit {
     /// Whole command line, else `check --growth` for a `--growth` check, else
     /// subcommand, to what it prints.
     pub answers: BTreeMap<String, String>,
+    /// Not on PATH: no command of it starts.
+    pub missing: bool,
     function_refused: bool,
 }
 
@@ -48,6 +50,10 @@ impl StandIn for Mutex<FakeSlimfit> {
             if let Some(run) = hook {
                 run();
             }
+        }
+        if self.lock().unwrap().missing {
+            let err = "slimfit: No such file or directory (os error 2)".into();
+            return Said { ok: false, out: String::new(), err };
         }
         let said = &self.lock().unwrap().answers;
         // A refusal is printed as slimfit prints one: `{"error": …}`, exit 2.

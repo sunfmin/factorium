@@ -17,11 +17,13 @@ Each worker picked and ran its change's mutants before `done`: 21 of 86,
 - Before a promotion's slow gate, the daemon asks slimfit's listing of the
   range since the base (`slimfit check --mutants --target <it>`): git
   alone, not a test run. A range that adds source lines or removes tests
-  with no record owes one: the daemon files one issue, "Mutants of
+  with no record of its own owes one: the daemon files one issue, "Mutants of
   <base>..<tip>", task `promotion-mutants`, which starts ahead of the
   ordinary issues, behind the urgent. Its worker picks over the range
   (`worker pick-mutants --target <base>`), kills or loosens each survivor,
   and lands the tests and the record on their fast gate.
+- A record is a range's own when its tree holds a landing of the range:
+  the range before's may land in this one.
 - A checkout at its `workers_per_checkout` does not hold that issue;
   admission does
   ([ADR 0016](0016-a-checkout-runs-at-most-workers-per-checkout.md)).
@@ -31,25 +33,23 @@ Each worker picked and ran its change's mutants before `done`: 21 of 86,
   The issue stays open, for the range it was filed for; one is open per
   checkout at a time, so a later promotion files none while it is.
 - It closes, its worker ending, once origin's base, as fetched, holds its
-  range's tip and a record a commit since the range's base added in
-  `.slimfit/mutants/` (another host of the same repo recorded and
-  promoted it); the reason names that commit.
+  range's tip and a record of its own (another host recorded and promoted
+  it); the reason names that commit.
 - A promotion by hand goes on whatever is owed.
 - A listing that fails (slimfit refuses it, cannot start, or answers no
   listing) holds the promotion back no more than a survivor would: it goes
   on, once, and the tip is not listed again while its slow gate waits its
   turn. The range it went on past, and what slimfit said, is kept on the
   checkout's line: a doctor finding until a later listing succeeds or
-  `slimfit.toml` no longer sets `mutants_target`. No gate runs the
-  listing, so nothing else would show it (the owner agreed to a doctor
-  finding).
+  `slimfit.toml` no longer sets `mutants_target` (no gate would show it).
+- A listing that found a program missing as Homebrew installed it is
+  listed again, at most ten times a tip.
 - `doctor`'s `mutants` names each promotion waiting so, its issue and when
   the wait ends.
 
 ## Consequences
 
 - The fast gate's `slimfit check` no longer holds a landing's record.
-- One picker sees the whole range, so it can spread picks across it;
-  `picks_max` stays at slimfit's default until slimfit drops the cap.
+- One picker sees the whole range and spreads picks over it.
 - A range that removes tests makes slimfit measure the base tree once
   while listing.

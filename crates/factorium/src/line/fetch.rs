@@ -127,8 +127,8 @@ impl App {
     }
 
     /// `c`'s open mutants issue, closed once origin's base, as just fetched, holds its range's tip
-    /// and a record a commit since its base added, as slimfit's listing of the range there counts
-    /// its `records`: its worker and its run end. Answers what it closed.
+    /// and a record made of that range ([`Git::recorded_of`]): its worker and its run end.
+    /// Answers what it closed.
     async fn close_recorded(&self, c: &Checkout) -> Answer<Option<Value>> {
         let Some(Awaited { number, range: Some((from, tip)), .. }) =
             self.state::<Lines>(line_id(&c.name)).await?.awaited
@@ -139,7 +139,8 @@ impl App {
         if self.issue(&c.name, number).await?.status == Status::Closed || !git.is_ancestor(&tip, &base) {
             return Ok(None);
         }
-        let Some(record) = git.first_added(&from, &base, mutants::RECORDS).map_err(fail("git"))? else {
+        let added = git.added(&from, &base, mutants::RECORDS).map_err(fail("git"))?;
+        let Some(record) = added.into_iter().find(|(_, file)| git.recorded_of((&from, &tip), &base, file)) else {
             return Ok(None);
         };
         let range = format!("{from}..{tip}");
