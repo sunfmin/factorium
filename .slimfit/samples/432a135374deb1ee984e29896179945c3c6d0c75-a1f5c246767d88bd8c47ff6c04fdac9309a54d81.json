@@ -1,0 +1,39 @@
+{
+  "tip": "432a135374deb1ee984e29896179945c3c6d0c75",
+  "from": "a1f5c246767d88bd8c47ff6c04fdac9309a54d81",
+  "pool": 6,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/workdir.rs:556:9: replace App::reclaim -> Vec<Value> with vec![]",
+        "outcome": "killed",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/daemon.rs:289:9: replace App::pass -> Answer<Tick> with Answer::new(Default::default())",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/daemon.rs:289:9: replace App::pass -> Answer<Tick> with Answer::from(Default::default())",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/daemon.rs:289:9: replace App::pass -> Answer<Tick> with Answer::new()",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/workdir.rs:556:9: replace App::reclaim -> Vec<Value> with vec![Default::default()]",
+        "outcome": "killed",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/daemon.rs:289:9: replace App::pass -> Answer<Tick> with Answer::from_iter([Default::default()])",
+        "outcome": "unviable",
+        "at": "2:9"
+      }
+    ]
+  }
+}
