@@ -547,6 +547,25 @@ impl App {
         Ok(())
     }
 
+    /// Frees disk: the build caches of the line's jobs, rebuilt when next needed, each renamed into
+    /// the trash and deleted beside the ticks. A later tick finds none it took. A running job's are
+    /// in its work dir, not here; one starting or ending now moves each by a rename too, so a cache
+    /// goes whole to one of the two. One that cannot be renamed is left, never deleted in place: its
+    /// delete would hold the tick, and follow it into the work dir of a job that starts meanwhile.
+    pub(crate) fn reclaim(&self) -> Vec<Value> {
+        let (dirs, caches) = (self.dirs(""), self.data().caches());
+        let kinds = LineDir::ALL.into_iter().filter_map(|k| std::fs::read_dir(caches.join(k.name())).ok());
+        let kept = kinds.flat_map(|d| d.flatten()).map(|e| e.path()).filter(|p| p.is_dir());
+        kept.map(|cache| match dirs.trash(&cache) {
+            Ok(trash) => {
+                self.delete_beside(trash);
+                json!({ "cache": cache, "reclaimed": true })
+            }
+            Err(e) => json!({ "cache": cache, "error": e.to_string() }),
+        })
+        .collect()
+    }
+
     /// Deletes what is at `trash` beside the ticks: files alone, no worktree of a backend's.
     fn delete_beside(&self, trash: PathBuf) {
         let ending =

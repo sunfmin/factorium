@@ -8,9 +8,9 @@
 use std::path::{Path, PathBuf};
 
 use factorium_host::{Backend, DEFAULT_BACKEND};
-use serde_json::Value;
+use serde_json::{Value, json};
 
-use crate::fixture::{BackendCall, STUCK, World, bounded, until_file, worker};
+use crate::fixture::{BackendCall, GIB, STUCK, World, bounded, until_file, worker};
 
 /// How the comment of a work dir factorium made ends, before its maker's pid.
 const MARK: &str = "factorium removes it when this ends (pid ";
@@ -888,6 +888,64 @@ async fn a_slot_s_previous_cache_goes_to_the_trash_and_the_work_dir_s_takes_its_
         }
     })
     .await;
+}
+
+/// Seen 2026-12-24: a tick on a short disk deleted the line's caches itself, 40 s of its 46 s. It
+/// only renames each into the trash. Here one holds a dir nothing may delete from, so its delete
+/// stays undone while the ticks go on.
+#[tokio::test]
+async fn a_short_disk_s_caches_go_to_the_trash_and_are_deleted_beside_the_ticks_which_go_on() {
+    let w = World::new();
+    let cache = w.data().cache(factorium::LineDir::Landing, "web", 0);
+    let locked = cache.join("target/locked");
+    std::fs::create_dir_all(&locked).unwrap();
+    std::fs::write(locked.join("old"), "x").unwrap();
+    let mode = |d: &Path, m| std::fs::set_permissions(d, std::os::unix::fs::PermissionsExt::from_mode(m)).unwrap();
+    mode(&locked, 0o555);
+    w.host.reading.lock().unwrap().disk_free = 19 * GIB;
+    let t = w.tick_alone().await;
+    assert!(t.steps.iter().any(|s| s.step == "reclaiming build caches"), "{:?}", t.steps);
+    for _ in 0..2 {
+        assert!(!cache.exists(), "gone from its place");
+        w.tick_alone().await;
+    }
+    let old = trash(&w);
+    assert!(old.len() == 1 && old[0].join("target/locked/old").exists(), "it waits whole in the trash: {old:?}");
+    mode(&old[0].join("target/locked"), 0o755);
+    bounded("the sweep deleting it", async {
+        while old[0].exists() {
+            w.app.beside_ended().await;
+            w.tick_alone().await;
+        }
+    })
+    .await;
+}
+
+/// The disk stays short while the deletes run. A running job's caches are in its work dir, none of
+/// those reclaimed.
+#[tokio::test]
+async fn a_disk_short_over_several_ticks_has_each_cache_deleted_once_and_a_running_gate_s_left() {
+    let w = World::new();
+    let dir = w.dir.join("long");
+    declares(&w, &dir, "[gate]\nfast = \"mkdir -p target && touch target/new && {long}\"\n").await;
+    one_done(&w).await;
+    w.tick_stacked().await;
+    until_file(&dir.join("started")).await;
+    let caches = [factorium::LineDir::Promotion, factorium::LineDir::Cut].map(|k| w.data().cache(k, "web", 0));
+    for c in &caches {
+        std::fs::create_dir_all(c.join("target")).unwrap();
+    }
+    w.host.reading.lock().unwrap().disk_free = 19 * GIB;
+    let mut did = Vec::new();
+    for _ in 0..3 {
+        did.extend(w.tick_alone().await.work_dirs);
+    }
+    let once = caches.map(|c| json!({ "cache": c, "reclaimed": true }));
+    assert_eq!(did, once);
+    let gate = line_dirs(&w).into_iter().find(|(_, n, _)| n.starts_with("landing web")).unwrap().0;
+    assert!(gate.join("target/new").exists(), "the running gate keeps its cache");
+    std::fs::write(dir.join("release"), "").unwrap();
+    w.until_landed().await;
 }
 
 /// `web`, its gate asking for `docker`, which is down (its probe fails while `docker/up` is
