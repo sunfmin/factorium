@@ -131,6 +131,7 @@ kinds! {
     Sending(crate::notices::Sending) => |s| Some(&s.run.ended),
     Missed(crate::answers::Missing) => |m| Some(&m.run.ended),
     Removing(crate::workdir::Removing) => |r| Some(&r.run.ended),
+    Processes(crate::load::Scan) => |s| Some(&s.0.ended),
     AccountsRead(crate::accounts::Reads) => |r| Some(&r.0.ended),
 }
 

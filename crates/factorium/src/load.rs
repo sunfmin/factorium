@@ -1,5 +1,5 @@
-//! The host's load, read once: the host's reading, its processes and the
-//! heavy queue. What the queue granted a worker is the queue's to bound; the
+//! Each tick reads the host and queue and takes the latest process
+//! listing completed beside the ticks. What the queue granted a worker is the queue's to bound; the
 //! rest of its processes count against its share.
 
 use std::collections::BTreeSet;
@@ -10,12 +10,12 @@ use factorium_domain::start::Reading;
 use factorium_host::{Host, Proc};
 use factum::Uuid;
 
+use crate::beside::{Task, Work};
 use crate::{Answer, App};
 
 /// One reading of the host and the heavy queue.
 pub(crate) struct Load {
     host: factorium_host::Reading,
-    procs: Vec<Proc>,
     /// The queue as read.
     pub queue: Queue,
     /// The pids of the queue's entries alive when it was read.
@@ -23,10 +23,23 @@ pub(crate) struct Load {
     cores: usize,
 }
 
+/// A listing in flight, at most one even when `ps` takes several ticks.
+pub(crate) struct Scan(pub Task<Processes>);
+
+/// Keep the time and heavy roots with the listing. A heavy run may have
+/// left the queue by the time a tick collects its processes.
+pub(crate) struct Processes {
+    at: i64,
+    roots: Vec<(Uuid, u32)>,
+    procs: Vec<Proc>,
+}
+
 /// A worker's part of a [`Load`]: what its processes outside its heavy slot
 /// hold, whether they are quiet, whether its own heavy entry keeps it
 /// from being silent, and its background processes.
-pub(crate) struct Share {
+#[derive(Default)]
+pub(crate) struct Share<'a> {
+    pub procs: &'a [Proc],
     pub load: health::Load,
     pub quiet: bool,
     pub heavy: bool,
@@ -42,26 +55,41 @@ const HARNESS_SHELLS: [&str; 1] = ["exec 3<&0;"];
 impl App {
     /// The host and the heavy queue, read now.
     pub(crate) async fn load(&self) -> Answer<Load> {
-        Ok(Load::read(&*self.host, self.state::<Heavy>(queue_id()).await?))
+        let queue = self.state::<Heavy>(queue_id()).await?;
+        let alive = queue.entries.iter().map(|e| e.ask.pid).filter(|&pid| self.host.alive(pid)).collect();
+        let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
+        Ok(Load { host: self.host.reading(), queue, alive, cores })
+    }
+
+    /// Take a completed scan once and start the next. No result yet is
+    /// different from seeing no processes: it says nothing about a worker.
+    pub(crate) async fn scan(&self, queue: &Queue) -> Option<Processes> {
+        let ended = self.beside_collect::<Scan>(|_| true).pop();
+        if self.beside_any::<Scan>(|_| true) {
+            return None;
+        }
+        let roots = queue.running().filter_map(|e| Some((e.ask.asker.worker()?, e.ask.pid))).collect();
+        if let Some(procs) = self.host.processes_now() {
+            return Some(Processes { at: self.now(), roots, procs });
+        }
+        let host = self.host.clone();
+        self.beside_add(Work::Processes(Scan(Task::blocking(move || {
+            let procs = host.processes();
+            Processes { at: host.clock().now(), roots, procs }
+        }))));
+        ended?.0.result().await.ok()
     }
 }
 
-impl Load {
-    /// The host read now, beside `queue` as its caller read it.
-    pub(crate) fn read(host: &dyn Host, queue: Queue) -> Load {
-        let alive = queue.entries.iter().map(|e| e.ask.pid).filter(|&pid| host.alive(pid)).collect();
-        let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
-        Load { host: host.reading(), procs: host.processes(), queue, alive, cores }
-    }
+/// How many of `parent`'s children had ended, not yet reaped, as read.
+pub(crate) fn zombies_of(procs: &[Proc], parent: u32) -> usize {
+    procs.iter().filter(|p| p.ppid == parent && p.zombie).count()
+}
 
+impl Load {
     /// Whether `pid`, one of the queue's entries' waiters, was alive as read.
     pub(crate) fn alive(&self, pid: u32) -> bool {
         self.alive.contains(&pid)
-    }
-
-    /// How many of `parent`'s children had ended, not yet reaped, as read.
-    pub(crate) fn zombies_of(&self, parent: u32) -> usize {
-        self.procs.iter().filter(|p| p.ppid == parent && p.zombie).count()
     }
 
     /// The host's reading, as admission, idle work and doctor read it.
@@ -76,50 +104,50 @@ impl Load {
     pub(crate) fn queue(host: &dyn Host) -> Reading {
         host.reading()
     }
+}
 
-    /// Takes this reading of each process and its parent and CPU time into `stills`.
-    pub(crate) fn still(&self, stills: &mut health::Stills, now: i64) {
-        stills.read(self.procs.iter().map(|p| (p.pid, p.ppid, p.cpu_cs)), now);
+impl Processes {
+    /// Record this scan once. A later tick with no new sample keeps the
+    /// zombie count and advances no process's clock.
+    pub(crate) fn still(&self, app: &App) -> health::Stills {
+        let mut memory = app.memory.lock().unwrap();
+        memory.zombies = zombies_of(&self.procs, std::process::id());
+        memory.stills.read(self.procs.iter().map(|p| (p.pid, p.ppid, p.cpu_cs)), self.at);
+        memory.stills.clone()
     }
 
     /// `worker`'s part at `now`, how long each process's tree gained no CPU time
     /// as `stills` says: an entry of its own waiting, or started
     /// within `hold` ms and alive, keeps it from being silent: one waiting
     /// for a resource is waiting, not silent.
-    pub(crate) fn worker(&self, worker: Uuid, now: i64, hold: i64, stills: &health::Stills) -> Share {
+    pub(crate) fn worker(&self, worker: Uuid, host: &Load, now: i64, hold: i64, stills: &health::Stills) -> Share<'_> {
         let mine = |e: &Entry| e.ask.asker.worker() == Some(worker);
-        let (held, tag) = (self.granted(mine), Some(worker.to_string()));
+        let (held, tag) = (self.granted(worker), Some(worker.to_string()));
         let procs: Vec<_> = self.procs.iter().filter(|p| p.worker == tag && !held.contains(&p.pid)).collect();
         let cpu = procs.iter().map(|p| p.cpu).sum::<f64>();
-        let load = health::Load::of(cpu, procs.iter().map(|p| p.rss_kib).sum(), procs.len() as u64, self.cores);
-        let live = |e: &Entry| self.alive.contains(&e.ask.pid) && e.started_at.is_none_or(|t| now - t <= hold);
+        let load = health::Load::of(cpu, procs.iter().map(|p| p.rss_kib).sum(), procs.len() as u64, host.cores);
+        let live = |e: &Entry| host.alive(e.ask.pid) && e.started_at.is_none_or(|t| now - t <= hold);
         let background = background(&self.procs, &tag, &held)
             .into_iter()
             .map(|p| health::Background {
                 pid: p.pid,
                 ppid: p.ppid,
                 elapsed_s: p.elapsed_s,
-                still_ms: stills.still_ms(p.pid, p.elapsed_s, now),
+                still_ms: stills.still_ms(p.pid, p.elapsed_s, self.at),
                 command: p.command.clone(),
                 stdin: p.stdin.clone(),
                 stdin_open: p.stdin_open,
             })
             .collect();
-        let heavy = self.queue.entries.iter().any(|e| mine(e) && live(e));
-        Share { load, quiet: health::quiet(cpu), heavy, background }
+        let heavy = host.queue.entries.iter().any(|e| mine(e) && live(e));
+        Share { procs: &self.procs, load, quiet: health::quiet(cpu), heavy, background }
     }
 
-    /// The pid of each started entry `of` picks, and every process under it.
-    fn granted(&self, of: impl Fn(&Entry) -> bool) -> BTreeSet<u32> {
-        let mut roots: Vec<u32> =
-            self.queue.entries.iter().filter(|e| e.started_at.is_some() && of(e)).map(|e| e.ask.pid).collect();
-        let mut all = BTreeSet::new();
-        while let Some(pid) = roots.pop() {
-            if all.insert(pid) {
-                roots.extend(self.procs.iter().filter(|p| p.ppid == pid).map(|p| p.pid));
-            }
-        }
-        all
+    /// The pid of each started entry of `worker`, and every process under it.
+    fn granted(&self, worker: Uuid) -> BTreeSet<u32> {
+        let roots: Vec<u32> = self.roots.iter().filter(|(w, _)| *w == worker).map(|(_, pid)| *pid).collect();
+        // A root may itself have left the listing while its children remain.
+        factorium_host::procs::beneath(&self.procs, |p| roots.contains(&p.pid) || roots.contains(&p.ppid))
     }
 }
 

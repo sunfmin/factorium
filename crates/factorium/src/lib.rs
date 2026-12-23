@@ -320,6 +320,8 @@ struct Memory {
     /// Each worker's process's CPU time as last read, and since when it held it
     /// ([`factorium_domain::health::Stills`]).
     stills: factorium_domain::health::Stills,
+    /// The daemon's unreaped children at the last process scan, for the watch's look.
+    zombies: usize,
     /// The newest linked binary proven (canonical), its swap held, and since when a swap to it or
     /// to one linked before it is (ms) ([`swap`]).
     held_swap: Option<(PathBuf, i64)>,

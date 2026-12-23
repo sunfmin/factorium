@@ -121,14 +121,27 @@ impl Ticks {
 
 #[cfg(target_os = "macos")]
 fn memory() -> (Option<u64>, Option<u64>) {
-    (memory_free(&crate::shell::System), memory_used_mib())
+    (memory_free(sysctl), memory_used_mib())
 }
 
-/// Percent of memory available, as `sysctl` tells it; untold, none.
+/// Percent of memory available. A failed or short read tells nothing.
 #[cfg(target_os = "macos")]
-pub fn memory_free(programs: &dyn crate::shell::Programs) -> Option<u64> {
-    let said = programs.run("sysctl", &["-n", "kern.memorystatus_level"]);
-    said.ok.then_some(said.out)?.trim().parse().ok()
+pub fn memory_free(read: impl FnOnce(&std::ffi::CStr, &mut [u8]) -> Option<usize>) -> Option<u64> {
+    let mut level = [0; size_of::<libc::c_int>()];
+    if read(c"kern.memorystatus_level", &mut level)? != level.len() {
+        return None;
+    }
+    u64::try_from(libc::c_int::from_ne_bytes(level)).ok()
+}
+
+#[cfg(target_os = "macos")]
+#[allow(unsafe_code)]
+fn sysctl(name: &std::ffi::CStr, bytes: &mut [u8]) -> Option<usize> {
+    let mut size = bytes.len();
+    // SAFETY: sysctlbyname writes at most `size` bytes into `bytes`, and updates `size`.
+    let read =
+        unsafe { libc::sysctlbyname(name.as_ptr(), bytes.as_mut_ptr().cast(), &mut size, std::ptr::null_mut(), 0) };
+    (read == 0).then_some(size)
 }
 
 #[cfg(target_os = "macos")]
@@ -137,11 +150,11 @@ fn memory_used_mib() -> Option<u64> {
     unsafe extern "C" {
         fn mach_host_self() -> libc::mach_port_t;
     }
-    let (mut total, mut size) = (0u64, std::mem::size_of::<u64>());
-    // SAFETY: hw.memsize is a u64, written into `total` of `size` bytes.
-    let read = unsafe {
-        libc::sysctlbyname(c"hw.memsize".as_ptr(), (&raw mut total).cast(), &mut size, std::ptr::null_mut(), 0)
-    };
+    let mut bytes = [0; size_of::<u64>()];
+    if sysctl(c"hw.memsize", &mut bytes)? != bytes.len() {
+        return None;
+    }
+    let total = u64::from_ne_bytes(bytes);
     let mut info: libc::vm_statistics64 = unsafe { std::mem::zeroed() };
     let mut count = libc::HOST_VM_INFO64_COUNT;
     // SAFETY: host_statistics64 writes at most `count` integers into `info`, a vm_statistics64 of that size.
@@ -149,7 +162,7 @@ fn memory_used_mib() -> Option<u64> {
         unsafe { libc::host_statistics64(mach_host_self(), libc::HOST_VM_INFO64, (&raw mut info).cast(), &mut count) };
     // SAFETY: vm_page_size is the kernel's page size, set before main.
     let free = u64::from(info.free_count) * unsafe { libc::vm_page_size } as u64;
-    (read == 0 && answered == libc::KERN_SUCCESS).then(|| total.saturating_sub(free) >> 20)
+    (answered == libc::KERN_SUCCESS).then(|| total.saturating_sub(free) >> 20)
 }
 
 /// Percent of memory available, and memory used (all but the free), MiB: /proc/meminfo's, read once.

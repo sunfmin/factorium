@@ -60,26 +60,22 @@ fn the_directory_count_excludes_other_users_entries() {
     assert_eq!(factorium_host::tmp::Before::read(dir).count(), mine as u64);
 }
 
-/// `sysctl` as it answers for memory.
-#[cfg(target_os = "macos")]
-struct Sysctl(factorium_host::Said);
-
-#[cfg(target_os = "macos")]
-impl factorium_host::Programs for Sysctl {
-    fn run(&self, program: &str, args: &[&str]) -> factorium_host::Said {
-        assert_eq!((program, args), ("sysctl", &["-n", "kern.memorystatus_level"][..]));
-        self.0.clone()
-    }
-}
-
 #[test]
 #[cfg(target_os = "macos")]
 fn free_memory_is_what_sysctl_tells_and_none_when_it_fails() {
-    use factorium_host::{Said, reading::memory_free};
-    let told = |ok, out: &str| Sysctl(Said { ok, out: out.into(), err: String::new() });
-    assert_eq!(memory_free(&told(true, "42\n")), Some(42));
-    assert_eq!(memory_free(&told(false, "42\n")), None, "a failed sysctl tells nothing");
-    assert_eq!(memory_free(&told(true, "")), None);
+    use factorium_host::reading::memory_free;
+    let told = |level: i32, size| {
+        memory_free(|name, bytes| {
+            assert_eq!(name, c"kern.memorystatus_level");
+            bytes.copy_from_slice(&level.to_ne_bytes());
+            size
+        })
+    };
+    assert_eq!(told(42, Some(4)), Some(42));
+    assert_eq!(told(0, Some(4)), Some(0));
+    assert_eq!(told(-1, Some(4)), None);
+    assert_eq!(told(42, None), None, "a failed sysctl tells nothing");
+    assert_eq!(told(42, Some(0)), None);
 }
 
 /// The memory a host uses is read from it: any host running these tests uses more than 64 MiB.

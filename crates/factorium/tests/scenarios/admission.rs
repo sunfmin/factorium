@@ -559,6 +559,44 @@ fn session_at(tag: &str, busy: u64, more: u32) -> Vec<Proc> {
     ]
 }
 
+/// While a listing is held, ticks (including the watch's look) still run.
+/// The last listing alone cannot show that a background tree held still.
+#[tokio::test]
+async fn a_slow_process_listing_delays_no_tick_and_each_sample_counts_once() {
+    use crate::fixture::{bounded, paused};
+    let w = World::new();
+    let wk = w.working(CLAUDE, "a").await;
+    w.claude_session(wk["worktree"].as_str().unwrap(), false, (w.app_now() / 1000) as u64);
+    *w.host.procs.lock().unwrap() = session(wk["worker"].as_str().unwrap(), 5);
+    *w.host.slow_procs.lock().unwrap() = true;
+    w.tick_alone().await;
+    bounded("the first listing", w.app.beside_ended()).await;
+
+    let (hold, starts, end) = paused();
+    let reads = Arc::new(AtomicU32::new(0));
+    let (next, mut hold) = (reads.clone(), Some(hold));
+    *w.host.reading_procs.lock().unwrap() = Some(Box::new(move || {
+        next.fetch_add(1, Ordering::Relaxed);
+        if let Some(pause) = hold.take() {
+            pause();
+        }
+    }));
+    bounded("the tick collecting the first listing", w.tick_alone()).await;
+    bounded("the second listing starting", starts).await.unwrap();
+    w.advance(31); // Past both the stall and silence bounds.
+    let t = bounded("a tick during the second listing", w.tick_alone()).await;
+    assert!(t.watch.is_some() && t.seen.is_empty(), "{t:?}");
+    assert_eq!(worker(&w.app).await["status"], "working");
+    assert!(!w.app.restart_held(false));
+
+    end.send(()).unwrap();
+    bounded("the second listing ending", w.app.beside_ended()).await;
+    assert_eq!(reads.load(Ordering::Relaxed), 1, "no listing started over the second");
+    w.tick_alone().await;
+    let stuck = worker(&w.app).await;
+    assert!(stuck["why"].as_str().unwrap().starts_with("stuck: "), "{stuck}");
+}
+
 #[tokio::test]
 async fn an_idle_worker_whose_background_command_gains_no_cpu_is_stuck_before_its_declared_wait_ends() {
     let w = World::new();
