@@ -190,24 +190,6 @@ async fn idle_work_yields_to_a_heavy_command_queued_beside_it_and_runs_next_idle
 }
 
 #[tokio::test]
-async fn red_idle_work_is_a_finding_and_opens_an_episode() {
-    let w = World::new();
-    declares(&w, &["echo 3 mutants missed; exit 3".into()], 3600, 60).await;
-    w.tick().await;
-    let run = ended(&w).await;
-    assert_eq!(run["green"], false, "{run}");
-    let tail = run["tail"].as_str().unwrap();
-    assert!(tail.contains("failed") && tail.contains("3 mutants missed"), "{tail}");
-    let key = format!("idle:web:{}", w.remote_tip("web", "main"));
-    let found = w.finding(&key).await.expect("a finding");
-    assert!(found["what"].as_str().unwrap().contains("3 mutants missed"), "{found}");
-    w.advance(6);
-    w.tick().await;
-    let episodes = w.app.watch_next().await.unwrap()["episodes"].clone();
-    assert!(episodes.get(&key).is_some(), "{episodes}");
-}
-
-#[tokio::test]
 async fn idle_work_past_its_limit_ends_red_with_its_tail() {
     let w = World::new();
     let dir = w.dir.join("long");
@@ -466,25 +448,31 @@ async fn a_list_closed_by_hand_holds_nothing_back_and_an_answer_of_no_tasks_is_r
 }
 
 /// A tool says why it failed on either stream: a red tasks line's `tail`,
-/// and so the finding, holds the end of both.
+/// and so the finding, holds the end of both. Red past `episode_bound`, it goes to the watch.
 #[tokio::test]
-async fn a_red_tasks_line_leaves_the_error_it_answered_in_its_tail() {
+async fn a_red_tasks_line_leaves_the_error_it_answered_in_its_tail_and_opens_an_episode() {
     let w = World::new();
     let (web, out, err) = (w.checkout("web").await, w.dir.join("out"), w.dir.join("err"));
     // From files: the tail names the line too, which would hold what it echoes.
     std::fs::write(&out, r#"{"error": ["no node_modules"]}"#).unwrap();
     std::fs::write(&err, "exit status: 0").unwrap();
     let line = format!("cat '{}' >&2; cat '{}'; exit 2", err.display(), out.display());
-    w.land_by_hand("web", "factorium.toml", &format!("[idle]\ntasks = {line:?}\nevery = 60\nlimit = 60\n"));
+    w.land_by_hand("web", "factorium.toml", &format!("[idle]\ntasks = {line:?}\nevery = 3600\nlimit = 60\n"));
     w.git(&web, &["fetch", "-q", "origin"]).unwrap();
     w.tick().await;
     let run = ended(&w).await;
     assert_eq!(run["green"], false, "{run}");
-    let found = w.finding(&format!("idle:web:{}", w.remote_tip("web", "main"))).await.expect("a finding");
+    assert!(run["tail"].as_str().unwrap().contains("failed"), "{run}");
+    let key = format!("idle:web:{}", w.remote_tip("web", "main"));
+    let found = w.finding(&key).await.expect("a finding");
     for said in [&run["tail"], &found["what"]] {
         let said = said.as_str().unwrap();
         assert!(said.contains(r#"{"error": ["no node_modules"]}"#) && said.contains("exit status: 0"), "{said}");
     }
+    w.advance(6);
+    w.tick().await;
+    let episodes = w.app.watch_next().await.unwrap()["episodes"].clone();
+    assert!(episodes.get(&key).is_some(), "{episodes}");
 }
 
 /// A task whose issue landed is held back while its landing is on proving
