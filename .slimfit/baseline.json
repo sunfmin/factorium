@@ -2465,6 +2465,30 @@
       "test": "factorium::scenarios_host::global_sync::a_global_sync_retry_waits_out_a_swap_drain_and_clears_after_restart",
       "hash": "7c6f18af0ccc6eb2",
       "reason": "Asserts a swap drain suppresses global sync retries past the 5-min interval and a restarted daemon clears the persisted failure; proof.rs tests a failed cut binary proof."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_worker::kept::the_tick_leaves_an_orphaned_worktree_holding_work_and_discards_it_once_empty",
+      "hash": "eb32c7c6813b4586",
+      "reason": "Asserts the tick preserves an orphaned worktree holding untracked files, uncommitted edits, unmerged commits, or a dirty nested worktree and discards both once clean; the other test deletes the worktree from disk."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_worker::kept::the_tick_discards_an_orphaned_worktree_holding_only_what_the_gate_regenerates",
+      "hash": "e8a99c1dda34c3ff",
+      "reason": "Asserts the tick discards an orphaned worktree whose only untracked file matches factorium.toml's regenerated globs; the other test checks operator removal between scan and discard."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_worker::kept::a_discard_stops_the_tick_on_a_store_failure_and_reports_a_backend_failure_on_the_worktree",
+      "hash": "0d7f782cb186cbf9",
+      "reason": "Asserts store failures on claim and comment abort the tick while a backend removal refusal is reported per-worktree; the other test injects no faults."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_worker::kept::doctor_leaves_an_open_issue_s_worktrees_and_discard_refuses_them",
+      "hash": "313814071239a4b7",
+      "reason": "Asserts doctor ignores a live worker's worktree, discard refuses it as not_orphaned, and both older-attempt and unknown-issue orphans are named, discarded, and commented; the other test checks an undone start with unread tip."
     }
   ],
   "kept_files": [
