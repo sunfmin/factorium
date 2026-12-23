@@ -328,19 +328,9 @@ impl crate::App {
         serde_json::from_slice(&std::fs::read(self.data().rollback()).ok()?).ok()
     }
 
-    /// Whether the binary `bin` opens this host's database, proven once per
-    /// binary (as [`crate::App::swapped`] asks), off the runtime's threads:
-    /// borrowing nothing of the app, so it may run beside the ticks.
-    pub(crate) fn proves(&self, bin: &Path) -> impl Future<Output = Result<(), String>> + Send + 'static + use<> {
-        let (prove, bin) = (self.prover(), bin.to_path_buf());
-        async move {
-            let proven = tokio::task::spawn_blocking(move || prove(&bin));
-            proven.await.unwrap_or_else(|e| Err(format!("proving panicked: {e}")))
-        }
-    }
-
-    /// [`App::proves`], as a call that blocks: borrowing nothing of the app, for a thread beside
-    /// the ticks.
+    /// Whether a binary opens this host's database, proven once per binary (as
+    /// [`crate::App::swapped`] asks): a call that blocks, borrowing nothing of the app, for a
+    /// thread beside the ticks.
     pub(crate) fn prover(&self) -> impl Fn(&Path) -> Result<(), String> + Send + 'static + use<> {
         let (proofs, db, dir) = (self.proofs.clone(), self.db.clone(), self.data().proofs());
         move |bin| {

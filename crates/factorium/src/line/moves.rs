@@ -20,6 +20,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::sync::watch;
 
+mod release;
+
 use super::{
     Promoting, PromotionPush, Synced,
     cut::{Cutting, Finishing},
@@ -470,53 +472,6 @@ impl App {
         }
     }
 
-    /// Before shutdown, ends each cut's wait, one the binary before left and no tick took over yet
-    /// among them.
-    pub(crate) async fn stop_releases(&self) {
-        self.stop_flights(|_| true).await;
-        for c in self.listed().await.unwrap_or_default() {
-            self.end_kept(&self.data().cut_release(&c.name)).await;
-        }
-    }
-
-    /// Takes over each cut in its `wait` that the binary this process ran before left running, as
-    /// it execed this one: before anything else looks at the checkout's cut, its tag or its work dir.
-    pub(super) async fn rejoin_releases(&self, checkouts: &[Checkout], pass: &mut Flights) -> Answer<()> {
-        for c in checkouts.iter().filter(|c| !self.runs(&c.name, LineDir::Cut)) {
-            let kept = self.data().cut_release(&c.name);
-            if kept.exists() {
-                pass.note(&c.name, LineDir::Cut, self.rejoin_release(c, &kept).await)?;
-            }
-        }
-        Ok(())
-    }
-
-    async fn rejoin_release(&self, c: &Checkout, kept: &Path) -> Answer<Progress> {
-        let holder = format!("the daemon's cut, pid {}", std::process::id());
-        // A cut by hand holds it only until it finds this one's record.
-        let mut tries = 50;
-        let lock = loop {
-            match lock::take(&self.data().cut_lock(&c.name), &holder) {
-                Ok(lock) => break lock,
-                Err(Taken::Held(_)) if tries > 0 => tries -= 1,
-                Err(Taken::Held(by)) => return Ok(Progress::Wait(format!("a cut of {} runs: {by}", c.name))),
-                Err(Taken::Fails(e)) => return Err(crate::Refusal::new("io", e)),
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-        };
-        let Some((since, here, backend, stage)) = self.cut_rejoined(c, kept)? else {
-            // A daemon that died left it, or a binary that knew no kept wait ran since: the tag says what is due.
-            self.end_kept(kept).await;
-            return Ok(Progress::Running);
-        };
-        self.work_dir_adopted(LineDir::Cut, &c.name, 0, &here.dir);
-        let (c, kind, here) = (c.clone(), LineDir::Cut, Some(here));
-        let mut ticket = Ticket { c, kind, bound: None, waited: false, backend, here, holder, phase: None, lock };
-        ticket.at(Phase::Releasing, since);
-        self.beside_add(Work::Move(Box::new(Flight { ticket, stage })));
-        Ok(Progress::Running)
-    }
-
     /// Poll the snapshot once. A store error leaves all unvisited flights intact.
     pub(super) async fn advance_flights(
         &self,
@@ -615,14 +570,10 @@ impl App {
         {
             return Ok(Progress::Wait(format!("a cut of {} waits its turn in the heavy queue: {who}", c.name)));
         }
-        // Its lock went with the exec, its wait did not: that cut is the daemon's still.
-        let kept = self.data().cut_release(&c.name);
-        if mv == Move::Cut && kept.exists() {
-            let daemon = if waited { self.daemon_pid() } else { Some(pid) };
-            match self.kept_by(&kept).filter(|by| Some(*by) == daemon) {
-                Some(by) => return Ok(Progress::Wait(format!("a cut of {} runs: the daemon's cut, pid {by}", c.name))),
-                None => self.end_kept(&kept).await,
-            }
+        if mv == Move::Cut
+            && let Some(by) = self.release_runs(&c.name, waited).await
+        {
+            return Ok(Progress::Wait(format!("a cut of {} runs: the daemon's cut, pid {by}", c.name)));
         }
         let (l, look, _) = self.line_look(c, waited, live, settings).await?;
         let git = self.host.git(&c.path);
