@@ -422,6 +422,69 @@ async fn a_work_dir_made_and_ended_in_a_tick_leaves_the_one_a_later_job_takes_ag
     .await;
 }
 
+#[tokio::test]
+async fn a_queued_promotion_takes_the_new_proving_tip_in_its_one_work_dir() {
+    let w = World::new();
+    w.checkout("web").await;
+    w.kit().await;
+    let by_hand = w.push_by_hand("web", "proving", "next", "first");
+    let first = w.remote_tip("web", "proving");
+    let cache = w.data().cache(factorium::LineDir::Promotion, "web", 0).join("target");
+    std::fs::create_dir_all(&cache).unwrap();
+    std::fs::write(cache.join("kept"), "cached").unwrap();
+    let tip = w
+        .while_busy(async {
+            w.tick_fetched().await;
+            assert!(w.queued_entry("slow gate of web").await["started_at"].is_null());
+            let path = w.dir.join("worktrees/promotion-web");
+            assert_eq!(promotion_dirs(&w), [(path.clone(), first.clone())]);
+            let mtime = || std::fs::metadata(path.join("README")).unwrap().modified().unwrap();
+            let was = mtime();
+            w.commit(&by_hand, "next", "second");
+            let second = w.git(&by_hand, &["rev-parse", "HEAD"]).unwrap();
+            // Going back to the first tip must reset the dir again. The tag keeps the
+            // second commit reachable so the sweep need not keep the dir for it.
+            for tip in [&second, &first, &second] {
+                w.git(&by_hand, &["push", "-q", "origin", &format!("+{tip}:proving"), "HEAD:refs/tags/second"])
+                    .unwrap();
+                w.advance(1);
+                let t = w.tick_fetched().await;
+                assert!(t.failed.is_empty(), "{:?}", t.failed);
+                assert_eq!(w.finding("failing:web").await, None);
+                assert_eq!(promotion_dirs(&w), [(path.clone(), tip.clone())]);
+                assert_eq!(w.git(&path, &["rev-parse", "--abbrev-ref", "HEAD"]).unwrap(), "HEAD");
+                let (_, name, comment) = &line_dirs(&w)[0];
+                assert_eq!(name, &format!("promotion web {}", &tip[..7]));
+                assert!(comment.contains(&format!("proving tip {}", &tip[..7])), "{comment}");
+                assert_eq!(mtime(), was);
+                assert!(path.join("target/kept").is_file());
+            }
+            second
+        })
+        .await;
+    let t = w.tick().await;
+    assert!(t.lines.iter().any(|l| l["promoted"] == "web" && l["tip"] == tip), "{t:?}");
+    assert_eq!(w.remote_tip("web", "main"), tip);
+    assert_eq!(w.recorded("CheckoutsFailed"), 0);
+    assert!(cache.join("kept").is_file());
+}
+
+#[tokio::test]
+async fn a_promotion_leaves_another_process_s_work_dir_at_its_own_tip() {
+    let w = World::new();
+    let web = w.checkout("web").await;
+    w.kit().await;
+    let old = w.remote_tip("web", "proving");
+    w.host.running.lock().unwrap().push(999999);
+    let other = Backend::new(&*w.host, DEFAULT_BACKEND)
+        .worktree(&web, "promotion web old", "other", &old, &format!("another promotion. {MARK}999999)."))
+        .unwrap();
+    w.push_by_hand("web", "proving", "next", "new");
+    let t = w.tick().await;
+    assert!(t.lines.iter().any(|l| l["promoted"] == "web"), "{t:?}");
+    assert_eq!(promotion_dirs(&w), [(other, old)]);
+}
+
 /// A cut waits for room over several ticks. The second of its checkout, so its files get back the
 /// mtimes the first left.
 #[tokio::test]
@@ -480,8 +543,19 @@ async fn a_cut_waiting_its_turn_keeps_its_work_dir_as_made_until_its_base_moves(
         })
         .await;
         assert_eq!(cut().as_ref(), Some(&at));
+        let base = w.remote_tip("web", "main");
+        let shown = || line_dirs(&w).into_iter().find(|(p, ..)| p == &at).unwrap();
+        let (_, _, comment) = shown();
+        assert!(comment.contains(&format!("from its base {}", &base[..7])), "{comment}");
         assert!(!at.join("stray").exists(), "a clean tree");
         assert_ne!(std::fs::read_to_string(at.join("README")).unwrap(), "changed", "a clean tree");
+        // Another cut tags the previous base. Only the version changes this time.
+        w.git(&w.dir.join("remotes/web.git"), &["tag", "v0.1.1", "main^"]).unwrap();
+        let t = w.tick_fetched().await;
+        assert!(t.failed.is_empty(), "{:?}", t.failed);
+        let (_, name, comment) = shown();
+        assert_eq!(name, "cut web v0.1.2");
+        assert!(comment.contains("cut of web v0.1.2"), "{comment}");
         let ran = w.host.ran.lock().unwrap().clone();
         assert!(!ran.iter().any(|r| r.contains("worktree create")), "made once: {ran:?}");
         assert_eq!(ctime(&at), set, "a file that holds its kept mtime is not touched");
@@ -917,10 +991,14 @@ async fn a_promotion_merging_a_moved_base_given_up_leaves_no_work_dir_and_one_ho
             }
             _ => unreachable!(),
         };
-        // Someone merges the base into proving by hand: the promotion due now is of that tip.
+        // A fast-forward to the base ends the promotion. With another change on
+        // top a new promotion is due, but it must leave the person's commit alone.
         let by_hand = w.dir.join("by-hand");
         w.git(&by_hand, &["checkout", "-q", "-B", "proving", "origin/proving"]).unwrap();
         w.git(&by_hand, &["merge", "-q", "--no-edit", "origin/main"]).unwrap();
+        if case == "anothers_commit" {
+            w.commit(&by_hand, "new", "on top");
+        }
         w.git(&by_hand, &["push", "-q", "origin", "proving"]).unwrap();
         let swept = ticks_a_minute_apart(&w, 2).await;
         let found = work_dir_findings(&w).await;

@@ -291,8 +291,8 @@ struct Memory {
     /// The work dirs this process made that a job asked for since the last sweep
     /// ([`workdir`]): the sweep leaves them.
     work_dirs: std::collections::BTreeSet<PathBuf>,
-    /// The work dirs made for a line move that nothing ran in since, by name ([`workdir`]).
-    untouched: std::collections::BTreeMap<String, workdir::Untouched>,
+    /// The work dirs made for a line move that nothing ran in since, by cache slot ([`workdir`]).
+    untouched: std::collections::BTreeMap<PathBuf, workdir::Untouched>,
     /// The cache each work dir this app made or adopted goes back to ([`workdir`]).
     caches: workdir::Caches,
     /// Whether this app ticks (the daemon's): the work dirs it makes are asked for tick by tick,

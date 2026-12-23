@@ -145,6 +145,7 @@ struct Leftover {
 /// turn, which asks each tick, is answered with it as it is ([`App::work_dir`]).
 pub(crate) struct Untouched {
     backend: String,
+    label: String,
     rev: String,
     here: Git,
 }
@@ -188,8 +189,8 @@ impl Dirs {
     /// The work dir of `c`'s job of `kind`, `label` naming it after the kind
     /// (it starts with the checkout's name) and `about` saying what runs
     /// there: a backend worktree of the checkout detached at `rev`, the
-    /// declared caches of its `slot` moved in. One of the same name this process made is
-    /// reused, reset to `rev`: a job waiting its turn asks each tick. Jobs of a kind that run at
+    /// declared caches of its `slot` moved in. A job waiting its turn asks each tick: this
+    /// process reuses its slot even when the tip or version in the name changes. Jobs that run at
     /// once (a checkout's stacked landings) each take a slot of their own, its path and cache;
     /// every other job takes slot 0. `listed` is the backend's worktrees as read for the work dirs
     /// asked for together (a tick's, a stacking's): read here if it holds none yet, the one made
@@ -210,9 +211,38 @@ impl Dirs {
             Some(l) => l,
             none => none.insert(backend.worktrees().map_err(fail("backend"))?),
         };
-        let mine = listed.iter().filter_map(Made::of).find(|m| m.name == name && m.pid == Some(std::process::id()));
-        let path = match mine.filter(|m| m.path.is_dir()) {
-            Some(m) => m.path,
+        let cache = self.data.cache(kind, &c.name, slot);
+        let mine = listed.iter_mut().find(|l| {
+            let Some(m) = Made::of(l) else { return false };
+            if m.pid != Some(std::process::id()) || m.kind != kind || m.checkout != c.name {
+                return false;
+            }
+            // Only stacked landings have more than one slot. A swap keeps the pid
+            // but loses the in-memory cache map of a queued promotion or cut.
+            let same_slot = match kind {
+                LineDir::Landing => m.name == name && self.caches.lock().unwrap().get(&l.path) == Some(&cache),
+                LineDir::Promotion | LineDir::Cut | LineDir::Idle => slot == 0,
+            };
+            same_slot && l.path.is_dir()
+        });
+        let path = match mine {
+            Some(l) => {
+                // Leave a person's commits for the sweep to keep.
+                if (l.name != name || l.comment != comment) && !work_dir_holds(&self.host.git(&l.path)).is_empty() {
+                    return Err(Refusal::new("work_dir_busy", "the work dir holds commits found nowhere else"));
+                }
+                if l.name != name {
+                    backend.show_as(&l.path, &name).map_err(fail("backend"))?;
+                    l.name = name;
+                }
+                if l.comment != comment {
+                    backend.comment(&l.path, &comment).map_err(fail("backend"))?;
+                    l.comment = comment;
+                }
+                // The reset cleans untracked files, including caches git does not ignore.
+                self.cache_out(&l.path, &cache);
+                l.path.clone()
+            }
             None => {
                 let nth = |sep: &str| if slot == 0 { String::new() } else { format!("{sep}{}", slot + 1) };
                 // Named `<kind> <checkout> <n>` until it is shown as `name`, the backend's slug of it its
@@ -243,7 +273,6 @@ impl Dirs {
         drop(placement);
         let here = self.host.git(&c.path).at(&path);
         here.detached(rev).map_err(fail("git"))?;
-        let cache = self.data.cache(kind, &c.name, slot);
         self.caches.lock().unwrap().insert(path.clone(), cache.clone());
         restore_mtimes(&here, &cache);
         for dir in cached(&path) {
@@ -285,17 +314,7 @@ impl Dirs {
         if dir.is_dir() {
             keep_mtimes(&self.host.git(dir), &cache);
             parts("its files' mtimes kept");
-            for d in cached(dir) {
-                let (there, kept) = (dir.join(&d), cache.join(&d));
-                if there.exists() {
-                    // Leave the old cache for the sweep unless the rename fails.
-                    if kept.exists() && self.trash(&kept).is_err() {
-                        let _ = std::fs::remove_dir_all(&kept);
-                    }
-                    let _ = std::fs::create_dir_all(kept.parent().unwrap_or(&cache));
-                    let _ = std::fs::rename(&there, &kept);
-                }
-            }
+            self.cache_out(dir, &cache);
             parts("its caches moved out");
         }
         let ending = match placement {
@@ -304,6 +323,21 @@ impl Dirs {
         };
         parts("its work dir set aside");
         ending
+    }
+
+    /// Move the caches out before the work dir is reset or removed.
+    fn cache_out(&self, dir: &Path, cache: &Path) {
+        for d in cached(dir) {
+            let (there, kept) = (dir.join(&d), cache.join(&d));
+            if there.exists() {
+                // Leave the old cache for the sweep unless the rename fails.
+                if kept.exists() && self.trash(&kept).is_err() {
+                    let _ = std::fs::remove_dir_all(&kept);
+                }
+                let _ = std::fs::create_dir_all(kept.parent().unwrap_or(cache));
+                let _ = std::fs::rename(&there, &kept);
+            }
+        }
     }
 
     /// Move a cache or worktree into the trash for deletion beside the ticks.
@@ -391,9 +425,10 @@ impl App {
         about: &str,
         rev: &str,
     ) -> Answer<Git> {
-        let (name, _) = named(kind, label, about);
-        let kept = self.memory.lock().unwrap().untouched.remove(&name);
-        let here = match kept.filter(|u| u.backend == backend && u.rev == rev && u.here.dir.is_dir()) {
+        let slot = self.data().cache(kind, &c.name, 0);
+        let kept = self.memory.lock().unwrap().untouched.remove(&slot);
+        let same = |u: &Untouched| u.backend == backend && u.rev == rev && u.label == label && u.here.dir.is_dir();
+        let here = match kept.filter(same) {
             Some(u) => u.here,
             None => {
                 let dirs = self.dirs(backend);
@@ -407,8 +442,8 @@ impl App {
             }
         };
         self.work_dir_used(&here.dir);
-        let untouched = Untouched { backend: backend.into(), rev: rev.into(), here: here.clone() };
-        self.memory.lock().unwrap().untouched.insert(name, untouched);
+        let untouched = Untouched { backend: backend.into(), label: label.into(), rev: rev.into(), here: here.clone() };
+        self.memory.lock().unwrap().untouched.insert(slot, untouched);
         Ok(here)
     }
 
@@ -540,20 +575,6 @@ impl App {
         Ok(self.host.backend(backend).worktrees()?.iter().filter_map(Made::of).collect())
     }
 
-    /// The commits of the work dir `m` found nowhere else: other than a
-    /// landing's merge and a promotion's of a moved base, none a job makes; those it makes
-    /// again. Unread, none.
-    fn work_dir_holds(&self, m: &Made) -> Vec<String> {
-        let git = self.host.git(&m.path);
-        let own = git.own_commits().unwrap_or_default();
-        let shas: Vec<&str> = own.iter().filter_map(|c| c.split(' ').next()).collect();
-        let factoriums = |c: &String| {
-            c.split_once(' ')
-                .is_some_and(|(sha, s)| s.starts_with(LANDING) || crate::line::moved_base_merge(&git, sha, s, &shas))
-        };
-        own.iter().filter(|c| !factoriums(c)).cloned().collect()
-    }
-
     /// Each directory left at a path of `checkouts`' work dirs: named as one, beside where the backend last
     /// placed one, with no `.git`, neither the backend's nor a worktree of the repo, and of no job that may
     /// be making its work dir now (a stacking, idle work's; a promotion or a cut, by its lock).
@@ -601,7 +622,7 @@ impl App {
     pub(crate) fn work_dir_findings(&self, checkouts: &[Checkout], backend: &str) -> Vec<Found> {
         let mut found = Vec::new();
         for m in self.work_dirs(backend).unwrap_or_default().into_iter().filter(|m| m.pid.is_none()) {
-            let (name, path, commits) = (&m.name, m.path.display(), self.work_dir_holds(&m));
+            let (name, path, commits) = (&m.name, m.path.display(), work_dir_holds(&self.host.git(&m.path)));
             found.push(Found::new(
                 format!("work_dir:{path}"),
                 format!(
@@ -725,7 +746,7 @@ impl App {
                 continue;
             }
             let path = m.path.display().to_string();
-            if !self.work_dir_holds(&m).is_empty() {
+            if !work_dir_holds(&self.host.git(&m.path)).is_empty() {
                 let about = m.comment.rsplit_once(MARK).map_or(m.comment.as_str(), |(about, _)| about.trim_end());
                 let kept = match self.host.backend(backend).comment(&m.path, &format!("{about} {KEPT}")) {
                     Ok(()) => {
@@ -750,6 +771,18 @@ impl App {
         }
         did
     }
+}
+
+/// The commits in this work dir found nowhere else, apart from a landing's merge
+/// and a promotion's of a moved base, which the line makes again. Unread, none.
+fn work_dir_holds(git: &Git) -> Vec<String> {
+    let own = git.own_commits().unwrap_or_default();
+    let shas: Vec<&str> = own.iter().filter_map(|c| c.split(' ').next()).collect();
+    let factoriums = |c: &String| {
+        c.split_once(' ')
+            .is_some_and(|(sha, s)| s.starts_with(LANDING) || crate::line::moved_base_merge(git, sha, s, &shas))
+    };
+    own.iter().filter(|c| !factoriums(c)).cloned().collect()
 }
 
 /// Keeps in `cache` each file tracked in the work dir `here` as checked
