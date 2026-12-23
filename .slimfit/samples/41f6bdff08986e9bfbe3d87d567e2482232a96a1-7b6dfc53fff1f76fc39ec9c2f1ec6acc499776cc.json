@@ -1,0 +1,54 @@
+{
+  "tip": "41f6bdff08986e9bfbe3d87d567e2482232a96a1",
+  "from": "7b6dfc53fff1f76fc39ec9c2f1ec6acc499776cc",
+  "pool": 54,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/domain/src/line.rs:517:9: replace Line::cut_retry_at -> Option<i64> with Some(1)",
+        "outcome": "killed",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/domain/src/line.rs:520:41: replace && with || in Line::cut_retry_at",
+        "outcome": "killed",
+        "at": "5:41"
+      },
+      {
+        "name": "crates/domain/src/line.rs:168:33: replace - with + in NoRoom::wait",
+        "outcome": "killed",
+        "at": "2:33"
+      },
+      {
+        "name": "crates/factorium/src/line/findings.rs:100:9: replace && with || in failures",
+        "outcome": "unviable",
+        "at": "36:9"
+      },
+      {
+        "name": "crates/domain/src/line.rs:597:9: replace Line::cut -> Result<Due, NotDue> with Ok(Default::default())",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/line/cut.rs:312:9: replace App::cut_read_back -> Answer<Option<Value>> with Answer::from_iter([None])",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/domain/src/line.rs:523:34: replace + with - in Line::cut_retry_at",
+        "outcome": "killed",
+        "at": "8:34"
+      },
+      {
+        "name": "crates/factorium/src/line/cut.rs:312:9: replace App::cut_read_back -> Answer<Option<Value>> with Answer::new(None)",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/domain/src/line.rs:168:33: replace - with / in NoRoom::wait",
+        "outcome": "killed",
+        "at": "2:33"
+      }
+    ]
+  }
+}

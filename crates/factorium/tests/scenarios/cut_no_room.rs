@@ -88,7 +88,9 @@ async fn a_cut_with_no_room_past_its_bound_is_a_finding_of_its_tries_and_since_a
         tried_after(&w, wait).await;
         assert_eq!(w.finding_keys().await, Vec::<String>::new());
     }
-    w.advance(16);
+    w.advance(15);
+    assert_eq!(w.finding_keys().await, Vec::<String>::new(), "at the bound, not yet past it");
+    w.advance(1);
     let found = w.finding("cut:web:v0.1.0").await.expect("past its bound it is a finding");
     let what = found["what"].as_str().unwrap();
     assert!(what.contains("4 tries") && what.contains(&since) && what.contains("no Mac for run 4"), "{what}");

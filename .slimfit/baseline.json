@@ -1,12 +1,12 @@
 {
   "suites": {
     "rust": {
-      "prod_lines": 30777,
-      "test_lines": 35739,
-      "tests": 1102,
+      "prod_lines": 30831,
+      "test_lines": 35865,
+      "tests": 1106,
       "failures": 0,
       "test_seconds": 186.755,
-      "covered_lines": 19478,
+      "covered_lines": 19513,
       "uncovered_lines": 107
     }
   },
@@ -764,12 +764,6 @@
     },
     {
       "suite": "rust",
-      "test": "factorium::scenarios::line::a_cut_failed_in_a_step_is_due_once_its_retry_passes_and_never_at_a_retry_of_0",
-      "hash": "40cdfbdb67d123e6",
-      "reason": "Checks exact due time and disabled retry even far past the bound. The scenario uses the default delay and never disables it."
-    },
-    {
-      "suite": "rust",
       "test": "factorium::scenarios::line::a_landing_during_an_outside_tips_gate_waits_for_its_own_promotion",
       "hash": "44f8e819277d2f3c",
       "reason": "A landing after the outside gate started must remain unpromoted with an OUTSIDE cut owed. A failed cut starts with a promoted landing."
@@ -779,12 +773,6 @@
       "test": "factorium::scenarios::line::a_promoted_merge_of_the_base_promotes_up_to_what_it_merged_onto_or_itself",
       "hash": "3e960e741dd55b15",
       "reason": "Two merge histories distinguish landing on the merge from landing as the merge and check the precise cut prefix. Failed cuts have no merge."
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::line::a_failed_cut_waits_for_a_newer_promotion",
-      "hash": "956fe3cc8fdac86f",
-      "reason": "Re-promoting the same commit must preserve failure and only a newer promotion clears it and makes cutting due. Pin updates require a successful cut."
     },
     {
       "suite": "rust",
@@ -1994,12 +1982,6 @@
     },
     {
       "suite": "rust",
-      "test": "factorium::scenarios_host::admission::settings_list_each_with_its_unit_refuse_an_unknown_name_and_bound_in_their_unit",
-      "hash": "d6fcd65267ac7d41",
-      "reason": "It checks the settings list, unknown names refused and bounds in their units; the other checks memory then disk each hold admission: folding them would hide which failed."
-    },
-    {
-      "suite": "rust",
       "test": "factorium::scenarios_host::admission::a_process_given_the_reader_s_pid_before_its_signal_is_let_be",
       "hash": "582c456ed096f114",
       "reason": "It checks a pid reused between reads is not signalled; the other checks an attempt with no role answers null: unrelated outcomes."
@@ -2887,8 +2869,8 @@
   "mutants_from": "aecedfe95ea64c2ffd1051647d481738087a510c",
   "measured": {
     "rust": {
-      "uncovered_lines": 277,
-      "test_seconds": 867.385
+      "uncovered_lines": 278,
+      "test_seconds": 898.939
     }
   }
 }
