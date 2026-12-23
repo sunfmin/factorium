@@ -1,12 +1,12 @@
 {
   "suites": {
     "rust": {
-      "prod_lines": 30575,
-      "test_lines": 35386,
-      "tests": 1092,
+      "prod_lines": 30682,
+      "test_lines": 35576,
+      "tests": 1098,
       "failures": 0,
       "test_seconds": 186.755,
-      "covered_lines": 19326,
+      "covered_lines": 19402,
       "uncovered_lines": 107
     }
   },
@@ -1040,12 +1040,6 @@
     },
     {
       "suite": "rust",
-      "test": "factorium::scenarios::queue::two_overdue_cuts_of_checkouts_fetched_in_alternate_ticks_do_not_hold_each_other",
-      "hash": "d1a6fafae7fea246",
-      "reason": "Two overdue cuts must keep alternating fetch slots, show both wait reasons and both finish in six ticks. The single checkout must cut before its bound, so it cannot reproduce that standstill."
-    },
-    {
-      "suite": "rust",
       "test": "factorium::scenarios::queue::a_brew_upgrade_with_nothing_to_upgrade_never_enters_the_queue",
       "hash": "314838041a6c7665",
       "reason": "The brew probe must bypass the queue entirely for current formulae and enqueue the other forms. Those extra waiters would change the exact head and memory history the stall scenario asserts."
@@ -1442,12 +1436,6 @@
     },
     {
       "suite": "rust",
-      "test": "factorium::scenarios::beside::a_newer_version_linked_while_the_daemon_drains_for_a_swap_does_not_start_its_hold_over",
-      "hash": "cadaac7f254b78c2",
-      "reason": "Checks that the hold keeps its start when a newer version is linked mid-drain. The other ends the hold, so its clock is gone and cannot show that."
-    },
-    {
-      "suite": "rust",
       "test": "factorium::scenarios_host::tmp_left::a_gate_that_leaves_an_entry_files_one_issue_naming_its_prefix_and_a_clean_gate_none",
       "hash": "51c2b65a7b9f60d7",
       "reason": "A leftover files one issue naming it and a clean gate files none. The other is about who holds an entry and reads only the verdict."
@@ -1487,12 +1475,6 @@
       "test": "factorium::scenarios_host::binary::run_ticks_quietly_until_stop_ends_it",
       "hash": "4178dbd3002672db",
       "reason": "`stop` ends a running daemon and its quiet ticks log nothing. The other checks the open files limit and never stops it by command."
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios_host::binary::a_daemon_whose_data_directory_is_deleted_ends_by_itself",
-      "hash": "a16b895906c3372e",
-      "reason": "It ends with no signal once its data directory is gone. The other ends it by SIGINT."
     },
     {
       "suite": "rust",
@@ -1763,12 +1745,6 @@
       "test": "factorium::scenarios_host::harnesses::each_harness_starts_as_it_is_written",
       "hash": "7e9cfb6399d793eb",
       "reason": "It pins each harness's whole start (line, typed text, hooks, home files) against starts.txt; picked.rs's test asks which engine a pinned checkout picks. They share a worker's start, not an assertion."
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios_worker::kept::the_tick_discards_an_orphaned_worktree_holding_only_what_the_gate_regenerates",
-      "hash": "02e36326c4bf0df2",
-      "reason": "Checks that a periodic fetch reads factorium.toml regenerated globs and discards an orphaned worktree holding only matching files. The failure test checks store and backend errors on a clean orphan."
     },
     {
       "suite": "rust",
@@ -2685,8 +2661,8 @@
   "mutants_from": "aecedfe95ea64c2ffd1051647d481738087a510c",
   "measured": {
     "rust": {
-      "uncovered_lines": 293,
-      "test_seconds": 897.267
+      "uncovered_lines": 295,
+      "test_seconds": 833.68
     }
   }
 }

@@ -765,16 +765,25 @@ async fn a_newer_version_linked_while_the_daemon_drains_for_a_swap_does_not_star
     let what = held["what"].as_str().unwrap();
     assert!(what.contains("the landing gate of web#1") && !what.contains("web#2"), "it drains on: {what}");
 
+    // An empty orphan appears during the drain. The ticks that finish the landing
+    // must leave it for the new daemon, even with time to scan and discard it.
+    let repo = w.dir.join("repos/web");
+    let orphan = factorium_host::Backend::new(&*w.host, factorium_host::DEFAULT_BACKEND)
+        .worktree(&repo, "web-9-1", "factorium/web-9-1", &w.remote_tip("web", "proving"), "orphan")
+        .unwrap();
+    w.tick_alone().await;
     std::fs::write(dir.join("release"), "").unwrap();
     let swapped = crate::fixture::bounded("once the gate ended, the daemon swaps", async {
         loop {
-            crate::fixture::bounded("what runs ends", w.app.held_ended()).await;
+            w.app.beside_ended().await;
             if let Some(restart) = w.tick_alone().await.restart {
                 return restart;
             }
         }
     })
     .await;
+    crate::fixture::bounded("work beside the last tick ending", w.app.beside_ended()).await;
+    assert!(orphan.exists(), "no discard starts while draining");
     assert_eq!(swapped, link.to_string_lossy(), "to the binary Homebrew links");
     assert!(link.canonicalize().unwrap().to_string_lossy().contains("/0.1.1/"), "the newest");
 }

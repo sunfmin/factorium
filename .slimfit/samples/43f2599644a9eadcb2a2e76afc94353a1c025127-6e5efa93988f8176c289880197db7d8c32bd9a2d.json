@@ -1,0 +1,55 @@
+{
+  "tip": "43f2599644a9eadcb2a2e76afc94353a1c025127",
+  "from": "6e5efa93988f8176c289880197db7d8c32bd9a2d",
+  "pool": 132,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/kept.rs:231:9: replace App::release_worker -> Answer<()> with Answer::new()",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/workdir.rs:226:23: replace && with || in Dirs::make",
+        "outcome": "killed",
+        "at": "29:23"
+      },
+      {
+        "name": "crates/factorium/src/workdir.rs:534:9: replace App::removing -> bool with false",
+        "outcome": "killed",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/kept.rs:380:9: replace App::discard_empty -> Answer<Pass> with Answer::from(Default::default())",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/beside.rs:146:33: replace match guard d.writing with false in Work::restart",
+        "outcome": "killed",
+        "at": "6:33"
+      },
+      {
+        "name": "crates/factorium/src/kept.rs:352:9: replace App::discard_beside -> Answer<Vec<Value>> with Answer::from(vec![Default::default()])",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/kept.rs:569:58: replace && with || in nested",
+        "outcome": "killed",
+        "at": "9:58"
+      },
+      {
+        "name": "crates/factorium/src/workdir.rs:217:68: replace || with && in Dirs::make",
+        "outcome": "killed",
+        "at": "20:68"
+      }
+    ]
+  },
+  "failing_unmutated": {
+    "rust": [
+      "factorium::scenarios::cut_wait::a_daemon_swaps_as_its_cut_waits_and_the_new_one_makes_that_one_version",
+      "factorium::scenarios::work_dirs::a_step_that_reads_target_release_after_cargo_build_release_passes_in_a_landings_work_dir"
+    ]
+  }
+}

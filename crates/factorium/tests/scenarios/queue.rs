@@ -112,6 +112,7 @@ async fn a_daemon_swapped_in_place_ends_its_queued_job_no_longer_due() {
         swapped.tick().await.unwrap();
         assert_eq!(w.queued().await.len(), 2, "web is not judged while it fetches");
         // The next judges web, held, and asks for no gate.
+        bounded("web's fetch", swapped.fetch_of_before_tick(|_| true)).await.unwrap();
         swapped.tick().await.unwrap();
         assert_eq!(w.queued().await.len(), 1, "only the busy command");
     })
@@ -615,7 +616,6 @@ async fn two_overdue_cuts_of_checkouts_fetched_in_alternate_ticks_do_not_hold_ea
     let mut made = Vec::new();
     for _ in 0..6 {
         let t = later(&w).await;
-        bounded("what runs beside the ticks ending", w.app.held_ended()).await;
         made.extend(t.lines.iter().filter_map(|l| l["cut"].as_str().map(String::from)));
         if made.len() == 2 {
             break;
@@ -626,10 +626,13 @@ async fn two_overdue_cuts_of_checkouts_fetched_in_alternate_ticks_do_not_hold_ea
 }
 
 /// A tick, 17 s after the last, as the daemon ticked that day: each entry queued in a tick of
-/// its own is queued at a time of its own.
+/// its own is queued at a time of its own. Let the fetches finish between ticks so
+/// their order follows the scenario even when one git process takes longer.
 async fn later(w: &World) -> factorium::Tick {
     w.clock.advance(17_000);
-    w.tick_alone().await
+    let t = w.tick_alone().await;
+    bounded("the tick's fetches and cuts ending", w.app.beside_ended()).await;
+    t
 }
 
 /// The cuts in the heavy queue, by name.

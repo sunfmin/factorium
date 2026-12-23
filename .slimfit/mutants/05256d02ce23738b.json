@@ -1,0 +1,40 @@
+{
+  "tree": "43f2599644a9eadcb2a2e76afc94353a1c025127+167f1396a54dffba",
+  "picker": "agy:70bde6da-53ee-406d-8f91-7740b4800821:default",
+  "author": "codex:b36f0419-13df-5da7-a448-59446a0ce767:default",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/beside.rs:146:33: replace match guard d.writing with true in Work::restart",
+        "why": "Tests pause and check restart_held only during the writing discard phase, not while a read-only scan is running.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/kept.rs:340:38: replace match guard holds_nothing(&git, c, &o) with true in App::orphaned",
+        "why": "discard_found rechecks holds_nothing and turns not_empty back into a finding, masking this guard across discard_pass's multi-tick loop.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/kept.rs:363:33: replace || with && in App::discard_beside",
+        "why": "Spawning a scan on empty checkouts is a no-op and no test asserts that draining prevents starting a new discard pass.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/factorium/src/kept.rs:384:27: replace match guard e.code == \"not_orphaned\" with false in App::discard_empty",
+        "why": "No test exercises an orphan becoming not_orphaned between the scan and the discard recheck, so dropping the skip goes unnoticed.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/factorium/src/workdir.rs:231:36: replace || with && in Dirs::make",
+        "why": "The work_dir_holds reuse test moves a promotion tip that changes both name and comment, never just one as when a cut's base moves.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      }
+    ]
+  },
+  "added_lines": 229
+}
