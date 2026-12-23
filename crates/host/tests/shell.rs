@@ -174,6 +174,15 @@ fn a_program_run_in_a_session_reports_success_and_output() {
     assert!(!failed.said.ok && failed.code == Some(3) && !failed.ended, "a nonzero exit is not ok: {failed:?}");
 }
 
+#[test]
+fn a_kept_run_reports_a_nonzero_exit_as_a_failure() {
+    let dir = factorium_host::Scratch::new(&std::env::temp_dir()).unwrap();
+    let limit = std::time::Duration::from_secs(5);
+    let ran = System.run_kept("sh", &["-c", "echo failed >&2; exit 3"], dir.path(), limit, &|_| {}, &|| false);
+    assert!(!ran.said.ok && ran.code == Some(3) && !ran.ended, "{ran:?}");
+    assert_eq!(ran.said.err, "failed\n");
+}
+
 /// A stand-in that answers at once needs no way of its own to run within a
 /// limit: it answers what it runs, even at no limit at all; without its own
 /// stdin handling, `run_with_input` does not pretend it confirmed private input.

@@ -1,0 +1,44 @@
+{
+  "tip": "998d58dc0dcc34091d9952050a15b81ddd361772",
+  "from": "dcf524fb049e1ec1d9b3321475d2112c4e843dbb",
+  "pool": 111,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/line/cut.rs:235:42: delete ! in App::cut_ran",
+        "outcome": "killed",
+        "at": "11:42"
+      },
+      {
+        "name": "crates/factorium/src/line/cut.rs:267:9: replace App::cut_rejoined -> Answer<Option<(i64, Git, String, Stage)>> with Answer::from(Some((0, Default::default(), String::new(), Default::default())))",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/line/moves.rs:476:9: replace App::stop_releases with ()",
+        "outcome": "killed",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/heavy.rs:822:9: replace App::rejoin -> Option<(i64, StepsRun)> with None",
+        "outcome": "killed",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/heavy.rs:826:58: replace + with - in App::rejoin",
+        "outcome": "killed",
+        "at": "6:58"
+      },
+      {
+        "name": "crates/factorium/src/line/moves.rs:591:9: replace App::carry -> Answer<Progress> with Answer::new()",
+        "outcome": "unviable",
+        "at": "9:9"
+      },
+      {
+        "name": "crates/factorium/src/line/cut.rs:152:9: replace Cutting::waits -> bool with false",
+        "outcome": "killed",
+        "at": "2:9"
+      }
+    ]
+  }
+}
