@@ -2351,6 +2351,12 @@
       "test": "factorium::scenarios::idle::a_tick_while_overdue_idle_work_runs_leaves_it_and_its_work_dir_be",
       "hash": "77df1f105ea71730",
       "reason": "only it asserts that a tick leaves a running overdue run and its work dir be, outside the idle window"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::mutants::a_worktree_set_aside_by_a_daemon_that_died_is_removed_by_the_next",
+      "hash": "93d754b0a1c2642f",
+      "reason": "only it has the daemon die between a close's setting the worktree aside and its removal"
     }
   ],
   "kept_files": [
