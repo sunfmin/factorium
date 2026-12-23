@@ -1006,7 +1006,7 @@ name = "line"
 spec = "models/Line.tla"
 config = "models/Line.cfg"
 limit = 60
-commit = "3950180ac0dc3c567205a2953d0ce141752a21cc"
+commit = "d6c624805ed340a2c69a4397c2e670086d57bdc3"
 covers = [
   { action = "Done", file = "crates/domain/src/worker.rs", function = "AskLanding" },
   { action = "StackOn", file = "crates/factorium/src/line/stack.rs", function = "App::advance_stack, App::stack_start, App::stack_merged, merge_each, merge_onto" },
@@ -1053,6 +1053,7 @@ covers = [
   { action = "CutLeave", file = "crates/domain/src/line.rs", function = "LeaveCut" },
   { action = "Die", file = "crates/factorium/src/daemon/process.rs", function = "App::run, App::daemon_start (clear_stacks)" },
   { action = "Die", file = "crates/factorium/src/line/stack.rs", function = "App::clear_stacks" },
+  { action = "Die", file = "crates/factorium/src/line/moves/release.rs", function = "App::rejoin_releases, App::rejoin_release, App::released (a cut's wait taken over)" },
   { action = "Fail", file = "crates/factorium/src/daemon.rs", function = "App::tick" },
   { action = "Fail", file = "crates/factorium/src/line/stack.rs", function = "App::stack_pushed (a push whose record fails is kept)" },
   { action = "OneAtATime", file = "crates/factorium/src/daemon/process.rs", function = "App::run (pid file)" },

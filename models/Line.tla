@@ -587,13 +587,16 @@ MoveOutside ==
 \* where this pid queued them (a swap the daemon drained for: the process
 \* exec'd keeps its pid), goes on as it stands. Here a gate not ended
 \* waits or runs alike (`runs`), so a restart with one may keep its stack,
-\* or let it go.
+\* or let it go. So does a cut that waits for its release: its wait runs on
+\* through that exec, and the next process's first tick takes it over
+\* (App::rejoin_releases). A cut read waits or runs its steps alike here,
+\* so a restart may keep it, or let it go.
 Kept(l) == l.gate = "runs"
 Die(p) ==
     /\ deaths < MaxDeaths /\ deaths' = deaths + 1
     /\ IF p \in Daemons
        THEN /\ push' = [push EXCEPT ![p] = IdleD]
-            /\ cutting' = [cutting EXCEPT ![p] = IdleC]
+            /\ cutting' \in {cutting, [cutting EXCEPT ![p] = IdleC]}
             /\ \/ stack' = <<>>
                \/ \E i \in DOMAIN stack : Kept(stack[i]) /\ UNCHANGED stack
        ELSE UNCHANGED <<push, cutting, stack>>
