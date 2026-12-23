@@ -8,7 +8,7 @@
 use factorium_harness::Harness;
 use serde_json::json;
 
-use crate::fixture::{CLAUDE, World, quoted_word, refused, worker, write_session};
+use crate::fixture::{CLAUDE, World, installing, quoted_word, refused, unlinked, worker, write_session};
 use factorium::host::Host;
 use factorium_domain::issue::On;
 
@@ -440,4 +440,17 @@ async fn claude_code_s_usage_limit_dialog_books_its_account_until_its_reset_and_
     let next = worker(&w.app).await;
     assert_eq!(next["account"], "b-jp", "the limited account takes no session: {next}");
     assert_ne!(next["worker"], wk["worker"], "its issue starts again, on a new worker");
+}
+
+/// stablehand missing as Homebrew installs it starts no watch round; missing for good, it does.
+#[tokio::test]
+async fn stablehand_missing_as_brew_installs_it_is_a_quiet_finding() {
+    let w = World::new();
+    w.kit().await;
+    unlinked(&w.dir, "stablehand");
+    w.host.missing.lock().unwrap().push("stablehand".into());
+    let lock = installing(&w.dir, "stablehand");
+    assert_eq!(w.finding("stablehand").await.expect("still shown")["quiet"], true);
+    drop(lock);
+    assert_ne!(w.finding("stablehand").await.expect("a finding")["quiet"], true);
 }

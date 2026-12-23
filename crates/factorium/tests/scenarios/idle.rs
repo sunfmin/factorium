@@ -12,7 +12,8 @@ use factorium_domain::settings::Resource;
 use serde_json::{Value, json};
 
 use crate::fixture::{
-    BackendCall, LOOK, POLL, STUCK, World, bounded, entry, escaped, escaping, nice_is, own_nice, until_file, worker,
+    BackendCall, LOOK, POLL, STUCK, World, bounded, entry, escaped, escaping, installing, link_bin, nice_is, own_nice,
+    unlinked, until_file, worker,
 };
 
 /// A checkout `web` whose base declares `[idle]` with `steps`, `every`
@@ -187,6 +188,31 @@ async fn idle_work_yields_to_a_heavy_command_queued_beside_it_and_runs_next_idle
     until_file(&dir.join("started")).await;
     std::fs::write(dir.join("release"), "").unwrap();
     assert_eq!(ended(&w).await["green"], true);
+}
+
+/// Homebrew has a program of its steps unlinked as it installs it: the run is no run, and it runs
+/// again; the program gone with no install under way, it is red.
+#[tokio::test]
+async fn idle_work_red_on_a_program_brew_installs_as_it_ran_is_not_recorded_and_runs_again() {
+    for installs in [true, false] {
+        let w = World::new();
+        let link = w.dir.join("brew/bin/tool");
+        let step = format!("test -e {} || {{ echo 'sh: tool: command not found'; exit 127; }}", link.display());
+        declares(&w, &[step], 3600, 60).await;
+        unlinked(&w.dir, "tool");
+        let lock = installs.then(|| installing(&w.dir, "tool"));
+        assert!(started(&w.tick().await.idle));
+        w.app.beside_ended().await;
+        let t = w.tick().await;
+        assert_eq!(t.idle.iter().any(|v| v["yielded"].is_string()), installs, "{:?}", t.idle);
+        let red = w.finding(&format!("idle:web:{}", w.remote_tip("web", "main"))).await;
+        assert_eq!(red.is_none(), installs, "{red:?}");
+        if let Some(lock) = lock {
+            link_bin(&w.dir, "tool", w.app_now());
+            drop(lock);
+            assert_eq!(ended(&w).await["green"], true);
+        }
+    }
 }
 
 #[tokio::test]

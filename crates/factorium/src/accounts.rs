@@ -188,6 +188,7 @@ impl App {
     /// commands it refused and still lacks.
     pub(crate) async fn account_findings(&self) -> Answer<Vec<Found>> {
         let mut f = Vec::new();
+        let since = self.now();
         let kit = self.state::<Kits>(kit_id()).await?;
         let found = self.host.programs().found("stablehand");
         let failure = if found {
@@ -195,20 +196,19 @@ impl App {
             let kept = self.kept_commands().map_err(|r| r.message);
             kept.and_then(|_| self.picked(&Ask::default(), &running)).err()
         } else {
-            Some("`stablehand` is not on the PATH".into())
+            Some("`stablehand` is not found on the PATH".into())
         };
         if let Some(why) = failure {
             let fix = match found {
                 false => "install it: `brew install sunfmin/tap/stablehand`; the next tick asks it again".to_string(),
                 true => format!("do what its answer says ({why}); the next tick asks it again"),
             };
-            f.push(Found::new(
-                "stablehand".into(),
-                format!(
-                    "stablehand cannot say which account a session starts on, so no worker of the kit starts: {why}"
-                ),
-                &fix,
-            ));
+            let what = format!(
+                "stablehand cannot say which account a session starts on, so no worker of the kit starts: {why}"
+            );
+            // Missing as an install runs, the watch has nothing to do for it.
+            let quiet = self.host.brew().installed_over(since, &why).is_some();
+            f.push(Found { quiet, ..Found::new("stablehand".into(), what, &fix) });
         } else {
             f.extend(self.unread_findings(&kit.pins.values().cloned().collect::<Vec<_>>()));
         }

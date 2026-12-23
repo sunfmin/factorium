@@ -190,6 +190,25 @@ pub fn link_bin(root: &Path, formula: &str, at: i64) {
     }
 }
 
+/// `formula`'s keg, holding its one program, that no link in PATH's `bin` names: as Homebrew leaves
+/// it between unlinking the keg before and linking the new one.
+pub fn unlinked(root: &Path, formula: &str) {
+    let (keg, opt) = (root.join("brew/Cellar").join(formula).join("0.1.0"), root.join("brew/opt").join(formula));
+    std::fs::create_dir_all(keg.join("bin")).unwrap();
+    std::fs::write(keg.join("bin").join(formula), "").unwrap();
+    std::fs::create_dir_all(opt.parent().unwrap()).unwrap();
+    std::os::unix::fs::symlink(&keg, &opt).unwrap();
+}
+
+/// `formula`'s lock, held as another brew that installs it holds it, until it is unlocked or dropped.
+pub fn installing(root: &Path, formula: &str) -> std::fs::File {
+    let locks = root.join("brew/var/homebrew/locks");
+    std::fs::create_dir_all(&locks).unwrap();
+    let lock = std::fs::File::create(locks.join(format!("{formula}.formula.lock"))).unwrap();
+    lock.lock().unwrap();
+    lock
+}
+
 /// Dates the link at `link` itself, not what it names, `at` (ms since the epoch).
 fn made_at(link: &Path, at: i64) {
     let at = format!("{}.{:03}Z", factorium_domain::when::utc(at).trim_end_matches('Z'), at % 1000);

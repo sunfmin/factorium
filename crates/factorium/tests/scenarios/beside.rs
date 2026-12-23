@@ -12,7 +12,7 @@ use serde_json::Value;
 use factorium::Tick;
 use factorium::host::Clock;
 
-use crate::fixture::{LOOK, STUCK, WorkerCommands, World, link_bin, until_file, worker};
+use crate::fixture::{LOOK, STUCK, WorkerCommands, World, installing, link_bin, until_file, worker};
 
 /// `web`, whose proving declares `toml` (`{long}` a command that holds until
 /// `dir/release`), and a kit; #1 done with a change. Answers #1's worker.
@@ -501,10 +501,7 @@ async fn a_promotions_gate_red_on_a_program_another_brew_installed_as_it_ran_run
         let w = World::new();
         let (dir, g) = (w.dir.join("long"), w.dir.join("gate"));
         let two = promotes_as_a_cut_runs(&w, &dir, &g).await;
-        let locks = w.dir.join("brew/var/homebrew/locks");
-        std::fs::create_dir_all(&locks).unwrap();
-        let lock = std::fs::File::create(locks.join("web.formula.lock")).unwrap();
-        lock.lock().unwrap();
+        let lock = installing(&w.dir, "web");
         std::fs::remove_file(w.dir.join("brew/bin/tool")).unwrap();
         let installed = || {
             link_bin(&w.dir, "web", w.clock.now());

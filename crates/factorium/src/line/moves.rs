@@ -35,9 +35,9 @@ use crate::lock::{self, Taken};
 use crate::workdir::Parts;
 use crate::{Answer, App, LineDir};
 
-/// How many times a promotion lists a tip again whose listing failed on an install, a tick apart:
+/// How many times what failed on an install is tried again, a tick apart ([`App::tries_again`]):
 /// Homebrew links a keg seconds after it unlinks the one before.
-const RELISTS: u32 = 10;
+const TRIES_AGAIN: u32 = 10;
 
 const MOVES: [(Move, LineDir); 2] = [(Move::Promote, LineDir::Promotion), (Move::Cut, LineDir::Cut)];
 
@@ -312,8 +312,8 @@ impl Ticket {
                 // One by hand has no next tick to list again at: it goes on.
                 if !self.waited
                     && let Err((fault, _)) = &answer
-                    && let Some(why) = app.installed_over(since, fault)
-                    && app.relists(&c.name, &tip)
+                    && let Some(why) = app.host.brew().installed_over(since, fault)
+                    && app.tries_again(&c.name, &tip)
                 {
                     return Ok(Stage::Wait(format!("its mutants' listing {why}: it lists again")));
                 }
@@ -463,15 +463,17 @@ impl Flights {
 }
 
 impl App {
-    /// Whether `checkout`'s promotion may list `tip` again ([`RELISTS`]), noting that it does.
-    fn relists(&self, checkout: &str, tip: &str) -> bool {
+    /// Whether what `who` (a checkout's promotion by its name; the tick, none) failed at on an
+    /// install may be tried again ([`TRIES_AGAIN`]), noting that it is; counted afresh as `on`,
+    /// the tip a listing is of or the span a tick is in, changes.
+    pub(crate) fn tries_again(&self, who: &str, on: &str) -> bool {
         let mut m = self.memory.lock().unwrap();
-        let (of, times) = m.relisted.entry(checkout.into()).or_default();
-        if of != tip {
-            (*of, *times) = (tip.into(), 0);
+        let (of, times) = m.tried_again.entry(who.into()).or_default();
+        if of != on {
+            (*of, *times) = (on.into(), 0);
         }
         *times += 1;
-        *times <= RELISTS
+        *times <= TRIES_AGAIN
     }
 
     /// Whether `checkout`'s job of `kind` runs beside the ticks: idle work's, as [`App::idle_making`] says.
