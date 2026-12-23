@@ -2333,6 +2333,24 @@
       "test": "factorium::scenarios::cut_wait::a_daemon_that_cannot_exec_goes_on_with_its_cuts_wait_until_it_is_stopped",
       "hash": "407b4dc896081077",
       "reason": "only it has the exec fail, so that the same daemon goes on with the wait and ends it as it stops"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::idle::the_daemons_idle_work_waits_for_its_resource_holding_up_no_other_and_yields_it",
+      "hash": "39274693b5f1b77c",
+      "reason": "only it has idle work name a resource another checkout holds, hold up no other for it, and yield it"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::idle::ticks_go_on_while_idle_work_s_work_dir_is_made_and_no_second_run_starts",
+      "hash": "49ad78159e5e9562",
+      "reason": "only it holds the backend's create while ticks go on, and asserts that no second run starts"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::idle::a_tick_while_overdue_idle_work_runs_leaves_it_and_its_work_dir_be",
+      "hash": "77df1f105ea71730",
+      "reason": "only it asserts that a tick leaves a running overdue run and its work dir be, outside the idle window"
     }
   ],
   "kept_files": [
