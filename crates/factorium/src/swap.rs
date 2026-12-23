@@ -42,6 +42,32 @@ fn version_of(binary: &Path) -> String {
 /// said, or why it failed.
 pub(crate) struct Upgrading(pub(crate) Task<Result<String, String>>);
 
+/// What this process keeps in memory of its binary and its swap to another: this module's alone.
+#[derive(Default)]
+pub(crate) struct Swapping {
+    /// The binary this process runs, and the Homebrew link to its formula.
+    running: Option<(PathBuf, PathBuf)>,
+    /// The binary this process runs (canonical), noted before an upgrade could move what its path names.
+    exe: Option<PathBuf>,
+    /// The binary a rollback went back from: a link that names it is not swapped to.
+    refused: Option<PathBuf>,
+    /// Whether a tick of this process went well; how many failed before one did.
+    proven: bool,
+    failed: u64,
+    /// The kept binary to exec in place of this one, whose ticks all failed.
+    fallback: Option<PathBuf>,
+    /// The linked binary not swapped to, as its proof failed, or none, and the version linked;
+    /// for the tick to record.
+    refusal: Option<Swap>,
+    /// The newest linked binary proven (canonical), its swap held, and since when a swap to it or
+    /// to one linked before it is (ms).
+    held: Option<(PathBuf, i64)>,
+    /// Whether that swap was held past `swap_hold_max`: no new work a restart waits for starts.
+    draining: bool,
+    /// Draining with no cut holding the swap ([`HeldSwap::holds_landings`]): no landing is stacked.
+    holds_landings: bool,
+}
+
 impl crate::App {
     /// This process runs the binary `me` (canonical): if Homebrew installed
     /// it, [`crate::App::swapped`] asks whether its link names another
@@ -51,30 +77,30 @@ impl crate::App {
         let handoff = self.is_kept(me).then(|| self.handoff()).flatten();
         let link = self.host.brew().link_of(me).or(handoff.as_ref().map(|h| h.link.clone()));
         let mut m = self.memory.lock().unwrap();
-        m.running = link.map(|l| (me.to_path_buf(), l));
-        m.refused = handoff.map(|h| h.refused);
+        m.swap.running = link.map(|l| (me.to_path_buf(), l));
+        m.swap.refused = handoff.map(|h| h.refused);
     }
 
     /// The Homebrew link to this process's own binary, if Homebrew installed it.
     pub(crate) fn linked(&self) -> Option<PathBuf> {
-        let unknown = self.memory.lock().unwrap().running.is_none();
+        let unknown = self.memory.lock().unwrap().swap.running.is_none();
         if let Some(me) = unknown.then(|| self.exe()).flatten() {
             self.runs_as(&me);
         }
-        self.memory.lock().unwrap().running.clone().map(|(_, link)| link)
+        self.memory.lock().unwrap().swap.running.clone().map(|(_, link)| link)
     }
 
     /// The binary this process runs, canonical: as first asked, so a cut's upgrade since (which
     /// moves the link it ran by, or removes its keg) does not make it name another, or none.
     pub(crate) fn exe(&self) -> Option<PathBuf> {
         let mut m = self.memory.lock().unwrap();
-        m.exe = m.exe.take().or_else(|| std::env::current_exe().and_then(|e| e.canonicalize()).ok());
-        m.exe.clone()
+        m.swap.exe = m.swap.exe.take().or_else(|| std::env::current_exe().and_then(|e| e.canonicalize()).ok());
+        m.swap.exe.clone()
     }
 
     /// This process was started from the binary `exe` (canonical): a scenario's, as [`Self::exe`] notes it.
     pub fn started_from(&self, exe: &Path) {
-        self.memory.lock().unwrap().exe = Some(exe.to_path_buf());
+        self.memory.lock().unwrap().swap.exe = Some(exe.to_path_buf());
     }
 
     /// The link to exec in place of this binary: Homebrew links a version other
@@ -86,8 +112,8 @@ impl crate::App {
     pub(crate) fn swapped(&self, wait: bool) -> Option<PathBuf> {
         let (me, link, refused) = {
             let m = self.memory.lock().unwrap();
-            let (me, link) = m.running.clone()?;
-            (me, link, m.refused.clone())
+            let (me, link) = m.swap.running.clone()?;
+            (me, link, m.swap.refused.clone())
         };
         let to = link.canonicalize().ok()?;
         let (same, dir) = (to == me || Some(&to) == refused.as_ref(), self.data().proofs());
@@ -100,7 +126,7 @@ impl crate::App {
         if let Some(p) = &proven {
             let links = version_of(&to);
             let refused = p.clone().err().map(|why| Refused { version: links.clone(), why, back: None });
-            self.memory.lock().unwrap().refusal = Some(Swap { refused, links });
+            self.memory.lock().unwrap().swap.refusal = Some(Swap { refused, links });
         }
         proven?.ok().filter(|()| !same).map(|()| link)
     }
@@ -125,21 +151,21 @@ impl crate::App {
         let now = self.now();
         let held = {
             let mut m = self.memory.lock().unwrap();
-            let was = m.held_swap.take().filter(|_| !by.is_empty());
-            m.held_swap = match to.filter(|_| !by.is_empty()) {
+            let was = m.swap.held.take().filter(|_| !by.is_empty());
+            m.swap.held = match to.filter(|_| !by.is_empty()) {
                 Some(to) => Some((to, was.map_or(now, |(_, since)| since))),
                 None => was,
             };
-            let runs = m.running.as_ref().map(|(me, _)| version_of(me)).unwrap_or_default();
-            let held = m.held_swap.as_ref().map(|(to, since)| HeldSwap {
+            let runs = m.swap.running.as_ref().map(|(me, _)| version_of(me)).unwrap_or_default();
+            let held = m.swap.held.as_ref().map(|(to, since)| HeldSwap {
                 runs,
                 links: version_of(to),
                 since: *since,
                 by,
                 cut,
             });
-            m.draining = held.as_ref().is_some_and(|h| h.drains(now, settings));
-            m.holds_landings = held.as_ref().is_some_and(|h| h.holds_landings(now, settings));
+            m.swap.draining = held.as_ref().is_some_and(|h| h.drains(now, settings));
+            m.swap.holds_landings = held.as_ref().is_some_and(|h| h.holds_landings(now, settings));
             held
         };
         let link = link.filter(|_| held.is_none());
@@ -156,12 +182,12 @@ impl crate::App {
     /// starts no new work a restart waits for (a line move, the upgrade, a send, a listing of
     /// the owner's chat), and lets what runs end.
     pub(crate) fn draining(&self) -> bool {
-        self.memory.lock().unwrap().draining
+        self.memory.lock().unwrap().swap.draining
     }
 
     /// Whether, draining, it stacks no landing ([`HeldSwap::holds_landings`]).
     pub(crate) fn holds_landings(&self) -> bool {
-        self.memory.lock().unwrap().holds_landings
+        self.memory.lock().unwrap().swap.holds_landings
     }
 
     /// Catches the tracker up with the log, for the daemon. One a newer
@@ -184,7 +210,7 @@ impl crate::App {
     fn hands_over(&self) -> bool {
         let (running, refused) = {
             let m = self.memory.lock().unwrap();
-            (m.running.clone(), m.refused.clone())
+            (m.swap.running.clone(), m.swap.refused.clone())
         };
         running.is_some_and(|(me, link)| {
             link.canonicalize().map_or(true, |to| {
@@ -200,8 +226,8 @@ impl crate::App {
     async fn note_refusal(&self) -> crate::Answer<()> {
         let (mut swap, me) = {
             let mut m = self.memory.lock().unwrap();
-            let Some(swap) = m.refusal.take() else { return Ok(()) };
-            (swap, m.running.as_ref().map(|(me, _)| me.clone()))
+            let Some(swap) = m.swap.refusal.take() else { return Ok(()) };
+            (swap, m.swap.running.as_ref().map(|(me, _)| me.clone()))
         };
         let runs = me.as_deref().map(version_of).unwrap_or_default();
         let keg = me.filter(|me| !self.is_kept(me)).and_then(|me| keg_of(&me).map(Path::to_path_buf));
@@ -228,7 +254,7 @@ impl crate::App {
 
     /// The kept binary to exec in place of this one, once its ticks all failed.
     pub fn fallback(&self) -> Option<PathBuf> {
-        self.memory.lock().unwrap().fallback.clone()
+        self.memory.lock().unwrap().swap.fallback.clone()
     }
 
     /// A tick's outcome, for the binary that ran it (one Homebrew installed,
@@ -239,13 +265,13 @@ impl crate::App {
     pub(crate) async fn proving(&self, error: Option<&str>) {
         let ((me, link), failed) = {
             let mut m = self.memory.lock().unwrap();
-            let Some(running) = m.running.clone() else { return };
-            if m.proven {
+            let Some(running) = m.swap.running.clone() else { return };
+            if m.swap.proven {
                 return;
             }
-            m.proven = error.is_none();
-            m.failed += u64::from(!m.proven);
-            (running, m.failed)
+            m.swap.proven = error.is_none();
+            m.swap.failed += u64::from(!m.swap.proven);
+            (running, m.swap.failed)
         };
         let Some(error) = error else {
             let _ = self.keep(&me).inspect_err(|e| eprintln!("keep {}: {e}", me.display()));
@@ -269,7 +295,7 @@ impl crate::App {
         let handoff = Handoff { rolled_back, refused: me, link };
         let wrote = std::fs::write(self.data().rollback(), serde_json::to_vec(&handoff).unwrap_or_default());
         if wrote.inspect_err(|e| eprintln!("rollback: {e}")).is_ok() {
-            self.memory.lock().unwrap().fallback = Some(kept);
+            self.memory.lock().unwrap().swap.fallback = Some(kept);
         }
     }
 
@@ -394,7 +420,7 @@ impl crate::App {
     }
 
     fn own_formula(&self) -> Option<(String, PathBuf)> {
-        let link = self.memory.lock().unwrap().running.clone()?.1;
+        let link = self.memory.lock().unwrap().swap.running.clone()?.1;
         let name = version_of(&link);
         (!name.is_empty()).then_some((name, link))
     }

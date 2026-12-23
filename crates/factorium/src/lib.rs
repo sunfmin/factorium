@@ -275,17 +275,8 @@ fn model() -> Model {
 struct Memory {
     queued: std::collections::BTreeSet<Uuid>,
     asked: std::collections::BTreeSet<Uuid>,
-    /// The binary this process runs, and the Homebrew link to its formula.
-    running: Option<(PathBuf, PathBuf)>,
-    /// The binary this process runs (canonical), noted before an upgrade could move what its path names.
-    exe: Option<PathBuf>,
-    /// The binary a rollback went back from: a link that names it is not swapped to.
-    refused: Option<PathBuf>,
-    /// Whether a tick of this process went well; how many failed before one did.
-    proven: bool,
-    failed: u64,
-    /// The kept binary to exec in place of this one, whose ticks all failed.
-    fallback: Option<PathBuf>,
+    /// Its binary, and its swap to another ([`swap`]).
+    swap: swap::Swapping,
     /// What runs beside the ticks, each item as the kind of work it is ([`beside`]).
     beside: Vec<beside::Work>,
     /// Orphans left by the last completed pass, for the watch's look.
@@ -316,21 +307,11 @@ struct Memory {
     listeners: std::collections::BTreeMap<&'static str, answers::Listener>,
     /// When the owner's chat was last listed for messages no listener heard (ms).
     listed_at: Option<i64>,
-    /// The linked binary not swapped to, as its proof failed, or none, and the version linked;
-    /// for the tick to record.
-    refusal: Option<factorium_domain::daemon::Swap>,
     /// Each worker's process's CPU time as last read, and since when it held it
     /// ([`factorium_domain::health::Stills`]).
     stills: factorium_domain::health::Stills,
     /// The daemon's unreaped children at the last process scan, for the watch's look.
     zombies: usize,
-    /// The newest linked binary proven (canonical), its swap held, and since when a swap to it or
-    /// to one linked before it is (ms) ([`swap`]).
-    held_swap: Option<(PathBuf, i64)>,
-    /// Whether that swap was held past `swap_hold_max`: no new work a restart waits for starts.
-    draining: bool,
-    /// Draining with no cut holding the swap ([`factorium_domain::daemon::HeldSwap::holds_landings`]): no landing is stacked.
-    holds_landings: bool,
     /// What the host checks before starting workers and gates, including the global sync retry.
     needs: needs::Checks,
     /// When this process last had the engine accounts read (ms): none yet, so a round is due as it starts ([`accounts`]).
