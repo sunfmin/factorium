@@ -1,12 +1,12 @@
 {
   "suites": {
     "rust": {
-      "prod_lines": 30831,
-      "test_lines": 35865,
-      "tests": 1106,
+      "prod_lines": 30869,
+      "test_lines": 36056,
+      "tests": 1114,
       "failures": 0,
       "test_seconds": 186.755,
-      "covered_lines": 19513,
+      "covered_lines": 19543,
       "uncovered_lines": 107
     }
   },
@@ -1406,12 +1406,6 @@
     },
     {
       "suite": "rust",
-      "test": "factorium::scenarios::beside::a_promotions_gate_red_on_a_program_another_brew_installed_as_it_ran_runs_again_and_promotes",
-      "hash": "dcaf55f9280adb66",
-      "reason": "Another brew, not factorium's cut, moves the program: the red is put down to the links and locks Homebrew leaves, which the cut's test never reads."
-    },
-    {
-      "suite": "rust",
       "test": "factorium::scenarios::beside::a_promotions_gate_red_on_a_program_a_cut_installed_as_it_ran_runs_again_and_promotes",
       "hash": "c410d4ea7c48dd86",
       "reason": "The opposite verdict of the other: an install of factorium's own cut explains the red, so the gate runs again and promotes; with nobody installing it stays red."
@@ -1496,21 +1490,9 @@
     },
     {
       "suite": "rust",
-      "test": "factorium::scenarios_host::binary::a_test_that_fails_after_starting_a_daemon_leaves_no_process_behind",
-      "hash": "2b94121ba44ec5a0",
-      "reason": "The fixture ends its daemon when the test panics, through Drop. The other is killed outright, where no Drop runs."
-    },
-    {
-      "suite": "rust",
       "test": "factorium::scenarios_host::binary::exclusive_runs_at_a_gates_priority_unless_asked_for_background",
       "hash": "951ce1f9a909ee1d",
       "reason": "Reads the nice value with and without --background. The other never looks at priority."
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios_host::binary::a_test_killed_outright_leaves_no_daemon_behind",
-      "hash": "b8122fa3d1c7adc8",
-      "reason": "A test process killed with SIGKILL leaves no daemon. The other answers doctor on an unreadable store and starts none."
     },
     {
       "suite": "rust",
@@ -2870,7 +2852,7 @@
   "measured": {
     "rust": {
       "uncovered_lines": 278,
-      "test_seconds": 898.939
+      "test_seconds": 926.495
     }
   }
 }

@@ -1,0 +1,59 @@
+{
+  "tip": "e732c0ae27b95b9adda07ce1fa60e2d875703789",
+  "from": "6e0092d9577bd385f88484922af01778f3049acd",
+  "pool": 10,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/swap.rs:143:9: replace crate::App::swap_now -> crate::Answer<Option<PathBuf>> with Answer::new(None)",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/swap.rs:143:9: replace crate::App::swap_now -> crate::Answer<Option<PathBuf>> with Answer::new()",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/line/moves.rs:394:9: replace Flight::may_wait_remotely -> bool with false",
+        "outcome": "killed",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/swap.rs:143:9: replace crate::App::swap_now -> crate::Answer<Option<PathBuf>> with Answer::from_iter([None])",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/domain/src/daemon.rs:547:9: replace Seen::findings with ()",
+        "outcome": "killed",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/beside.rs:254:9: replace App::remote_cut_holds -> bool with true",
+        "outcome": "killed",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/swap.rs:143:9: replace crate::App::swap_now -> crate::Answer<Option<PathBuf>> with Answer::new(Some(Default::default()))",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/swap.rs:143:9: replace crate::App::swap_now -> crate::Answer<Option<PathBuf>> with Answer::from(Some(Default::default()))",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/swap.rs:143:9: replace crate::App::swap_now -> crate::Answer<Option<PathBuf>> with Answer::from(None)",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/swap.rs:143:9: replace crate::App::swap_now -> crate::Answer<Option<PathBuf>> with Answer::from_iter([Some(Default::default())])",
+        "outcome": "unviable",
+        "at": "2:9"
+      }
+    ]
+  }
+}
