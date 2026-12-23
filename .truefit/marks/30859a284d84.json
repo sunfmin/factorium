@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "**Between tries it is only a time on the line's record.**",
+  "source": "docs/adr/0084-a-cut-whose-release-host-had-no-room-is-tried-until-it-is-made.md:23",
+  "why": "The next sentence says what it holds, and is the registered promise"
+}

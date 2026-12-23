@@ -2669,3 +2669,39 @@ name = "stuck-stdin-reader-ended"
 says = "A stuck worker (ADR 0023) whose every background tree is one line of processes down to a stdin reader has the daemon end that reader, and is told."
 source = "docs/adr/0083-a-stdin-reader-a-worker-waits-on-is-ended.md:15"
 check = ["test a_stdin_reader_stuck_in_a_worker_s_shell_is_ended_and_its_worker_told_with_no_watch_round, a_tree_still_unmoved_a_bound_after_its_reader_was_ended_goes_to_the_watch, a_stuck_process_that_waits_on_no_open_stdin_is_left_to_the_watch"]
+
+[[promise]]
+name = "cut-no-room-tried-on"
+says = "It is no finding until the setting `cut_room_bound` has passed since the first such try. The finding says how many tries there were and since when, and the tries go on past it."
+source = "docs/adr/0084-a-cut-whose-release-host-had-no-room-is-tried-until-it-is-made.md:20"
+check = ["test a_cut_with_no_room_three_times_waits_longer_each_time_and_is_made_with_no_finding, a_cut_with_no_room_past_its_bound_is_a_finding_of_its_tries_and_since_and_is_tried_on"]
+why = "A checkout's cuts run one at a time under its lock, and what waits between them is one record of the line: no order of anything else can count a try twice."
+why_forever = true
+
+[[promise]]
+name = "cut-no-room-holds-nothing"
+says = "It holds no queue, work dir or lock, and no swap of the daemon."
+source = "docs/adr/0084-a-cut-whose-release-host-had-no-room-is-tried-until-it-is-made.md:23"
+check = ["test a_cut_with_no_room_three_times_waits_longer_each_time_and_is_made_with_no_finding"]
+why = "A checkout's cuts run one at a time under its lock, and what waits between them is one record of the line: no order of anything else can count a try twice."
+why_forever = true
+
+[[promise]]
+name = "cut-no-room-is-no-retry"
+says = "Any other failure of a step, before or after one with no room, still has its one retry, and is then a finding."
+source = "docs/adr/0084-a-cut-whose-release-host-had-no-room-is-tried-until-it-is-made.md:26"
+check = ["test a_cut_that_fails_otherwise_after_no_room_is_tried_once_more_and_is_then_a_finding"]
+why = "A checkout's cuts run one at a time under its lock, and what waits between them is one record of the line: no order of anything else can count a try twice."
+why_forever = true
+
+[[promise]]
+name = "cut-script-without-75-as-before"
+says = "A script that never exits so behaves as before."
+source = "docs/adr/0084-a-cut-whose-release-host-had-no-room-is-tried-until-it-is-made.md:18"
+check = ["test a_failed_cut_is_a_finding_and_waits_for_a_new_promotion, a_cut_whose_step_fails_once_is_tried_again_and_installed_with_no_finding"]
+
+[[promise]]
+name = "cut-no-room-counts-through-a-promotion"
+says = "The count and its start go on through it, or a busy checkout would never reach the bound."
+source = "docs/adr/0084-a-cut-whose-release-host-had-no-room-is-tried-until-it-is-made.md:28"
+check = ["test a_newer_promotion_is_cut_at_once_and_its_tries_with_no_room_count_on"]
