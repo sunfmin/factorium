@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 
-use crate::fixture::{BackendCall, CLAUDE, LOOK, World, bounded, id, link_bin, paused, worktree};
+use crate::fixture::{BackendCall, CLAUDE, LOOK, World, bounded, id, link_bin, paused, unlinked, worktree};
 use crate::work_dirs::backend_held;
 
 /// slimfit.toml holding the record at the base.
@@ -555,18 +555,8 @@ async fn a_listing_that_fails_every_time_is_listed_once_while_the_slow_gate_wait
 /// keg unlinked and its formula's lock held until the answer, that lock, is let go.
 fn slimfit_missing(w: &World, installing: bool) -> Option<std::fs::File> {
     w.host.programs.slimfit.lock().unwrap().missing = true;
-    let (keg, opt) = (w.dir.join("brew/Cellar/slimfit/0.1.0"), w.dir.join("brew/opt/slimfit"));
-    std::fs::create_dir_all(keg.join("bin")).unwrap();
-    std::fs::write(keg.join("bin/slimfit"), "").unwrap();
-    std::fs::create_dir_all(opt.parent().unwrap()).unwrap();
-    std::os::unix::fs::symlink(&keg, &opt).unwrap();
-    let locks = w.dir.join("brew/var/homebrew/locks");
-    std::fs::create_dir_all(&locks).unwrap();
-    installing.then(|| {
-        let lock = std::fs::File::create(locks.join("slimfit.formula.lock")).unwrap();
-        lock.lock().unwrap();
-        lock
-    })
+    unlinked(&w.dir, "slimfit");
+    installing.then(|| crate::fixture::installing(&w.dir, "slimfit"))
 }
 
 /// Homebrew unlinks slimfit's keg before it links the new one: a listing that finds it missing

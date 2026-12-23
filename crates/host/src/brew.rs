@@ -8,7 +8,8 @@ use crate::Host;
 
 /// Seconds to wait before each try of `brew update` and upgrade: a tap
 /// pushed seconds ago may not show yet, or another brew holds the
-/// formula's lock. 90s in all.
+/// formula's lock; and of a run that misses a program another brew
+/// installs ([`Brew::past_installs`]). 90s in all.
 const TAP_WAITS: [u64; 7] = [0, 2, 4, 8, 16, 30, 30];
 
 /// How long `brew outdated` gets, its update of the taps included.
@@ -179,6 +180,31 @@ impl Brew<'_> {
         programs
     }
 
+    /// Why the failure of what ran since `since` and said `said` is an install's: it says a
+    /// program is missing that Homebrew linked anew since then, or is installing now
+    /// ([`Brew::relinked`]). What ran is to be tried again, not judged.
+    pub fn installed_over(&self, since: i64, said: &str) -> Option<String> {
+        let program = self.relinked(since).into_iter().find(|p| missing(said, p))?;
+        Some(format!(
+            "found `{program}` missing as Homebrew installed it (it unlinks the keg before it links the new one)"
+        ))
+    }
+
+    /// What `run` answers, run again while its `fault` is an install's ([`Brew::installed_over`]),
+    /// after each of [`TAP_WAITS`]; the last answer stands, whatever it is. Blocks: never in a tick.
+    pub fn past_installs<T>(&self, run: impl Fn() -> T, fault: impl Fn(&T) -> Option<String>) -> T {
+        let clock = self.0.clock();
+        for wait in &TAP_WAITS[1..] {
+            let since = clock.now();
+            let answer = run();
+            if fault(&answer).and_then(|said| self.installed_over(since, &said)).is_none() {
+                return answer;
+            }
+            clock.wait(wait * 1000);
+        }
+        run()
+    }
+
     /// Links `keg` (canonical, `<cellar>/<formula>/<version>`) back in
     /// place of the version Homebrew links, as `brew link` would: the opt
     /// link, PATH's link to each of its programs, and Homebrew's record of
@@ -315,6 +341,16 @@ impl Brew<'_> {
 fn entries(dir: &Path) -> Vec<String> {
     let read = std::fs::read_dir(dir).into_iter().flatten().flatten();
     read.map(|e| e.file_name().to_string_lossy().into_owned()).collect()
+}
+
+/// Whether a line of `said` says `program` is not there: `not found` or `No such file or
+/// directory`, naming it as a word.
+fn missing(said: &str, program: &str) -> bool {
+    let word = |c: char| c.is_alphanumeric() || "._-+".contains(c);
+    said.lines().any(|l| {
+        (l.contains("not found") || l.contains("No such file or directory"))
+            && l.split(|c| !word(c)).any(|w| w == program)
+    })
 }
 
 /// A version's tag as Homebrew names the version: its leading v aside.

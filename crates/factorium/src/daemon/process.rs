@@ -41,7 +41,12 @@ impl App {
                 needed.push(program);
             }
         }
-        let missing: Vec<String> = needed.into_iter().filter(|p| !self.host.programs().found(p)).collect();
+        let mut missing: Vec<String> = needed.into_iter().filter(|p| !self.host.programs().found(p)).collect();
+        if !missing.is_empty() {
+            // One an install has off PATH now is back in seconds, and no later look would clear it.
+            let installed = self.host.brew().relinked(self.now());
+            missing.retain(|p| !installed.contains(p));
+        }
         let path = std::env::var("PATH").unwrap_or_default();
         self.submit::<StartDaemon>(Start { path: path.clone(), missing: missing.clone() }).await?;
         // Waiters of older binaries no longer start once this one runs.

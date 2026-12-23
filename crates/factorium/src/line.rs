@@ -39,11 +39,12 @@ use factorium_domain::settings::Settings;
 use factorium_domain::tracker::WorkerRow;
 use factorium_domain::worker as w;
 use factorium_domain::{line_id, mutants};
-use factorium_host::{Git, Lag, Rolesmith, rolesmith};
+use factorium_host::{Git, Lag, rolesmith};
 use serde_json::{Value, json};
 
 use crate::beside::Task;
 use crate::gate::Gated;
+use crate::needs::sync_global;
 use crate::{Answer, App, LineDir, Refusal, fail};
 
 /// Fast-forwards the checkout's local base to `tip`, never further, where
@@ -255,7 +256,7 @@ impl App {
         let end = Task::blocking(move || {
             each.into_iter()
                 .try_for_each(|(sha, branch, requiring)| git.push_requiring(&sha, &branch, Some(&requiring)))?;
-            Ok(library.then(|| Rolesmith(host.programs()).sync_global()))
+            Ok(library.then(|| sync_global(host.as_ref())))
         });
         Ok(Stage::Pushing(PromotionPush { promotion, load, end }))
     }

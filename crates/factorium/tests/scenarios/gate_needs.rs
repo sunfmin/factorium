@@ -121,3 +121,19 @@ async fn a_gate_by_hand_is_refused_and_a_promotion_waits_on_a_host_that_lacks_a_
     assert!(ran.exists());
     assert_eq!(w.app.worker_gate(id(&wk)).await.unwrap()["green"], json!(true));
 }
+
+/// A need whose check finds its program missing as Homebrew installs it is checked again once the
+/// install ends: the gate runs, and nothing was lacking.
+#[tokio::test]
+async fn a_need_missing_as_brew_installs_it_is_checked_again_and_is_no_lack() {
+    let w = World::new();
+    let wk = w.working(CLAUDE, "a").await;
+    let link = w.dir.join("brew/bin/docfit");
+    let check = format!("test -e {} || {{ echo 'sh: docfit: command not found'; exit 127; }}", link.display());
+    let toml = format!("[gate]\nfast = \"true\"\n\n[gate.needs]\ndocfit = \"{check}\"\n");
+    w.installed_at_the_first_wait("docfit");
+    w.done(&wk, "factorium.toml", &toml).await;
+    let t = ticks(&w).await;
+    assert_eq!(t.landed.len(), 1, "{t:?}");
+    assert_eq!(w.recorded("GateNeedsChecked"), 0, "no lack was recorded");
+}

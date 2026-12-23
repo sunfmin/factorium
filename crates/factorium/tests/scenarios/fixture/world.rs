@@ -11,7 +11,7 @@ use factum::Uuid;
 use serde_json::Value;
 
 use super::fakes::{FakeHost, git_of, make_home};
-use super::{BackendCall, LOOK, Terminal, bounded, worker};
+use super::{BackendCall, LOOK, Terminal, bounded, installing, link_bin, unlinked, worker};
 
 pub const GIB: u64 = 1 << 30;
 
@@ -355,6 +355,22 @@ impl World {
     /// holds the scenario's own thread.
     pub fn pass_waits(&self) {
         self.clock.on_wait(|clock, until| clock.advance(until - clock.now()));
+    }
+
+    /// Another brew's install of `program`, a formula's one, has it off PATH; it ends, linking it, as
+    /// the app first waits on the clock, and each later wait passes.
+    pub fn installed_at_the_first_wait(&self, program: &'static str) {
+        unlinked(&self.dir, program);
+        let lock = Mutex::new(Some(installing(&self.dir, program)));
+        self.host.missing.lock().unwrap().push(program.into());
+        let (root, host) = (self.dir.clone(), Arc::downgrade(&self.host));
+        self.clock.on_wait(move |clock, until| {
+            if lock.lock().unwrap().take().is_some() {
+                link_bin(&root, program, clock.now());
+                host.upgrade().unwrap().missing.lock().unwrap().retain(|m| m != program);
+            }
+            clock.advance(until - clock.now());
+        });
     }
 
     pub fn advance(&self, minutes: i64) {

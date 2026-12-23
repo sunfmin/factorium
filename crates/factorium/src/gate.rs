@@ -180,16 +180,7 @@ impl App {
     pub(crate) fn spoilt(&self, dir: &Path, done: &Done) -> Option<String> {
         let red = done.rans.last().filter(|r| !r.ok && !r.timed_out)?;
         let said = format!("{}\n{}", red.said, logs(dir, &red.said));
-        Some(format!("its gate {}: it runs again", self.installed_over(done.started_at?, &said)?))
-    }
-
-    /// Why the failure of what ran since `since` and said `said` is an install's: it says a
-    /// program is missing that Homebrew linked anew since then, or is installing now.
-    pub(crate) fn installed_over(&self, since: i64, said: &str) -> Option<String> {
-        let program = self.host.brew().relinked(since).into_iter().find(|p| missing(said, p))?;
-        Some(format!(
-            "found `{program}` missing as Homebrew installed it (it unlinks the keg before it links the new one)"
-        ))
+        Some(format!("its gate {}: it runs again", self.host.brew().installed_over(done.started_at?, &said)?))
     }
 }
 
@@ -204,14 +195,4 @@ fn logs(dir: &Path, said: &str) -> String {
         .collect();
     let held = named.into_iter().filter_map(|log| std::fs::read(dir.join(log)).ok());
     held.map(|b| String::from_utf8_lossy(&b).into_owned() + "\n").collect()
-}
-
-/// Whether a line of `said` says `program` is not there: `not found` or `No such file or
-/// directory`, naming it as a word.
-fn missing(said: &str, program: &str) -> bool {
-    let word = |c: char| c.is_alphanumeric() || "._-+".contains(c);
-    said.lines().any(|l| {
-        (l.contains("not found") || l.contains("No such file or directory"))
-            && l.split(|c| !word(c)).any(|w| w == program)
-    })
 }

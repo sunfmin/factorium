@@ -10,7 +10,9 @@ use factorium::{Answer, Tick};
 use factorium_domain::daemon::{Daemon, DaemonEvent, Daemons, Probe, Refused, SlowTick, Step, Steps, down, slow};
 use factum::Aggregate;
 
-use crate::fixture::{BackendCall, CLAUDE, LOOK, NEEDS_NEWER, OPENS, OPENS_ONCE, World, bounded, program};
+use crate::fixture::{
+    BackendCall, CLAUDE, LOOK, NEEDS_NEWER, OPENS, OPENS_ONCE, World, bounded, installing, program, unlinked,
+};
 
 #[tokio::test]
 async fn ticks_failing_in_a_row_past_the_bound_are_a_finding_and_a_round() {
@@ -83,6 +85,25 @@ async fn a_program_missing_at_start_is_a_finding() {
     w.host.missing.lock().unwrap().clear();
     assert_eq!(w.app.daemon_start().await.unwrap()["missing"], json!([]));
     assert_eq!(w.finding("missing:factorium-rex").await, None, "a start that finds it clears it");
+}
+
+/// Homebrew has the backend unlinked as it installs it: neither a daemon that starts then, nor the
+/// ticks whose line moves miss it, makes a finding of it, until it stays missing.
+#[tokio::test]
+async fn the_backend_missing_as_brew_installs_it_is_a_finding_only_once_it_stays_missing() {
+    let w = World::new();
+    let wk = w.working(CLAUDE, "a").await;
+    w.done(&wk, "a", "a").await;
+    unlinked(&w.dir, "factorium-rex");
+    let _lock = installing(&w.dir, "factorium-rex");
+    w.host.missing.lock().unwrap().push("factorium-rex".into());
+    assert_eq!(w.app.daemon_start().await.unwrap()["missing"], json!([]));
+    let mut missed = 0;
+    while w.finding("failing:web").await.is_none() {
+        missed += w.tick_alone().await.failed.len().min(1);
+        assert!(missed < 20, "never a finding");
+    }
+    assert_eq!(missed, 11, "found only past its tries");
 }
 
 #[tokio::test]
