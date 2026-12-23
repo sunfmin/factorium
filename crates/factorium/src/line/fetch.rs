@@ -32,11 +32,14 @@ pub struct Fetched {
     pub error: Option<String>,
 }
 
+/// How long a fetch took, ms, and why it failed, if it did.
+type Took = (u64, Option<String>);
+
 pub(crate) struct Fetching {
     checkout: String,
     // The tags may predate this cut's push. A subsequent cut needs another fetch.
     cutting: bool,
-    pub end: Task<Fetched>,
+    pub end: Task<Took>,
 }
 
 /// Whether a red proving `tip` is already reached by `origin/<base>` without the base ahead
@@ -46,10 +49,10 @@ pub(super) fn red_reached(c: &Checkout, git: &Git, tip: &str) -> bool {
     git.is_ancestor(tip, &base) && git.is_ancestor(&base, &proving)
 }
 
-fn fetch(c: &Checkout, git: &Git) -> Fetched {
+fn fetch(c: &Checkout, git: &Git) -> Took {
     let start = Instant::now();
     let error = git.fetch_all(&[&c.base, &c.proving]).err();
-    Fetched { checkout: c.name.clone(), ms: start.elapsed().as_millis() as u64, error }
+    (start.elapsed().as_millis() as u64, error)
 }
 
 impl App {
@@ -78,15 +81,12 @@ impl App {
     ) -> Answer<Vec<Fetched>> {
         let mut fetched = Vec::new();
         for Fetching { checkout, cutting, end } in self.beside_collect::<Fetching>(|_| true) {
-            let f = end.result().await.unwrap_or_else(|e| Fetched {
-                checkout,
-                ms: 0,
-                error: Some(format!("its fetch panicked: {e}")),
-            });
+            let (ms, error) = end.result().await.unwrap_or_else(|e| (0, Some(format!("its fetch panicked: {e}"))));
+            let f = Fetched { checkout, ms, error };
             if cutting {
                 pass.carried.push((f.checkout.clone(), LineDir::Cut));
             }
-            self.note_fetch(&f);
+            self.note_fetch(&f.checkout, f.error.clone());
             if f.error.is_none()
                 && let Some(c) = checkouts.iter().find(|c| c.name == f.checkout)
             {
@@ -161,15 +161,15 @@ impl App {
         Ok(Some(json!({ "promotion": c.name, "cleared_red": tip })))
     }
 
-    fn note_fetch(&self, f: &Fetched) {
-        self.memory.lock().unwrap().last_fetch.insert(f.checkout.clone(), (self.now(), f.error.clone()));
+    fn note_fetch(&self, checkout: &str, error: Option<String>) {
+        self.memory.lock().unwrap().last_fetch.insert(checkout.into(), (self.now(), error));
     }
 
     /// A manual move always waits for its own fresh fetch; answers whether it succeeded.
     pub(super) fn fetch_now(&self, c: &Checkout) -> bool {
-        let f = fetch(c, &self.host.git(&c.path));
-        let ok = f.error.is_none();
-        self.note_fetch(&f);
+        let (_, error) = fetch(c, &self.host.git(&c.path));
+        let ok = error.is_none();
+        self.note_fetch(&c.name, error);
         ok
     }
 
