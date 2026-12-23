@@ -529,29 +529,27 @@ impl App {
         pick: impl Fn(&F) -> bool,
         busy: bool,
     ) -> Answer<Vec<(F, Result<Done, Ends>)>> {
-        let picked = self.beside_take::<Beside>(|b| b.of::<F>().is_some_and(&pick));
-        let (mut ended, mut picked) = (Vec::new(), picked.into_iter());
-        while let Some(mut b) = picked.next() {
-            let ready = self.ready(&mut b.0, busy).await;
-            if !matches!(ready, Ok(true)) {
-                self.beside_add(Work::Heavy(b));
-                if let Err(e) = ready {
-                    picked.for_each(|b| self.beside_add(Work::Heavy(b)));
-                    return Err(e);
+        let mut ended = Vec::new();
+        for id in self.beside_ids(pick) {
+            // Taken one at a time: a store that fails one leaves the rest kept.
+            for Beside(mut run, of) in self.beside_take::<Beside>(|b| b.0.id == id) {
+                let ready = self.ready(&mut run, busy).await;
+                if !matches!(ready, Ok(true)) {
+                    self.beside_add(Work::Heavy(Beside(run, of)));
+                    ready?;
+                    continue;
                 }
-                continue;
-            }
-            let Beside(run, of) = b;
-            let any: Box<dyn std::any::Any + Send> = of;
-            match self.collect_turn(run).await {
-                Ok(done) => ended.push((*any.downcast::<F>().expect("picked by type"), done)),
-                Err(e) => {
-                    picked.for_each(|b| self.beside_add(Work::Heavy(b)));
-                    return Err(e);
-                }
+                let of: Box<dyn std::any::Any + Send> = of;
+                let of = *of.downcast::<F>().expect("picked by type");
+                ended.push((of, self.collect_turn(run).await?));
             }
         }
         Ok(ended)
+    }
+
+    /// The entries of the jobs beside the ticks for an `F` that `pick` picks.
+    fn beside_ids<F: OnEnded>(&self, pick: impl Fn(&F) -> bool) -> Vec<Uuid> {
+        self.beside_find::<Beside, _>(|b| b.of::<F>().is_some_and(&pick).then_some(b.0.id))
     }
 
     /// Whether a job beside the ticks for an `F` that `pick` picks is kept, ended or not.
@@ -595,7 +593,7 @@ impl App {
     /// Takes the jobs beside the ticks for an `F` that `pick` picks off the queue, as an unqueue
     /// does: the next tick's [`App::beside`] ends each, every process it started with it.
     pub(crate) async fn unqueue_beside<F: OnEnded>(&self, pick: impl Fn(&F) -> bool) -> Answer<()> {
-        for id in self.beside_find::<Beside, _>(|b| b.of::<F>().is_some_and(&pick).then_some(b.0.id)) {
+        for id in self.beside_ids(pick) {
             self.end_heavy(End { id, ..End::default() }).await?;
         }
         Ok(())
