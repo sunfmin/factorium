@@ -1,0 +1,22 @@
+{
+  "tree": "e732c0ae27b95b9adda07ce1fa60e2d875703789+d1fba762150c532c",
+  "picker": "agy:2bbe3707-af7f-4de1-b4b5-4bf12ab2da39:default",
+  "author": "agy:d525d6a8-4be2-561e-a326-67cdbd76d183:default",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/line/moves.rs:394:9: replace Flight::may_wait_remotely -> bool with true",
+        "why": "Tests whether the drain scenarios distinguish a waitless cut's steps from other in-flight moves (promotions, or a cut in its wait or finish) rather than only checking when no Flight runs.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/beside.rs:254:9: replace App::remote_cut_holds -> bool with false",
+        "why": "Tests the positive branch of the narrowed predicate, ensuring the cut-drain test still verifies that a waitless cut's steps allow landings to proceed during a drain.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "added_lines": 11
+}
