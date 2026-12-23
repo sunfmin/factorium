@@ -2411,6 +2411,18 @@
       "test": "factorium::scenarios::mutants::a_listing_that_finds_slimfit_missing_as_brew_installs_it_lists_again_and_files",
       "hash": "179e28edff089d1b",
       "reason": "Asserts a listing that finds slimfit missing while a brew formula lock is held retries until slimfit returns, records zero Unlisted events, and files web#2; the other test checks World::tick awaiting a listing."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::queue::two_overdue_cuts_of_checkouts_fetched_in_alternate_ticks_do_not_hold_each_other",
+      "hash": "9f6e34903732d10a",
+      "reason": "Asserts two checkouts fetched in alternate ticks keep their overdue cut entries, report held_why behind each other and CPU, and both cut without deadlocking; stall's test checks a single checkout behind a forgotten entry."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::queue::a_queued_gate_no_longer_due_leaves_the_queue",
+      "hash": "5fb317195f93ee1f",
+      "reason": "Asserts an unswapped daemon drops a queued gate from its own in-memory queued set via asking_once when held; the swap test calls daemon_start/adopt_queued from SQLite, which would mask a broken memory.queued insert."
     }
   ],
   "kept_files": [
