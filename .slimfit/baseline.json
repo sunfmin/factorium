@@ -2706,6 +2706,15 @@
       "function": "Running::drop",
       "hash": "abd63721bc1edeb6",
       "reason": "Ending a Feishu listener must kill and reap a child that outlives the two-second grace after stdin closes. Only a real spawned child still running after that wait can show either effect through Programs::follow."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/factorium/src/kept.rs",
+      "start": 498,
+      "end": 499,
+      "function": "App::abandon (closure)",
+      "hash": "1f25744cabb2319a",
+      "reason": "Refusing abandon when a worker started and ended during git.keep_work protects Worktrees.tla's NoneMadeSince invariant; git.keep_work runs real git with --no-verify and no Programs hook, so no fast deterministic test through App can race a worker start into that window."
     }
   ],
   "kept_mutants": [
