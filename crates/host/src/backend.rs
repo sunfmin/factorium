@@ -186,12 +186,8 @@ impl<'a> Backend<'a> {
 
     /// Every worktree managed by this backend.
     pub fn worktrees(&self) -> Result<Vec<Listed>, String> {
-        let answer = self.call(&["worktree", "list"], false)?;
-        let rows = answer["worktrees"]
-            .as_array()
-            .ok_or_else(|| format!("{} worktree list gave no rows: {answer}", self.bin))?;
-        let text = |v: &Value| v.as_str().unwrap_or_default().to_string();
-        Ok(rows
+        Ok(self
+            .list("worktree")?
             .iter()
             .map(|w| {
                 let path_str = text(&w["path"]);
@@ -199,6 +195,15 @@ impl<'a> Backend<'a> {
                 Listed { identity, path: PathBuf::from(path_str), name: text(&w["name"]), comment: text(&w["comment"]) }
             })
             .collect())
+    }
+
+    /// The rows `<noun> list` answers.
+    fn list(&self, noun: &str) -> Result<Vec<Value>, String> {
+        let mut answer = self.call(&[noun, "list"], false)?;
+        match answer[format!("{noun}s")].take() {
+            Value::Array(rows) => Ok(rows),
+            _ => Err(format!("{} {noun} list gave no rows: {answer}", self.bin)),
+        }
     }
 
     /// Updates the display name of `worktree`.
@@ -290,7 +295,7 @@ impl<'a> Backend<'a> {
         match answer["status"].as_str() {
             Some("exited") => Term::Exited,
             Some("running") => match answer["lines"].as_array() {
-                Some(rows) => Term::Running(rows.iter().map(|l| l.as_str().unwrap_or_default().to_string()).collect()),
+                Some(rows) => Term::Running(rows.iter().map(text).collect()),
                 None => Term::Unreadable(format!("{} terminal screen gave no lines: {answer}", self.bin)),
             },
             _ => Term::Unreadable(format!("{} terminal screen gave unknown status: {answer}", self.bin)),
@@ -299,12 +304,7 @@ impl<'a> Backend<'a> {
 
     /// Lists live terminals as `(handle, title)`.
     pub fn terminals(&self) -> Result<Vec<(String, String)>, String> {
-        let answer = self.call(&["terminal", "list"], false)?;
-        let rows = answer["terminals"]
-            .as_array()
-            .ok_or_else(|| format!("{} terminal list gave no rows: {answer}", self.bin))?;
-        let text = |v: &Value| v.as_str().unwrap_or_default().to_string();
-        Ok(rows.iter().map(|t| (text(&t["handle"]), text(&t["title"]))).collect())
+        Ok(self.list("terminal")?.iter().map(|t| (text(&t["handle"]), text(&t["title"]))).collect())
     }
 
     /// Closes `terminal`.
@@ -388,6 +388,10 @@ impl<'a> Backend<'a> {
             .unwrap_or("unreadable answer");
         err(run.code, detail, false)
     }
+}
+
+fn text(v: &Value) -> String {
+    v.as_str().unwrap_or_default().to_string()
 }
 
 /// Wraps `line` with `env` variables and `nice -n 10` for `Priority::Background`

@@ -754,7 +754,7 @@ name = "heavy-starts"
 spec = "models/HeavyQueue.tla"
 config = "models/HeavyStarts.cfg"
 limit = 120
-commit = "c3d4b2b851d7ddf2a9e65c8a98b23b3d81768325"
+commit = "c440567ec4281b3236d25a0427377cd916a358b6"
 covers = [
   { action = "Arrives", file = "crates/factorium/src/heavy.rs", function = "App::take_turn (EnqueueHeavy), Job::gate" },
   { action = "Arrives", file = "crates/domain/src/heavy.rs", function = "EnqueueHeavy" },
@@ -841,7 +841,7 @@ name = "heavy-urgent"
 spec = "models/HeavyQueue.tla"
 config = "models/HeavyUrgent.cfg"
 limit = 180
-commit = "c3d4b2b851d7ddf2a9e65c8a98b23b3d81768325"
+commit = "d6c624805ed340a2c69a4397c2e670086d57bdc3"
 covers = [
   { action = "Arrives", file = "crates/factorium/src/heavy.rs", function = "App::take_turn (EnqueueHeavy urgent)" },
   { action = "Arrives", file = "crates/domain/src/heavy.rs", function = "EnqueueHeavy" },
@@ -883,7 +883,7 @@ name = "heavy-resources"
 spec = "models/HeavyQueue.tla"
 config = "models/HeavyResources.cfg"
 limit = 120
-commit = "c3d4b2b851d7ddf2a9e65c8a98b23b3d81768325"
+commit = "c440567ec4281b3236d25a0427377cd916a358b6"
 covers = [
   { action = "Arrives", file = "crates/factorium/src/heavy.rs", function = "App::take_turn (EnqueueHeavy), App::worker_hold, App::exclusive" },
   { action = "Arrives", file = "crates/domain/src/heavy.rs", function = "EnqueueHeavy, Heavy::evolve (HeavyQueued)" },
@@ -918,7 +918,7 @@ name = "heavy-ends"
 spec = "models/HeavyQueue.tla"
 config = "models/HeavyEnds.cfg"
 limit = 120
-commit = "c3d4b2b851d7ddf2a9e65c8a98b23b3d81768325"
+commit = "c440567ec4281b3236d25a0427377cd916a358b6"
 covers = [
   { action = "NoteRun", file = "crates/domain/src/heavy.rs", function = "NoteRun" },
   { action = "NoteRun", file = "crates/factorium/src/heavy.rs", function = "App::heavy (first session), App::run_held, App::look_at (NoteRun)" },
@@ -950,7 +950,7 @@ name = "heavy-rules"
 spec = "models/HeavyQueue.tla"
 config = "models/HeavyRules.cfg"
 limit = 60
-commit = "c3d4b2b851d7ddf2a9e65c8a98b23b3d81768325"
+commit = "c440567ec4281b3236d25a0427377cd916a358b6"
 covers = [
   { action = "NoteRules", file = "crates/domain/src/heavy.rs", function = "NoteRules" },
   { action = "NoteRules", file = "crates/factorium/src/heavy.rs", function = "App::note_rules" },
@@ -1006,7 +1006,7 @@ name = "line"
 spec = "models/Line.tla"
 config = "models/Line.cfg"
 limit = 60
-commit = "3950180ac0dc3c567205a2953d0ce141752a21cc"
+commit = "d6c624805ed340a2c69a4397c2e670086d57bdc3"
 covers = [
   { action = "Done", file = "crates/domain/src/worker.rs", function = "AskLanding" },
   { action = "StackOn", file = "crates/factorium/src/line/stack.rs", function = "App::advance_stack, App::stack_start, App::stack_merged, merge_each, merge_onto" },
@@ -1053,6 +1053,7 @@ covers = [
   { action = "CutLeave", file = "crates/domain/src/line.rs", function = "LeaveCut" },
   { action = "Die", file = "crates/factorium/src/daemon/process.rs", function = "App::run, App::daemon_start (clear_stacks)" },
   { action = "Die", file = "crates/factorium/src/line/stack.rs", function = "App::clear_stacks" },
+  { action = "Die", file = "crates/factorium/src/line/moves/release.rs", function = "App::rejoin_releases, App::rejoin_release, App::released (a cut's wait taken over)" },
   { action = "Fail", file = "crates/factorium/src/daemon.rs", function = "App::tick" },
   { action = "Fail", file = "crates/factorium/src/line/stack.rs", function = "App::stack_pushed (a push whose record fails is kept)" },
   { action = "OneAtATime", file = "crates/factorium/src/daemon/process.rs", function = "App::run (pid file)" },
@@ -1078,7 +1079,7 @@ name = "line-live"
 spec = "models/Line.tla"
 config = "models/LineLive.cfg"
 limit = 60
-commit = "4e995c3df363f8a5672a5b491881505718db18cd"
+commit = "d6c624805ed340a2c69a4397c2e670086d57bdc3"
 covers = [
   { action = "LandingMoves", file = "crates/domain/src/line.rs", function = "Stalls::landing" },
   { action = "PromotionMoves", file = "crates/domain/src/line.rs", function = "Stalls::moves (unpromoted)" },
@@ -1132,7 +1133,7 @@ name = "line-amend"
 spec = "models/Line.tla"
 config = "models/LineAmend.cfg"
 limit = 60
-commit = "eb4ce9aee12d91f390e12ca89da6e3b0e748fae9"
+commit = "d6c624805ed340a2c69a4397c2e670086d57bdc3"
 covers = [
   { action = "StackGate", file = "crates/factorium/src/line/stack.rs", function = "merge_onto (regenerated), App::layer_gated (amend)" },
   { action = "StackStale", file = "crates/factorium/src/line/stack.rs", function = "App::stack_landed (rest not on the pushed commit)" },
@@ -1148,7 +1149,7 @@ name = "line-outside"
 spec = "models/Line.tla"
 config = "models/LineOutside.cfg"
 limit = 60
-commit = "57e68e869011ac0470398c63f25a84f6fd206958"
+commit = "d6c624805ed340a2c69a4397c2e670086d57bdc3"
 covers = [
   { action = "MoveOutside", file = "crates/factorium/tests/scenarios/fixture/steps.rs", function = "World::push_by_hand" },
   { action = "PromMerge", file = "crates/factorium/src/line.rs", function = "App::prepare_promotion (Git::merge of the base)" },
@@ -1187,7 +1188,7 @@ name = "line-run"
 spec = "models/Line.tla"
 config = "models/LineRun.cfg"
 limit = 60
-commit = "ae0d20ad518db430bf67261962c7cbc121088003"
+commit = "d6c624805ed340a2c69a4397c2e670086d57bdc3"
 covers = [
   # App::still_asked keeps heavy queue positions across a fetch. It leaves
   # the line's asks (workers requesting a landing) and every other trace field unchanged.
@@ -1216,7 +1217,7 @@ spec = "models/Worktrees.tla"
 config = "models/Worktrees.cfg"
 limit = 60
 next = "TraceNext"
-commit = "57e68e869011ac0470398c63f25a84f6fd206958"
+commit = "d6c624805ed340a2c69a4397c2e670086d57bdc3"
 covers = [
   { action = "Take", file = "crates/factorium/src/life.rs", function = "App::start_worker (fetch, TakeIssue)" },
   { action = "Take", file = "crates/domain/src/issue.rs", function = "TakeIssue" },
@@ -1246,13 +1247,14 @@ covers = [
   { action = "Release", file = "crates/factorium/src/workdir.rs", function = "App::release_tree" },
   { action = "Over", file = "crates/factorium/src/issues.rs", function = "App::issue_start_over" },
   { action = "Over", file = "crates/factorium/src/kept.rs", function = "App::kept_now" },
-  { action = "Close", file = "crates/factorium/src/issues.rs", function = "App::issue_close, App::claimed_close" },
+  { action = "Close", file = "crates/factorium/src/issues.rs", function = "App::issue_close, App::close_abandoning, App::claimed_close" },
   { action = "Close", file = "crates/factorium/src/kept.rs", function = "App::left" },
   { action = "ShutStep", file = "crates/factorium/src/issues.rs", function = "App::close" },
   # Decide and Undo count every dirty file. Only the tick's choice of orphan
   # ignores regenerated files. It invokes the same Discard, with the same claim.
-  { action = "Discard", file = "crates/factorium/src/kept.rs", function = "App::discard_beside, App::discard_empty, holds_nothing, App::discard_orphaned, App::found_orphan, App::discard_found, App::orphaned, App::worked_in" },
+  { action = "Discard", file = "crates/factorium/src/kept.rs", function = "App::discard_beside, App::discard_empty, holds_nothing, App::discard_orphaned, App::found_orphan, App::discard_found, App::orphaned, App::worked_in, set_aside" },
   { action = "Abandon", file = "crates/factorium/src/kept.rs", function = "App::abandon, App::unworked, App::remove_worktree" },
+  { action = "Abandon", file = "crates/factorium/src/workdir.rs", function = "App::release_tree, App::release_nested" },
   { action = "Abandon", file = "crates/host/src/git.rs", function = "Git::keep_work" },
   { action = "DoctorFinds", file = "crates/factorium/src/kept.rs", function = "App::kept_findings, App::orphaned, App::worked_in" },
   { action = "DoctorFinds", file = "crates/factorium/src/doctor.rs", function = "App::diagnose (kept_findings)" },
@@ -1557,7 +1559,7 @@ check = ["model worktrees"]
 name = "off-path-to-watch"
 says = "Off the path, everything goes to the watch"
 source = "docs/adr/0023-off-the-path-everything-goes-to-the-watch.md:14"
-check = ["test an_escalation_becomes_an_episode_and_one_round_sent_to_the_watch, the_backend_failing_to_answer_is_no_gone_terminal, red_idle_work_is_a_finding_and_opens_an_episode"]
+check = ["test an_escalation_becomes_an_episode_and_one_round_sent_to_the_watch, the_backend_failing_to_answer_is_no_gone_terminal, a_red_tasks_line_leaves_the_error_it_answered_in_its_tail_and_opens_an_episode"]
 
 [[promise]]
 name = "landing-moves"

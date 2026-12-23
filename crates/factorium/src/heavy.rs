@@ -2,12 +2,13 @@
 //! heavy command: queue it, wait for its turn (the CLI), ask once (the
 //! daemon, which asks again next tick) or ask and run beside the daemon's
 //! ticks (idle work, and a line's promotion gate and cut), run its steps noting each one's session, end
-//! it if it holds others up past the hold bound, and take it off the queue.
+//! it if it holds others up past the hold bound, and take it off the queue. How the steps
+//! themselves run, on the queue or off it, is [`steps`]'s.
+
+mod steps;
 
 use std::future::Future;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use factorium_domain::heavy::{
@@ -17,13 +18,14 @@ use factorium_domain::heavy::{
 use factorium_domain::settings::{Settings, Time};
 use factorium_domain::worker::{Status, Workers};
 use factorium_domain::{memguard, tracker, watch::Found};
-use factorium_host::{PLACE, Priority, Ran, Scratch, TMPDIR, TerminalRun, run};
+use factorium_host::{PLACE, Priority, Ran};
 use factum::Uuid;
-use serde::{Deserialize, Serialize};
 
-use crate::beside::{Task, Work};
-use crate::tmp::{Measure, Measured};
+use crate::beside::Work;
+use crate::tmp::Measured;
 use crate::{Answer, App, Refusal};
+
+pub(crate) use steps::StepsRun;
 
 /// How often a waiting command asks for its turn, and a running one whether
 /// it holds others up past the bound.
@@ -221,66 +223,6 @@ pub(crate) struct Running {
     pub(crate) steps: StepsRun,
 }
 
-/// A job's steps on a thread of their own, within `deadline` on the app's awake clock, ended once `stop`.
-/// By itself, a job off the queue, a cut's wait for its release: it uses nothing of the host and
-/// holds no one up, so no hold bound ends it.
-pub(crate) struct StepsRun {
-    deadline: Option<i64>,
-    stop: Arc<AtomicBool>,
-    sessions: tokio::sync::mpsc::UnboundedReceiver<u32>,
-    pub(crate) run: Task<(Vec<Ran>, Option<Measured>)>,
-    kept: Option<PathBuf>,
-}
-
-impl StepsRun {
-    /// Whether it runs on through a swap, for the next daemon to [`App::rejoin`]: kept, and begun.
-    pub(crate) fn outlives(&self) -> bool {
-        self.kept.as_deref().is_some_and(|k| KeptRun::of(k).is_some())
-    }
-}
-
-/// A run kept in a directory, as the binary this process may exec finds it: the process that
-/// started it, its session and when that began, since when it runs (ms), and its `TMPDIR`.
-#[derive(Serialize, Deserialize)]
-struct KeptRun {
-    pid: u32,
-    session: u32,
-    began: Option<i64>,
-    since: i64,
-    tmp: PathBuf,
-}
-
-impl KeptRun {
-    /// Its file in its directory, there once it began.
-    const FILE: &str = "run.json";
-
-    fn of(kept: &Path) -> Option<KeptRun> {
-        serde_json::from_slice(&std::fs::read(kept.join(Self::FILE)).ok()?).ok()
-    }
-
-    /// Written whole, or not at all: the run then holds a swap, as none could find it.
-    fn write(&self, kept: &Path) {
-        let part = kept.join("run.part");
-        let wrote = std::fs::write(&part, serde_json::to_vec(self).unwrap_or_default());
-        if let Err(e) = wrote.and_then(|()| std::fs::rename(&part, kept.join(Self::FILE))) {
-            eprintln!("keep the run in {}: {e}", kept.display());
-        }
-    }
-}
-
-/// The backend session group for a job that runs through `<backend> terminal run`
-/// (ADR 0070). Line and idle jobs use their checkout's group. The owner's
-/// heavy runs share the host group. Workers run commands locally.
-fn terminal_group(asker: &Asker) -> Option<String> {
-    match asker {
-        Asker::Line { checkout, .. } | Asker::Landing { checkout, .. } | Asker::Idle { checkout } => {
-            Some(format!("factorium:{checkout}"))
-        }
-        Asker::Program => Some("factorium".into()),
-        Asker::Worker { .. } | Asker::Hold { .. } => None,
-    }
-}
-
 /// How `rans`, a run's steps up to the first that failed, ran; none: no step
 /// ran (a hold).
 fn outcome(rans: &[Ran]) -> Option<Outcome> {
@@ -438,7 +380,7 @@ impl App {
             self.memory.lock().unwrap().queued.remove(&id);
             // Its first session noted before this answers: an unqueue from then on ends it. One
             // that starts later than [`FIRST_SESSION`] is noted by a later tick's [`App::look_at`].
-            if let Ok(Some(session)) = tokio::time::timeout(FIRST_SESSION, run.steps.sessions.recv()).await {
+            if let Ok(Some(session)) = tokio::time::timeout(FIRST_SESSION, run.steps.session()).await {
                 self.note_run(id, session).await?;
             }
             return Ok(Took::Beside(Box::new(run)));
@@ -529,29 +471,27 @@ impl App {
         pick: impl Fn(&F) -> bool,
         busy: bool,
     ) -> Answer<Vec<(F, Result<Done, Ends>)>> {
-        let picked = self.beside_take::<Beside>(|b| b.of::<F>().is_some_and(&pick));
-        let (mut ended, mut picked) = (Vec::new(), picked.into_iter());
-        while let Some(mut b) = picked.next() {
-            let ready = self.ready(&mut b.0, busy).await;
-            if !matches!(ready, Ok(true)) {
-                self.beside_add(Work::Heavy(b));
-                if let Err(e) = ready {
-                    picked.for_each(|b| self.beside_add(Work::Heavy(b)));
-                    return Err(e);
+        let mut ended = Vec::new();
+        for id in self.beside_ids(pick) {
+            // Taken one at a time: a store that fails one leaves the rest kept.
+            for Beside(mut run, of) in self.beside_take::<Beside>(|b| b.0.id == id) {
+                let ready = self.ready(&mut run, busy).await;
+                if !matches!(ready, Ok(true)) {
+                    self.beside_add(Work::Heavy(Beside(run, of)));
+                    ready?;
+                    continue;
                 }
-                continue;
-            }
-            let Beside(run, of) = b;
-            let any: Box<dyn std::any::Any + Send> = of;
-            match self.collect_turn(run).await {
-                Ok(done) => ended.push((*any.downcast::<F>().expect("picked by type"), done)),
-                Err(e) => {
-                    picked.for_each(|b| self.beside_add(Work::Heavy(b)));
-                    return Err(e);
-                }
+                let of: Box<dyn std::any::Any + Send> = of;
+                let of = *of.downcast::<F>().expect("picked by type");
+                ended.push((of, self.collect_turn(run).await?));
             }
         }
         Ok(ended)
+    }
+
+    /// The entries of the jobs beside the ticks for an `F` that `pick` picks.
+    fn beside_ids<F: OnEnded>(&self, pick: impl Fn(&F) -> bool) -> Vec<Uuid> {
+        self.beside_find::<Beside, _>(|b| b.of::<F>().is_some_and(&pick).then_some(b.0.id))
     }
 
     /// Whether a job beside the ticks for an `F` that `pick` picks is kept, ended or not.
@@ -562,7 +502,7 @@ impl App {
     /// A tick checks even a turn that still runs, to note sessions and end it when unqueued.
     pub(crate) async fn ready(&self, r: &mut Running, busy: bool) -> Answer<bool> {
         self.look_at(r, busy).await?;
-        Ok(r.why.is_some() || r.steps.run.is_ended())
+        Ok(r.why.is_some() || r.steps.is_ended())
     }
 
     /// Takes a completed or interrupted turn off the queue.
@@ -579,7 +519,7 @@ impl App {
 
     pub(crate) async fn stop_turn(&self, mut r: Running) {
         let _ = self.look_at(&mut r, true).await;
-        r.steps.stop.store(true, Ordering::Relaxed);
+        r.steps.stop(true);
         let _ = self.collect_turn(r).await;
     }
 
@@ -595,7 +535,7 @@ impl App {
     /// Takes the jobs beside the ticks for an `F` that `pick` picks off the queue, as an unqueue
     /// does: the next tick's [`App::beside`] ends each, every process it started with it.
     pub(crate) async fn unqueue_beside<F: OnEnded>(&self, pick: impl Fn(&F) -> bool) -> Answer<()> {
-        for id in self.beside_find::<Beside, _>(|b| b.of::<F>().is_some_and(&pick).then_some(b.0.id)) {
+        for id in self.beside_ids(pick) {
             self.end_heavy(End { id, ..End::default() }).await?;
         }
         Ok(())
@@ -779,7 +719,7 @@ impl App {
         let mut r = self.run_steps(id, job, false, settings);
         loop {
             tokio::select! {
-                session = r.steps.sessions.recv() => match session {
+                session = r.steps.session() => match session {
                     Some(session) => self.note_run(id, session).await?,
                     None => break,
                 },
@@ -805,129 +745,10 @@ impl App {
         Running { id, yields, hold_ms: settings.ms(Time::HoldBound), why: None, steps }
     }
 
-    /// How the steps of `off`, off the queue, ran, once they ended.
-    pub(crate) async fn off_queue_ran(&self, off: StepsRun) -> Vec<Ran> {
-        let StepsRun { deadline, run, kept, .. } = off;
-        let mut rans = run.result().await.map_or_else(|e| vec![Ran::failed(e.to_string())], |(rans, _)| rans);
-        self.past_deadline(&mut rans, deadline);
-        if let Some(kept) = kept {
-            let _ = std::fs::remove_dir_all(kept);
-        }
-        rans
-    }
-
-    /// The run kept in `kept`, which the binary this process ran before started through `backend`,
-    /// as this one's: since when it runs, and the rest of its `limit` s. None: it is no run of this process.
-    pub(crate) fn rejoin(&self, kept: &Path, backend: &str, limit: u64) -> Option<(i64, StepsRun)> {
-        let KeptRun { session, since, tmp, .. } = KeptRun::of(kept).filter(|r| r.pid == std::process::id())?;
-        // Taken before the tick's sweep looks at it.
-        let own = Scratch::taken(tmp);
-        // The awake clock starts with the process: what ran before is read off the wall's.
-        let deadline = self.awake().saturating_add(since + limit as i64 * 1000 - self.now());
-        let (stop, (_, sessions)) = (Arc::new(AtomicBool::new(false)), tokio::sync::mpsc::unbounded_channel());
-        let (ended, clock, host) = (stop.clone(), self.clock.clone(), self.host.clone());
-        let (dir, backend) = (kept.to_path_buf(), backend.to_owned());
-        let run = Task::blocking(move || {
-            let stop = || ended.load(Ordering::Relaxed) || clock.awake() >= deadline;
-            let ran = host.backend(&backend).terminal_rejoined(&dir, session, &stop);
-            drop(own);
-            (vec![ran], None)
-        });
-        Some((since, StepsRun { deadline: Some(deadline), stop, sessions, run, kept: Some(kept.to_path_buf()) }))
-    }
-
-    /// The process that started the run kept in `kept`, if one is.
-    pub(crate) fn kept_by(&self, kept: &Path) -> Option<u32> {
-        KeptRun::of(kept).map(|r| r.pid)
-    }
-
-    /// Ends what the run kept in `kept` left running, no daemon's any more, and forgets it.
-    pub(crate) async fn end_kept(&self, kept: &Path) {
-        if let Some(r) = KeptRun::of(kept) {
-            let end = tokio::task::spawn_blocking(move || factorium_host::end_left(r.session, r.began));
-            let _ = end.await.inspect_err(|e| eprintln!("end {}: {e}", kept.display()));
-        }
-        let _ = std::fs::remove_dir_all(kept);
-    }
-
-    /// Ends `off`, every process it started with it.
-    pub(crate) async fn stop_off_queue(&self, off: StepsRun) {
-        off.stop.store(true, Ordering::Relaxed);
-        self.off_queue_ran(off).await;
-    }
-
-    /// The last of `rans`, failed past `deadline`, ran out of its time.
-    fn past_deadline(&self, rans: &mut [Ran], deadline: Option<i64>) {
-        if let Some(last) = rans.last_mut().filter(|l| !l.ok) {
-            last.timed_out |= deadline.is_some_and(|d| self.awake() >= d);
-        }
-    }
-
-    /// Starts `job`'s steps on a thread of their own, with one `TMPDIR` of the run's own for them
-    /// all, gone before this answers (ADR 0078); what they leave in the shared temporary
-    /// directory read if `measured`.
-    pub(crate) fn start_steps(&self, job: &Job<'_>, settings: &Settings, measured: bool) -> StepsRun {
-        let deadline = job.whole.then(|| self.awake().saturating_add(job.limit.as_millis() as i64));
-        let (stop, (session, sessions)) = (Arc::new(AtomicBool::new(false)), tokio::sync::mpsc::unbounded_channel());
-        let (dir, steps, mut env, priority) =
-            (job.dir.to_path_buf(), job.steps.to_vec(), job.env.clone(), job.priority);
-        let (ended, clock, limit) = (stop.clone(), self.clock.clone(), deadline.map_or(job.limit, |_| Duration::MAX));
-        let via = terminal_group(&job.asker).map(|group| (settings.backend().to_owned(), group, job.what.clone()));
-        let (host, asker, what) = (self.host.clone(), job.asker.clone(), job.what.clone());
-        let (tmp, kept) = (self.data().tmp(), job.kept.clone());
-        let keeps = kept.clone();
-        let run = Task::blocking(move || {
-            let own = match Scratch::new(&tmp) {
-                Ok(own) => own,
-                Err(e) => return (vec![Ran::failed(format!("no TMPDIR made in {}: {e}", tmp.display()))], None),
-            };
-            env.push((TMPDIR.into(), own.path().to_string_lossy().into_owned()));
-            let measure = measured.then(|| Measure::start(&*host, &asker, &what, &dir)).flatten();
-            let stop = || ended.load(Ordering::Relaxed) || deadline.is_some_and(|d| clock.awake() >= d);
-            let started = |s| {
-                if let Some(kept) = &keeps {
-                    let (pid, began) = (std::process::id(), factorium_host::procs::began(s));
-                    let tmp = own.path().to_path_buf();
-                    KeptRun { pid, session: s, began, since: clock.now(), tmp }.write(kept);
-                }
-                session.send(s).unwrap_or(())
-            };
-            let mut rans = Vec::<Ran>::new();
-            while rans.len() < steps.len() && rans.last().is_none_or(|r| r.ok) {
-                let step = &steps[rans.len()];
-                let ran = match &via {
-                    Some((backend, group, title)) => {
-                        let timeout_secs = match deadline {
-                            Some(d) => ((d - clock.awake()).max(0) as u64).div_ceil(1000),
-                            None => limit.as_millis().div_ceil(1000) as u64,
-                        };
-                        let spec = TerminalRun {
-                            dir: &dir,
-                            title,
-                            group,
-                            command: step,
-                            env: &env,
-                            limit,
-                            timeout_secs,
-                            priority,
-                            kept: keeps.as_deref(),
-                        };
-                        host.backend(backend).terminal_run(spec, &started, &stop)
-                    }
-                    None => run(&dir, step, &env, limit, priority, &started, &stop),
-                };
-                rans.push(ran);
-            }
-            drop(own);
-            (rans, measure.map(|m| m.end(&*host, clock.now())))
-        });
-        StepsRun { deadline, stop, sessions, run, kept }
-    }
-
     /// Notes the sessions `r`'s steps started in, and ends the one running
     /// once `r` must end: unqueued, held past the hold bound, or giving way.
     async fn look_at(&self, r: &mut Running, busy: bool) -> Answer<()> {
-        while let Ok(session) = r.steps.sessions.try_recv() {
+        while let Some(session) = r.steps.session_now() {
             self.note_run(r.id, session).await?;
         }
         let q = self.state::<Heavy>(queue_id()).await?;
@@ -936,31 +757,24 @@ impl App {
         let ends = q.ends(r.id, self.now(), r.hold_ms, r.yields, &at);
         let ends = ends.or((r.yields && busy).then_some(Ends::GaveWay));
         // Steps that ended on their own keep how they ran: the halt cuts nothing that ended.
-        let ends = ends.filter(|e| *e != Ends::Halted || !r.steps.run.is_ended());
+        let ends = ends.filter(|e| *e != Ends::Halted || !r.steps.is_ended());
         r.why = r.why.or(ends);
-        r.steps.stop.store(r.why.is_some(), Ordering::Relaxed);
+        r.steps.stop(r.why.is_some());
         Ok(())
     }
 
     /// How `r`'s steps ran, once they ended: ended held, the last one's tail
     /// says so; past its deadline, it `timed_out`.
     async fn ran(&self, r: Running) -> (Answer<Vec<Ran>>, Option<Measured>) {
-        let (mut rans, measured) = match r.steps.run.result().await {
-            Ok(ended) => ended,
-            Err(e) => return (Err(Refusal::new("internal", e.to_string())), None),
-        };
         let ended = match r.why {
-            Some(Ends::Held) => format!("{} of {}s", Ends::Held, r.hold_ms / 1000),
-            Some(Ends::Halted) => Ends::Halted.to_string(),
-            _ => {
-                self.past_deadline(&mut rans, r.steps.deadline);
-                return (Ok(rans), measured);
-            }
+            Some(Ends::Held) => Some(format!("{} of {}s", Ends::Held, r.hold_ms / 1000)),
+            Some(Ends::Halted) => Some(Ends::Halted.to_string()),
+            _ => None,
         };
-        if let Some(last) = rans.last_mut().filter(|l| !l.ok) {
-            last.tail = format!("{}\nended: {ended}", last.tail);
+        match self.steps_ran(r.steps, ended).await {
+            Ok((rans, measured)) => (Ok(rans), measured),
+            Err(e) => (Err(Refusal::new("internal", e.to_string())), None),
         }
-        (Ok(rans), measured)
     }
 }
 

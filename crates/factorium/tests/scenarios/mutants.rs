@@ -546,12 +546,15 @@ async fn pushed_elsewhere(w: &World, file: &str, text: &str) -> (String, String,
 }
 
 /// Another host recorded the range and promoted it: once origin is fetched, nothing is owed here,
-/// and the issue closes, naming the commit that added the record; its worker and its run end.
+/// and the issue closes, naming the commit that added the record; its worker and its run end. The
+/// tick, slow to close it, names the fetch it collected in its `moves`.
 #[tokio::test]
 async fn a_mutants_issue_closes_once_origins_base_holds_its_ranges_record_from_another_host() {
     let w = World::new();
     let record = r#"{"tree": "x", "picker": "codex:a", "author": "claude-code:b"}"#;
     let (main, tip, recorded) = pushed_elsewhere(&w, ".slimfit/mutants/elsewhere.json", record).await;
+    let clock = w.clock.clone();
+    w.host.programs.backend.on(BackendCall::Close, move |_: &str| clock.advance(2_000));
     let t = w.tick().await;
     let closed = t.lines.iter().find(|l| l["closed"] == "web#2").unwrap_or_else(|| panic!("{:?}", t.lines));
     assert_eq!(closed["range"], format!("{main}..{tip}"));
@@ -561,6 +564,7 @@ async fn a_mutants_issue_closes_once_origins_base_holds_its_ranges_record_from_a
     let reason = issue["reason"].as_str().unwrap_or_else(|| panic!("{issue}"));
     assert!(reason.contains(&recorded), "the reason names the commit: {reason}");
     assert!(w.workers().await.is_empty(), "its worker ended: {:?}", w.workers().await);
+    assert!(t.moves.iter().any(|m| m.step == "collecting the fetch of web" && m.ms >= 2_000), "{:?}", t.moves);
 }
 
 /// `web`'s mutants issue #2, recorded elsewhere, its worker's worktree holding a commit and a change
@@ -638,18 +642,6 @@ async fn a_worktree_set_aside_by_a_daemon_that_died_is_removed_by_the_next() {
     gone(&w, &tree);
     let kept = w.git(&w.dir.join("repos/web"), &["show", "factorium/web-2-1-abandoned:wip.txt"]).unwrap();
     assert_eq!(kept, "half done", "its work is kept still");
-}
-
-/// A tick slow to collect a fetch, as one that closes an issue is, names it in its `moves`.
-#[tokio::test]
-async fn a_tick_slow_to_close_a_recorded_mutants_issue_names_the_fetch_it_collected() {
-    let w = World::new();
-    pushed_elsewhere(&w, ".slimfit/mutants/elsewhere.json", r#"{"tree": "x"}"#).await;
-    let clock = w.clock.clone();
-    w.host.programs.backend.on(BackendCall::Close, move |_: &str| clock.advance(2_000));
-    let t = w.tick().await;
-    assert!(t.lines.iter().any(|l| l["closed"] == "web#2"), "{:?}", t.lines);
-    assert!(t.moves.iter().any(|m| m.step == "collecting the fetch of web" && m.ms >= 2_000), "{:?}", t.moves);
 }
 
 /// The base moved past the range with no record of it: the issue is owed still, as its body says.

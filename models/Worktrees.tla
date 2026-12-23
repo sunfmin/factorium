@@ -14,7 +14,8 @@
 (* and the remote hold (worktrees, branches, the proving tip, readable or *)
 (* not) are one state `s`; the processes acting on it are the daemon (a   *)
 (* tick's start; the landing, its line), and the CLI commands start-over, *)
-(* close and discard, each its own process. Each step a process takes is  *)
+(* close and discard, each its own process (the daemon's discard and its  *)
+(* own close, beside its ticks, too). Each step a process takes is        *)
 (* one action, named as the code names it; any process may die between   *)
 (* two of its steps (`Dies` names where), and comes back idle: the       *)
 (* daemon, dead, first frees a start it died in (Free). All of them       *)
@@ -295,7 +296,10 @@ DiscardF(S, t) == LET S1 == IF S.status = "closed" THEN S ELSE Claim(S, "discard
 \* made since its commit: none has any, NoneMadeSince); then p frees its claim. A worktree a
 \* started worker not ended works in it does not touch (refused, at its
 \* commit and at its removal): a start on a closed issue, which no claim
-\* holds, may record its worker after a discard's find.
+\* holds, may record its worker after a discard's find. The daemon's own
+\* close (Removal::BesideTicks) sets the worktree aside at once and git
+\* forgets it beside the ticks: a daemon that dies between leaves it as
+\* one that died here and a worktree Gone do, its branch kept already.
 AbCommitG(S, p) == S.pc[p].at = "commit"
 AbCommitF(S, p) ==
     LET t == S.pc[p].t IN
@@ -484,7 +488,9 @@ NoStartOverUnderWorker ==
         /\ last'.p \in {"over", "discard"} /\ last'.t # 0 => ~Busy(s, last'.t) ]_vars
 
 \* Every worktree no open issue owns is a doctor finding once the tick is
-\* over: between ticks, with no start of the daemon's under way.
+\* over: between ticks, with no start of the daemon's under way. (One an
+\* abandon set aside is found the same way, and left to the tick's discard
+\* to finish: set_aside.)
 DoctorFinds ==
     s.pc.daemon.at = "idle" =>
         \A t \in Trees : s.hasbr[t] /\ ~Owner(s, t) => Orphaned(s, t)

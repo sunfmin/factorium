@@ -3,14 +3,13 @@
 //! queue, then its finish: the tag, the formula's install and its binary's
 //! proof (the daemon's beside its ticks too); recorded once, done or failed, as its finish ended.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use factorium_domain::checkout::Checkout;
 use factorium_domain::declared::Cut;
 use factorium_domain::line::{self, Lines, NotDue, next_version};
 use factorium_domain::line_id;
 use factorium_domain::settings::{Settings, Time};
-use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use factorium_host::{Git, Host, Ran, Rolesmith};
@@ -118,37 +117,15 @@ fn install(
 /// A cut takes one turn for all its steps in the flight's work dir; one of a base a version is
 /// already tagged on, or past, takes none, nor a work dir, and installs that version.
 pub(super) struct Cutting {
-    version: String,
-    base: String,
-    cut: Cut,
+    pub(super) version: String,
+    pub(super) base: String,
+    pub(super) cut: Cut,
     pub(super) tagged: Option<String>,
-}
-
-/// A cut in its `wait`, as the binary the daemon may swap to finds it beside the kept run: what
-/// it cuts, and the work dir it runs in, of which backend. What it declares is read at its base.
-#[derive(Serialize, Deserialize)]
-struct Released {
-    version: String,
-    base: String,
-    backend: String,
-    dir: PathBuf,
-}
-
-impl Released {
-    const FILE: &str = "cut.json";
-
-    /// Written in the directory `kept`, made anew for the run; none if it cannot be.
-    fn keep(&self, kept: PathBuf) -> Option<PathBuf> {
-        let _ = std::fs::remove_dir_all(&kept);
-        let wrote = std::fs::create_dir_all(&kept)
-            .and_then(|()| std::fs::write(kept.join(Self::FILE), serde_json::to_vec(self).unwrap_or_default()));
-        wrote.inspect_err(|e| eprintln!("keep a cut's wait in {}: {e}", kept.display())).ok().map(|()| kept)
-    }
 }
 
 impl Cutting {
     /// Its steps passed, the `wait` it declares, if any, is the one step left.
-    fn waits(&mut self) -> bool {
+    pub(super) fn waits(&mut self) -> bool {
         let Some(wait) = self.cut.wait.take() else { return false };
         self.cut.steps = vec![wait];
         true
@@ -221,7 +198,7 @@ impl App {
 
     /// Once the steps in `here` pass, wait for the release, if the cut declares one, as its one
     /// step left; then tag and install. Every failure is recorded the same way. The daemon's wait
-    /// is kept, its work dir made by the backend `kept`, to outlive a swap ([`Self::cut_rejoined`]).
+    /// is kept, its work dir made by the backend `kept`, to outlive a swap ([`App::rejoin_releases`]).
     pub(super) fn cut_ran(
         &self,
         c: &Checkout,
@@ -234,9 +211,7 @@ impl App {
         // Each step in turn; the first that fails is why the cut failed.
         let red = rans.last().filter(|r| !r.ok);
         if red.is_none() && cutting.waits() {
-            let (version, base, dir) = (cutting.version.clone(), cutting.base.clone(), here.dir.clone());
-            let kept = kept.map(|b| Released { version, base, backend: b.into(), dir });
-            let kept = kept.and_then(|r| r.keep(self.data().cut_release(&c.name)));
+            let kept = kept.and_then(|backend| self.keep_release(&c.name, &cutting, backend, &here.dir));
             let off = self.start_steps(&Job::release(cutting.job(c, None, here).0, kept), settings, false);
             return Stage::Releasing(off, cutting);
         }
@@ -258,22 +233,6 @@ impl App {
             Err(why) => Finished::unmade(why),
         });
         Stage::Finishing(Finishing { cut, end })
-    }
-
-    /// `c`'s cut whose `wait` the binary this process ran before left running, in `kept`: since
-    /// when it waits (ms), its work dir, that one's backend, and its stage; none where nothing of
-    /// it is left to go on with.
-    pub(super) fn cut_rejoined(&self, c: &Checkout, kept: &Path) -> Answer<Option<(i64, Git, String, Stage)>> {
-        let said = std::fs::read(kept.join(Released::FILE)).ok().and_then(|b| serde_json::from_slice(&b).ok());
-        let Some(Released { version, base, backend, dir }) = said.filter(|r: &Released| r.dir.is_dir()) else {
-            return Ok(None);
-        };
-        let git = self.host.git(&c.path);
-        let Some(cut) = crate::declared_at(&git, &base)?.cut else { return Ok(None) };
-        let mut cutting = Cutting { version, base, cut, tagged: None };
-        cutting.waits();
-        let Some((since, off)) = self.rejoin(kept, &backend, cutting.cut.limit) else { return Ok(None) };
-        Ok(Some((since, git.at(&dir), backend, Stage::Releasing(off, cutting))))
     }
 
     /// Records the version left to the host that tagged it. Answers what it waits for.
@@ -341,20 +300,6 @@ impl App {
         Ok(did)
     }
 
-    /// Its factorium runs in the daemon's place only once it opens this
-    /// host's database (factorium#141): else the cut failed, and the old one
-    /// runs on. The proof of the binary of `formula`'s `keg`, if it has one: that keg's, whatever
-    /// the link names, as a refused one is linked back.
-    fn proves_formula(
-        &self,
-        formula: &str,
-        keg: Option<&std::path::Path>,
-    ) -> Option<impl Future<Output = Result<(), String>> + Send + 'static> {
-        let bin = Some(keg?.join("bin/factorium")).filter(|b| b.is_file())?;
-        let (proof, formula) = (self.proves(&bin), formula.to_string());
-        Some(async move { proof.await.map_err(|e| format!("installed {formula}, but {e}")) })
-    }
-
     /// The `failed` cut on `c`, read back (factorium#185), as its version or a newer one
     /// tagged on its base or past it (another cut's, that superseded it): that tag
     /// is on origin and, where the repo declares a formula, Homebrew has that
@@ -373,15 +318,14 @@ impl App {
         let Some(cut) = crate::declared_at(&git, &tagged).ok().and_then(|d| d.cut) else { return Ok(None) };
         if let Some(formula) = &cut.formula {
             // Proven before it is linked: a refused keg, linked back from, is not linked again.
-            let (host, f, v) = (self.host.clone(), formula.clone(), version.to_string());
-            let has = tokio::task::spawn_blocking(move || host.brew().has(&f, &v)).await.unwrap_or(false);
-            let proven = match self.proves_formula(formula, self.host.brew().keg(formula, version).as_deref()) {
-                Some(proof) => proof.await.is_ok(),
-                None => true,
+            let (host, prove) = (self.host.clone(), self.prover());
+            let (f, v) = (formula.clone(), version.to_string());
+            let stands = move || {
+                let brew = host.brew();
+                let bin = brew.keg(&f, &v).map(|k| k.join("bin/factorium")).filter(|b| b.is_file());
+                brew.has(&f, &v) && bin.is_none_or(|b| prove(&b).is_ok()) && brew.linked(&f, &v).is_ok()
             };
-            let (host, f, v) = (self.host.clone(), formula.clone(), version.to_string());
-            let linked = move || host.brew().linked(&f, &v).is_ok();
-            if !has || !proven || !tokio::task::spawn_blocking(linked).await.unwrap_or(false) {
+            if !tokio::task::spawn_blocking(stands).await.unwrap_or(false) {
                 return Ok(None);
             }
         }

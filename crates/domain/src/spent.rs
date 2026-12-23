@@ -195,11 +195,11 @@ pub fn spent(issues: &[Issue]) -> Spent {
             split(a, [&mut row.split, &mut all.split]);
             for l in a.steps.landings.iter().filter(|l| l.ended_at.is_some_and(|e| a.from <= e && e <= a.to)) {
                 if let Some(red) = &l.red {
-                    let kind = red.kind.map(crate::named).unwrap_or("unknown".into());
+                    let kind = red.said();
                     for r in [&mut row.reds, &mut all.reds] {
                         r.count += 1;
                         *r.by_kind.entry(kind.clone()).or_default() += 1;
-                        broke(&mut r.files, &red.files, red.kind == Some(crate::worker::RedKind::NoMerge));
+                        broke(&mut r.files, &red.files, red.kind == Some(RedKind::NoMerge));
                     }
                 }
                 if l.outcome.as_deref() == Some("landed") {
@@ -286,7 +286,7 @@ fn split(a: &Attempt, into: [&mut Split; 2]) {
     for l in &s.landings {
         let outcome = match (l.outcome.as_deref(), &l.red) {
             (Some("landed"), _) => "landed".to_string(),
-            (Some("red"), Some(red)) => red.kind.map(crate::named).unwrap_or("unknown".into()),
+            (Some("red"), Some(red)) => red.said(),
             _ => "other".into(),
         };
         spans.push((l.asked_at, l.ended_at.unwrap_or(a.to), Took::Landing(outcome)));
@@ -298,11 +298,8 @@ fn split(a: &Attempt, into: [&mut Split; 2]) {
             spans.push((st, r.run.ended_at.unwrap_or(a.to), Took::Ran(what)));
         }
     }
-    for p in &s.parks {
-        spans.push((p.at, p.ended_at.unwrap_or(a.to), Took::Park(p.why.clone())));
-    }
-    for w in &s.waits {
-        spans.push((w.at, w.ended_at.unwrap_or(a.to), Took::Wait(w.why.clone())));
+    for (kept, took) in [(&s.parks, Took::Park as fn(String) -> Took), (&s.waits, Took::Wait)] {
+        spans.extend(kept.iter().map(|w| (w.at, w.ended_at.unwrap_or(a.to), took(w.why.clone()))));
     }
     let clip = |t: i64| t.clamp(a.from, a.to);
     let spans: Vec<_> = spans.into_iter().map(|(f, t, k)| (clip(f), clip(t), k)).filter(|(f, t, _)| f < t).collect();
@@ -345,15 +342,15 @@ struct Run {
 
 impl Run {
     fn of(r: &RunRow, now: i64) -> Run {
-        let granted_or = r.started_at.or(r.ended_at).unwrap_or(now);
         let ran_ms = r.started_at.map(|s| (r.ended_at.unwrap_or(now) - s).max(0));
-        let mut held = BTreeMap::new();
+        let (mut queued_ms, mut held) = (0, BTreeMap::new());
         for (kind, from, to) in waits(r, now) {
+            queued_ms += to - from;
             if let Some(k) = kind {
                 *held.entry(k).or_default() += to - from;
             }
         }
-        Run { run: r.clone(), queued_ms: (granted_or - r.asked_at).max(0), ran_ms, held }
+        Run { run: r.clone(), queued_ms: queued_ms.max(0), ran_ms, held }
     }
 }
 
@@ -390,6 +387,13 @@ struct Red {
     tip: Option<String>,
     moved: bool,
     told: Option<Told>,
+}
+
+impl Red {
+    /// Its kind's word: `unknown` for one kept before reds kept their kind.
+    fn said(&self) -> String {
+        self.kind.map_or("unknown".into(), crate::named)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]

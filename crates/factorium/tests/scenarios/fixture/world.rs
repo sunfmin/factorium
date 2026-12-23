@@ -552,6 +552,31 @@ impl World {
         self.links_version(formula, "0.1.0", script);
     }
 
+    /// Ticks until doctor names the swap to factorium `version`, linked, as held: what it says holds it.
+    pub async fn swap_held(&self, version: &str) -> String {
+        let key = format!("daemon:swap-held:{version}");
+        bounded("the linked binary proves, and its swap is held", async {
+            loop {
+                assert_eq!(self.tick_alone().await.restart, None, "the swap waits");
+                if let Some(f) = self.finding(&key).await {
+                    return f["what"].as_str().unwrap().to_string();
+                }
+                tokio::time::sleep(LOOK).await;
+            }
+        })
+        .await
+    }
+
+    /// What holds back a swap to a newer factorium linked now, as [`World::swap_held`] names it;
+    /// the daemon's own binary is linked again after, and nothing swaps.
+    pub async fn holds_a_swap(&self) -> String {
+        self.running_as(&self.app, "factorium");
+        self.links_newer("factorium", OPENS);
+        let what = self.swap_held("0.1.0").await;
+        self.links_version("factorium", "0.0.9", OPENS);
+        what
+    }
+
     /// Homebrew links `version` of `formula`, a binary that is `script`.
     pub fn links_version(&self, formula: &str, version: &str, script: &str) {
         let keg = self.dir.join("brew/Cellar").join(formula).join(version);

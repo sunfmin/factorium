@@ -198,6 +198,8 @@ async fn three_failed_probes_in_a_row_run_the_repair_once() {
         assert!(repairs(&w, &w.app).await, "the third does");
         let what = finding(&w, "resource:docker:down").await.expect("down");
         assert!(what.contains("its repair runs"), "{what}");
+        let what = w.holds_a_swap().await;
+        assert!(what.contains("the repair of docker"), "{what}");
         std::fs::write(dir.join("go/release"), "").unwrap();
         tokio::time::timeout(STUCK, w.app.held_ended()).await.expect("the repair ends");
         let probed = ticks_until(&w, "up").await;
