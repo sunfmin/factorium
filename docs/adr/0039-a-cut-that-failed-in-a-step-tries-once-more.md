@@ -1,6 +1,8 @@
 # 39. A cut that failed in a step tries once more
 
-Status: accepted
+Status: accepted, amended by
+[ADR 0084](0084-a-cut-whose-release-host-had-no-room-is-tried-until-it-is-made.md):
+a step that says its release host had no room is tried for longer
 
 ## Context
 
@@ -25,7 +27,8 @@ of these became a watch round and a cut by hand.
   already reads it back (ADR 0012).
 - A retry is the next cut from the same base commit, whatever its version,
   so a step that pushed its own tag earns no second retry.
-- The retry is factorium's, whatever the step and why it failed. In the cut's
+- The retry is factorium's, whatever the step and why it failed, but for one
+  that found no room (ADR 0084). In the cut's
   `wait`, `packaging/release.sh` also dispatches again a run that got no
   runner (ADR 0004), which saves the build and the wait for `cut_retry`.
 

@@ -1,0 +1,9 @@
+{
+  "tree": "357c3b5485188d918228e97f9fd82960e8c66e49+d1fba762150c532c",
+  "lines": 54,
+  "serves": "factorium#1062",
+  "considered": "CutFailure's one retry (retry_at, replaced by Line::cut_retry_at), its earlier why, and the cuts_held listing; cut already: a table of waits, a field of NotDue::CutFailed and its message",
+  "reviewer": "grok:01a2a49d-a917-76b3-b2d3-a1425248181b:grok-4.7-build",
+  "author": "claude-code:d1b24fbb-871c-5262-9c38-79f2dba396ab:opus",
+  "as_is": "NoRoom must sit beside cut_failed so a promotion can clear the failure and still carry the count and its start; the bound finding must stay separate because a retry keeps being scheduled; exit 75 must ride the cut event into that streak; retry_at is already one cut_retry_at, and both in_step and no_room are derived from the same red step."
+}
