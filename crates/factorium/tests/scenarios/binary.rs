@@ -1727,7 +1727,9 @@ fn a_daemon_whose_data_directory_is_deleted_ends_by_itself() {
     let mut daemon = ticking(&dir);
     until_tick(&dir, &mut daemon, 1);
     let data = dir.0.join("data/factorium");
-    std::fs::remove_dir_all(&data).unwrap();
+    // Gone from its path in one step: the live daemon may write there while a
+    // removal walks it. What was in it goes with `dir`.
+    std::fs::rename(&data, dir.0.join("deleted")).unwrap();
     let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
     while daemon.try_wait().unwrap().is_none() {
         assert!(std::time::Instant::now() < until, "the daemon runs 30s after {} was deleted", data.display());
