@@ -7,7 +7,9 @@ use std::path::PathBuf;
 
 use serde_json::json;
 
-use crate::fixture::{BackendCall, CLAUDE, KeptTrace, World, comments, findings, id, keyed, worker, worktree};
+use crate::fixture::{
+    BackendCall, CLAUDE, KeptTrace, World, bounded, comments, findings, id, keyed, paused, worker, worktree,
+};
 
 /// The branch a comment of factorium's names, in backticks, which a git
 /// branch of `web` must be.
@@ -795,18 +797,86 @@ async fn orphan_finding(w: &World, tree: &std::path::Path) -> Option<serde_json:
     found.or(w.finding(&format!("worktree:{}", tree.display())).await)
 }
 
+/// A scan of the current trees, its discard if any and the collecting tick. An earlier
+/// scan may already have found the empty tree, in which case its answer comes sooner.
+async fn discard_pass(w: &World) -> factorium::Answer<factorium::Tick> {
+    let mut t = factorium::Tick::default();
+    for _ in 0..3 {
+        bounded("the orphan pass ending", w.app.beside_ended()).await;
+        w.app.fetch_of_before_tick(|_| true).await?;
+        t.then(w.app.tick().await?);
+        if !t.discarded.is_empty() {
+            break;
+        }
+    }
+    Ok(t)
+}
+
+#[tokio::test]
+async fn a_slow_orphan_removal_delays_no_tick_and_is_collected_once() {
+    let w = World::new();
+    let old = left_behind(&w, |_| ()).await;
+    let (pause, started, release) = paused();
+    let mut pause = Some(pause);
+    w.host.programs.backend.on(BackendCall::Remove, move |path| {
+        if path.ends_with("web-1-1") {
+            pause.take().expect("one removal")();
+        }
+    });
+    let daemon = w.run();
+    assert!(daemon.tick().await.unwrap().discarded.is_empty());
+    bounded("the empty tree found", daemon.beside_ended()).await;
+    assert!(bounded("the tick starting the discard", daemon.tick()).await.unwrap().discarded.is_empty());
+    bounded("the backend removing the tree", started).await.unwrap();
+    assert!(daemon.restart_held(true), "a restart waits for the claim to be freed");
+    assert_eq!(w.run().discard_orphaned(&old).await.unwrap_err().code, "claimed");
+    w.advance(31);
+    let t = bounded("a tick while removal waits", daemon.tick()).await.unwrap();
+    assert!(t.watch.is_some() && t.discarded.is_empty(), "{t:?}");
+    release.send(()).unwrap();
+    bounded("the discard ending", daemon.beside_ended()).await;
+    assert!(!daemon.restart_held(false));
+    let did = daemon.tick().await.unwrap().discarded;
+    assert_eq!(did.len(), 1, "{did:?}");
+    assert_eq!(did[0]["abandoned"], "factorium/web-1-1-abandoned");
+    assert!(!old.exists());
+    assert!(daemon.tick().await.unwrap().discarded.is_empty());
+}
+
+#[tokio::test]
+async fn a_discard_rechecks_work_added_after_the_scan() {
+    let w = World::new();
+    let old = left_behind(&w, |_| ()).await;
+    let daemon = w.run();
+    daemon.tick().await.unwrap();
+    bounded("the empty tree found", daemon.beside_ended()).await;
+    std::fs::write(old.join("mine.txt"), "work").unwrap();
+    daemon.tick().await.unwrap();
+    bounded("the discard checking again", daemon.beside_ended()).await;
+    w.advance(5);
+    assert!(daemon.tick().await.unwrap().discarded.is_empty());
+    assert_eq!(std::fs::read_to_string(old.join("mine.txt")).unwrap(), "work");
+    let key = orphan_finding(&w, &old).await.unwrap()["key"].clone();
+    let episode = |v: serde_json::Value| v["episodes"][key.as_str().unwrap()].clone();
+    let found = episode(daemon.watch_next().await.unwrap());
+    assert!(found.is_object(), "{found}");
+    w.advance(5);
+    w.run().tick().await.unwrap();
+    assert_eq!(episode(daemon.watch_next().await.unwrap()), found, "a restart keeps the finding until it scans");
+}
+
 #[tokio::test]
 async fn a_discard_stops_the_tick_on_a_store_failure_and_reports_a_backend_failure_on_the_worktree() {
     let w = World::new();
     let old = left_behind(&w, |_| ()).await;
     w.disk_refuses("IssueClaimed", true);
-    let failed = w.app.tick().await.expect_err("the store cannot record the discard's claim");
+    let failed = discard_pass(&w).await.expect_err("the store cannot record the discard's claim");
     assert_eq!(failed.code, "store", "{failed}");
     assert!(old.exists(), "the discard needs the claim");
 
     w.disk_refuses("IssueClaimed", false);
     w.host.programs.fault("remove-refused", true);
-    let discarded = w.tick_alone().await.discarded;
+    let discarded = discard_pass(&w).await.unwrap().discarded;
     assert_eq!(discarded.len(), 1, "{discarded:?}");
     let path = PathBuf::from(discarded[0]["discarded"].as_str().unwrap());
     assert_eq!(path.canonicalize().unwrap(), old.canonicalize().unwrap());
@@ -814,7 +884,7 @@ async fn a_discard_stops_the_tick_on_a_store_failure_and_reports_a_backend_failu
 
     w.host.programs.fault("remove-refused", false);
     w.disk_refuses("IssueCommented", true);
-    let failed = w.app.tick().await.expect_err("a store failure on the comment is the tick's, not one worktree's");
+    let failed = discard_pass(&w).await.expect_err("a store failure on the comment is the tick's, not one worktree's");
     assert_eq!(failed.code, "store", "{failed}");
     w.disk_refuses("IssueCommented", false);
     assert!(!old.exists(), "it was removed before the comment");
@@ -849,7 +919,7 @@ async fn the_tick_leaves_an_orphaned_worktree_holding_work_and_discards_it_once_
     ];
     for (name, hold, clear) in holds {
         hold(&w, &old);
-        let did = w.tick().await;
+        let did = discard_pass(&w).await.unwrap();
         assert!(did.discarded.is_empty(), "{name}: {:?}", did.discarded);
         assert!(old.exists(), "{name}: it stays");
         let found = orphan_finding(&w, &old).await.unwrap_or_else(|| panic!("{name}: doctor names it"));
@@ -860,14 +930,14 @@ async fn the_tick_leaves_an_orphaned_worktree_holding_work_and_discards_it_once_
 
     // A nested worktree holding work keeps the outer one too; clean, both go.
     std::fs::write(inner.join("mine.txt"), "work").unwrap();
-    let did = w.tick().await;
+    let did = discard_pass(&w).await.unwrap();
     assert!(did.discarded.is_empty(), "nested with work: {:?}", did.discarded);
     assert!(old.exists() && inner.join("mine.txt").exists(), "both stay");
     let found = orphan_finding(&w, &old).await.expect("nested with work: doctor names it");
     assert!(found["what"].as_str().unwrap().contains(".slimfit/out/before: it has changes not committed"), "{found}");
 
     std::fs::remove_file(inner.join("mine.txt")).unwrap();
-    let did = w.tick().await;
+    let did = discard_pass(&w).await.unwrap();
     assert!(!old.exists() && !inner.exists(), "both go once empty: {:?}", did.discarded);
     assert_eq!(did.discarded.len(), 1, "{:?}", did.discarded);
     assert_eq!(did.discarded[0]["abandoned"], "factorium/web-1-1-abandoned", "{:?}", did.discarded);
@@ -885,7 +955,7 @@ async fn the_tick_discards_an_orphaned_worktree_holding_only_what_the_gate_regen
     std::fs::write(old.join("rec").join("gen.json"), "regenerated\n").unwrap();
     // Origin's proving as last fetched is read: the daemon fetches a checkout with nothing to do once a minute.
     w.advance(2);
-    let did = w.tick().await;
+    let did = discard_pass(&w).await.unwrap();
     assert!(!old.exists(), "{:?}", did.discarded);
 }
 
@@ -895,7 +965,7 @@ async fn the_tick_discards_an_orphaned_worktree_gone_from_disk_that_holds_nothin
     let old = left_behind(&w, |_| ()).await;
     let live = worktree(&worker(&w.app).await);
     std::fs::remove_dir_all(&old).unwrap();
-    let did = w.tick().await;
+    let did = discard_pass(&w).await.unwrap();
     assert_eq!(did.discarded.len(), 1, "{:?}", did.discarded);
     assert_eq!(did.discarded[0]["abandoned"], "factorium/web-1-1-abandoned", "{:?}", did.discarded);
     let keys = w.finding_keys().await;
@@ -903,7 +973,7 @@ async fn the_tick_discards_an_orphaned_worktree_gone_from_disk_that_holds_nothin
     let listed = w.git(&w.dir.join("repos/web"), &["worktree", "list", "--porcelain"]).unwrap();
     assert!(!listed.contains("factorium/web-1-1"), "git forgets it: {listed}");
     assert!(live.exists() && listed.contains("refs/heads/factorium/web-1-2"), "the other stays: {listed}");
-    assert!(w.tick().await.discarded.is_empty(), "nothing is left to retry");
+    assert!(discard_pass(&w).await.unwrap().discarded.is_empty(), "nothing is left to retry");
 }
 
 #[tokio::test]
@@ -925,7 +995,7 @@ async fn discarding_a_worktree_gone_from_disk_keeps_its_commits_and_the_other_wo
     std::fs::remove_dir_all(&gone).unwrap();
     std::fs::remove_dir_all(&other).unwrap();
 
-    assert!(w.tick().await.discarded.is_empty(), "it holds a commit: the tick leaves it");
+    assert!(discard_pass(&w).await.unwrap().discarded.is_empty(), "it holds a commit: the tick leaves it");
     assert!(orphan_finding(&w, &listed_as).await.is_some(), "doctor names it");
     let done = w.app.discard_orphaned(&gone).await.unwrap();
     assert_eq!(done["discarded"], json!(gone), "{done}");

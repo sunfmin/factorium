@@ -496,7 +496,8 @@ impl App {
 
     /// Whether the tree that was at `dir` is being removed beside the ticks.
     pub(crate) fn removing(&self, dir: &Path) -> bool {
-        self.beside_any::<Removing>(|r| r.dir.as_deref().is_some_and(|d| real(d) == real(dir)))
+        let paths = self.beside_find::<Removing, _>(|r| r.dir.clone());
+        paths.iter().any(|d| real(d) == real(dir))
     }
 
     /// Drops the `free` worktrees nested in a worker's, before what holds them is committed (they are

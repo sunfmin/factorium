@@ -288,6 +288,8 @@ struct Memory {
     fallback: Option<PathBuf>,
     /// What runs beside the ticks, each item as the kind of work it is ([`beside`]).
     beside: Vec<beside::Work>,
+    /// Orphans left by the last completed pass, for the watch's look.
+    kept: Option<Vec<factorium_domain::watch::Found>>,
     /// The work dirs this process made that a job asked for since the last sweep
     /// ([`workdir`]): the sweep leaves them.
     work_dirs: std::collections::BTreeSet<PathBuf>,
@@ -350,9 +352,11 @@ fn declared_at(git: &Git, rev: &str) -> Answer<Declared> {
     declared::read(text.as_deref()).map_err(fail("bad_declaration"))
 }
 
+/// A clone runs on the same engine and sees the same work beside the ticks.
+#[derive(Clone)]
 pub struct App {
-    engine: Engine<SqliteStore>,
-    before_submit: Option<Box<dyn Fn() + Send + Sync>>,
+    engine: Arc<Engine<SqliteStore>>,
+    before_submit: Option<Arc<dyn Fn() + Send + Sync>>,
     /// The host's clock, the app's one: events, waits, idle work's limit, commits.
     clock: Arc<dyn factorium_host::Clock>,
     host: Arc<dyn Host>,
@@ -360,8 +364,8 @@ pub struct App {
     /// worktrees of the lines, the watch's home, evidence.
     db: PathBuf,
     by: By,
-    memory: std::sync::Mutex<Memory>,
-    merge_checks: line::MergeChecks,
+    memory: Arc<std::sync::Mutex<Memory>>,
+    merge_checks: Arc<line::MergeChecks>,
     proofs: Arc<factorium_host::proof::Proofs>,
     /// The heavy queue's rules it asks under: [`factorium_domain::heavy::RULES`], unless a
     /// scenario stands in for another version.
@@ -382,7 +386,7 @@ impl App {
             .map_err(|e| Refusal::new("no_database", format!("cannot open {}: {e}", db.display())))?;
         let engine = Engine::new(Arc::new(store), Arc::new(model()), Arc::new(HostClock(host.clone())), by);
         Ok(App {
-            engine,
+            engine: Arc::new(engine),
             before_submit: None,
             clock: host.clock(),
             host,
@@ -420,7 +424,7 @@ impl App {
     /// Runs just before each command reaches the engine, so a scenario can
     /// interleave another writer between this app's read and its decision.
     pub fn on_submit(&mut self, run: impl Fn() + Send + Sync + 'static) {
-        self.before_submit = Some(Box::new(run));
+        self.before_submit = Some(Arc::new(run));
     }
 
     async fn submit<C: Command>(&self, params: impl Serialize) -> Answer<()> {

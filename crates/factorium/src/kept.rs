@@ -12,12 +12,13 @@ use std::path::{Path, PathBuf};
 use factorium_domain::checkout::Checkout;
 use factorium_domain::issue::{Author, Claimant, Issue, Issues, Status};
 use factorium_domain::tracker;
-use factorium_domain::watch::Found;
+use factorium_domain::watch::{Found, Watch};
 use factorium_domain::worker::{Started, Workers};
 use factorium_domain::{issue_id, worker_id};
 use factorium_host::{Changes, Git};
-use serde_json::json;
+use serde_json::{Value, json};
 
+use crate::beside::{Task, Work};
 use crate::{Answer, App, Refusal, fail};
 
 /// A worker's worktree that no open issue's attempt owns, and why.
@@ -34,6 +35,25 @@ struct Orphaned {
     /// The git worktrees nested in it that discard cannot remove, each as
     /// `<path>: <why>`: they hold work, which is kept where it is.
     nested: Vec<String>,
+}
+
+/// One pass at a time. Only its second part, the discard, can hold a claim.
+pub(crate) struct Discarding {
+    pub run: Task<Answer<Pass>>,
+    pub writing: bool,
+}
+
+enum Search {
+    Doctor,
+    Empty,
+    At(PathBuf),
+}
+
+#[derive(Default)]
+pub(crate) struct Pass {
+    candidates: Vec<Orphaned>,
+    findings: Vec<Found>,
+    discarded: Vec<Value>,
 }
 
 /// A worker's branch, `factorium/<checkout>-<number>-<attempt>`.
@@ -215,7 +235,8 @@ impl App {
             return Ok(());
         }
         // A nested worktree holding work holds this one, as its own work does: doctor names it.
-        let Ok(free) = nested(&git, &c, path) else { return Ok(()) };
+        let Ok(trees) = git.worktrees() else { return Ok(()) };
+        let Ok(free) = nested(&git, &c, path, &trees) else { return Ok(()) };
         self.release_nested(&git, free)?;
         self.release_tree(git, st)
     }
@@ -273,13 +294,18 @@ impl App {
     /// last started attempt's (which may resume an older attempt's branch);
     /// none a worker not ended works in ([`App::worked_in`]), nor one being
     /// removed beside the ticks ([`App::removing`]).
-    async fn orphaned(&self, checkouts: &[Checkout]) -> Answer<Vec<Orphaned>> {
-        let mut found = Vec::new();
+    async fn orphaned(&self, checkouts: &[Checkout], search: Search) -> Answer<Pass> {
+        let mut pass = Pass::default();
         for c in checkouts {
-            let Ok(trees) = self.host.git(&c.path).worktrees() else { continue };
-            for (path, branch) in trees {
-                let Some(w) = branch.as_deref().and_then(|b| WorkerBranch::parse(&c.name, b)) else { continue };
-                if self.removing(&path) || self.worked_in(&path).await? {
+            let git = self.host.git(&c.path);
+            let Ok(trees) = git.worktrees() else { continue };
+            for (path, branch) in &trees {
+                let Some(branch) = branch else { continue };
+                let Some(w) = WorkerBranch::parse(&c.name, branch) else { continue };
+                if matches!(&search, Search::At(at) if *at != real(path)) {
+                    continue;
+                }
+                if self.removing(path) || self.worked_in(path).await? {
                     continue;
                 }
                 let (number, attempt) = (w.number, w.attempt);
@@ -294,7 +320,7 @@ impl App {
                     // attempt its branch names; the attempt's whose worker
                     // holds the issue (the newest), still starting.
                     let last = self.last_started(&issue).await?;
-                    if last.as_ref().is_some_and(|l| branch.as_deref() == Some(l.branch.as_str()))
+                    if last.as_ref().is_some_and(|l| *branch == l.branch)
                         || issue.worker == Some(worker_id(&c.name, number, attempt))
                     {
                         continue;
@@ -302,104 +328,129 @@ impl App {
                     let last = last.map_or("none".to_string(), |l| l.attempt.to_string());
                     format!("attempt {attempt} is neither {name}'s last started ({last}) nor starting")
                 };
-                let (checkout, path, branch) = (c.name.clone(), path.display().to_string(), branch.unwrap_or_default());
-                let kept = abandoned(&branch);
-                let nested = nested(&self.host.git(&c.path), c, Path::new(&path)).err().unwrap_or_default();
-                found.push(Orphaned { checkout, number, attempt, path, branch, kept, why, nested });
+                let nested = nested(&git, c, path, &trees).err().unwrap_or_default();
+                let kept = abandoned(branch);
+                let (checkout, path, branch) = (c.name.clone(), path.display().to_string(), branch.clone());
+                let o = Orphaned { checkout, number, attempt, path, branch, kept, why, nested };
+                match search {
+                    Search::At(_) => {
+                        pass.candidates.push(o);
+                        return Ok(pass);
+                    }
+                    Search::Empty if holds_nothing(&git, c, &o) => pass.candidates.push(o),
+                    _ if !set_aside(&git, &o) => pass.findings.push(o.finding()),
+                    _ => {}
+                }
             }
         }
-        Ok(found)
+        Ok(pass)
     }
 
-    /// The tick's discard ([`App::discard_orphaned`]) of each orphaned worktree of `checkouts`
-    /// that holds nothing ([`holds_nothing`]): the watch is woken only for one that holds
-    /// something, which stays a finding ([`App::kept_findings`]). Answers each discard, or why
-    /// it failed, which leaves that worktree a finding.
-    pub(crate) async fn discard_empty(&self, checkouts: &[Checkout]) -> Answer<Vec<serde_json::Value>> {
-        let mut did = Vec::new();
-        for o in self.orphaned(checkouts).await? {
-            let Some(c) = checkouts.iter().find(|c| c.name == o.checkout) else { continue };
-            if !holds_nothing(&self.host.git(&c.path), c, &o) {
-                continue;
+    /// Collect the last scan or discard and start at most one successor. A scan is read-only:
+    /// even when it sees a worktree a start just left behind, only a later tick may discard it.
+    pub(crate) async fn discard_beside(&self, checkouts: &[Checkout]) -> Answer<Vec<Value>> {
+        let mut pass = Pass::default();
+        if let Some(d) = self.beside_collect::<Discarding>(|_| true).pop() {
+            pass = d.run.result().await.map_err(|e| Refusal::new("panicked", e.to_string()))??;
+            if pass.candidates.is_empty() {
+                self.memory.lock().unwrap().kept = Some(std::mem::take(&mut pass.findings));
             }
-            match self.discard_orphaned(Path::new(&o.path)).await {
-                Ok(done) => did.push(done),
-                Err(e) if e.of_store() => return Err(e),
-                Err(e) => did.push(json!({ "discarded": o.path, "error": e.to_string() })),
-            }
+        } else if self.beside_any::<Discarding>(|_| true) {
+            return Ok(Vec::new());
         }
+        let writing = !pass.candidates.is_empty();
+        let did = std::mem::take(&mut pass.discarded);
+        if checkouts.is_empty() || self.draining() {
+            return Ok(did);
+        }
+        // Share the daemon's removals, including any started since the scan began.
+        let (app, checkouts) = (self.clone(), checkouts.to_vec());
+        let run = Task::blocking(move || {
+            tokio::runtime::Handle::current().block_on(async {
+                if writing { app.discard_empty(pass).await } else { app.orphaned(&checkouts, Search::Empty).await }
+            })
+        });
+        self.beside_add(Work::Discard(Discarding { run, writing }));
         Ok(did)
     }
 
-    /// Each orphaned worktree of `checkouts`, as doctor names it: none an abandon set aside
-    /// ([`set_aside`]), which the ticks finish.
-    pub(crate) async fn kept_findings(&self, checkouts: &[Checkout]) -> Answer<Vec<Found>> {
-        let mut f = Vec::new();
-        for o in self.orphaned(checkouts).await? {
-            let c = checkouts.iter().find(|c| c.name == o.checkout);
-            if c.is_some_and(|c| set_aside(&self.host.git(&c.path), &o)) {
-                continue;
+    /// Wait for each backend answer on the discard's own thread, under the claim. A store
+    /// failure fails the collecting tick. Other failures belong to just that worktree.
+    async fn discard_empty(&self, mut pass: Pass) -> Answer<Pass> {
+        for o in std::mem::take(&mut pass.candidates) {
+            match self.discard_found(Path::new(&o.path), &o, true).await {
+                Ok(done) => pass.discarded.push(done),
+                Err(e) if e.of_store() => return Err(e),
+                Err(e) if e.code == "not_orphaned" => continue,
+                Err(e) => {
+                    if e.code != "not_empty" {
+                        pass.discarded.push(json!({ "discarded": o.path, "error": e.to_string() }));
+                    }
+                    pass.findings.push(o.finding());
+                }
             }
-            let Orphaned { path, branch, kept, why, nested, .. } = o;
-            let (held, first) = match nested.is_empty() {
-                true => (String::new(), ""),
-                false => (
-                    format!("; a worktree nested in it holds work: {}", nested.join("; ")),
-                    "first move or remove that, then ",
-                ),
-            };
-            f.push(Found::new(
-                format!("worktree:{path}"),
-                format!("worktree {path} ({branch}) is a worker's, but no open issue's attempt owns it: {why}{held}"),
-                format!(
-                    "{first}remove it: `factorium discard {path}`. What it holds that is nowhere else is kept on \
-                     `{kept}`"
-                ),
-            ));
         }
-        Ok(f)
+        Ok(pass)
     }
 
-    /// `discard`: abandons a worktree doctor finds that no open issue's
-    /// attempt owns ([`App::abandon`]). Refused for any other path. One of
-    /// an open issue is found again under its claim ([`App::claimed`]), so
-    /// no start resumes it between the find and the abandon.
+    /// The operator looks now. The watch reads the last pass, keeping its open episodes
+    /// until the first pass after a restart answers.
+    pub(crate) async fn kept_findings(&self, checkouts: &[Checkout], watch: Option<&Watch>) -> Answer<Vec<Found>> {
+        let Some(w) = watch else { return Ok(self.orphaned(checkouts, Search::Doctor).await?.findings) };
+        if checkouts.is_empty() {
+            return Ok(Vec::new());
+        }
+        if let Some(found) = &self.memory.lock().unwrap().kept {
+            return Ok(found.clone());
+        }
+        let kept = w.episodes.iter().filter(|(key, _)| key.starts_with("worktree:"));
+        Ok(kept.map(|(k, e)| Found::new(k.clone(), e.what.clone(), e.fix.clone())).collect())
+    }
+
+    /// `discard`: abandons a worktree doctor finds that no open issue's attempt owns.
     pub async fn discard_orphaned(&self, worktree: &Path) -> Answer {
-        let o = self.found_orphan(worktree).await?;
-        let issue = self.state::<Issues>(issue_id(&o.checkout, o.number)).await?;
-        if !issue.opened() {
-            return self.discard_found(worktree).await;
-        }
-        self.claimed(&o.checkout, o.number, Claimant::Discard, self.discard_found(worktree)).await
+        let o = self.found_orphan(&self.listed().await?, worktree).await?;
+        self.discard_found(worktree, &o, false).await
     }
 
-    /// The worktree at `worktree`, as doctor finds it no open issue owns.
-    async fn found_orphan(&self, worktree: &Path) -> Answer<Orphaned> {
-        let at = worktree.display().to_string();
-        let found = self
-            .orphaned(&self.listed().await?)
-            .await?
-            .into_iter()
-            .find(|o| real(Path::new(&o.path)) == real(worktree));
-        found.ok_or_else(|| {
-            let why = format!("{at} is no worker's worktree that no open issue owns: doctor names those");
+    /// Only the named path, stopping at the first match.
+    async fn found_orphan(&self, checkouts: &[Checkout], worktree: &Path) -> Answer<Orphaned> {
+        self.orphaned(checkouts, Search::At(real(worktree))).await?.candidates.pop().ok_or_else(|| {
+            let why =
+                format!("{} is no worker's worktree that no open issue owns: doctor names those", worktree.display());
             Refusal::new("not_orphaned", why)
         })
     }
 
-    async fn discard_found(&self, worktree: &Path) -> Answer {
-        let at = worktree.display().to_string();
-        let o = self.found_orphan(worktree).await?;
-        let (c, Orphaned { checkout, number, attempt, branch, why, .. }) = (self.checkout(&o.checkout).await?, o);
-        // The branch names the attempt that made the tree, even after a resume.
-        // A tree with no start here has no record. A start without a backend is legacy Orca.
-        let started = self.state::<Workers>(worker_id(&checkout, number, attempt)).await?.started;
-        let backend = match started.filter(|s| real(Path::new(&s.worktree)) == real(worktree)) {
-            Some(st) => st.tree_backend().map(str::to_owned),
-            None => Some(self.settings().await?.backend().into()),
+    /// Recheck just the candidate's checkout under its issue's claim. A start may have
+    /// resumed it since the scan, or it may have gained work the daemon must leave alone.
+    async fn discard_found(&self, worktree: &Path, found: &Orphaned, automatic: bool) -> Answer {
+        let issue = self.state::<Issues>(issue_id(&found.checkout, found.number)).await?;
+        let discard = async {
+            let c = self.checkout(&found.checkout).await?;
+            let o = self.found_orphan(std::slice::from_ref(&c), worktree).await?;
+            if o.branch != found.branch {
+                return Err(Refusal::new("not_orphaned", format!("the branch of {} changed", o.path)));
+            }
+            if automatic && !holds_nothing(&self.host.git(&c.path), &c, &o) {
+                return Err(Refusal::new("not_empty", format!("{} now holds work", o.path)));
+            }
+            let at = worktree.display().to_string();
+            let Orphaned { checkout, number, attempt, branch, why, .. } = o;
+            // The branch names the attempt that made the tree, even after a resume.
+            // A tree with no start here has no record. A start without a backend is legacy Orca.
+            let started = self.state::<Workers>(worker_id(&checkout, number, attempt)).await?.started;
+            let backend = match started.filter(|s| real(Path::new(&s.worktree)) == real(worktree)) {
+                Some(st) => st.tree_backend().map(str::to_owned),
+                None => Some(self.settings().await?.backend().into()),
+            };
+            let st = Started { checkout, number, attempt, worktree: at, branch, backend, ..Started::default() };
+            Ok(self.abandon(&c, &st, Why::Orphaned(&why), Removal::Waited).await?.shown(json!({ "why": why })))
         };
-        let st = Started { checkout, number, attempt, worktree: at, branch, backend, ..Started::default() };
-        Ok(self.abandon(&c, &st, Why::Orphaned(&why), Removal::Waited).await?.shown(json!({ "why": why })))
+        if !issue.opened() {
+            return discard.await;
+        }
+        self.claimed(&found.checkout, found.number, Claimant::Discard, discard).await
     }
 
     /// Abandons attempt `st`, keeping all its worktree holds: uncommitted
@@ -422,7 +473,8 @@ impl App {
         removal: Removal,
     ) -> Answer<Abandoned> {
         let (git, path) = (self.host.git(&c.path), Path::new(&st.worktree));
-        let free = nested(&git, c, path).map_err(|held| {
+        let trees = git.worktrees().map_err(fail("git"))?;
+        let free = nested(&git, c, path, &trees).map_err(|held| {
             let why = format!(
                 "{} holds a nested worktree with work, kept where it is: {}. Commit that elsewhere or remove it, then try again",
                 path.display(),
@@ -474,6 +526,27 @@ impl App {
     }
 }
 
+impl Orphaned {
+    fn finding(self) -> Found {
+        let Orphaned { path, branch, kept, why, nested, .. } = self;
+        let (held, first) = match nested.is_empty() {
+            true => (String::new(), ""),
+            false => (
+                format!("; a worktree nested in it holds work: {}", nested.join("; ")),
+                "first move or remove that, then ",
+            ),
+        };
+        Found::new(
+            format!("worktree:{path}"),
+            format!("worktree {path} ({branch}) is a worker's, but no open issue's attempt owns it: {why}{held}"),
+            format!(
+                "{first}remove it: `factorium discard {path}`. What it holds that is nowhere else is kept on \
+                     `{kept}`"
+            ),
+        )
+    }
+}
+
 /// The proving tip of `c` as origin has it now. `None`, the one tip-unknown
 /// policy: what a worktree holds cannot be read against it, so it is held.
 fn tip(git: &Git, c: &Checkout) -> Option<String> {
@@ -485,20 +558,25 @@ fn tip(git: &Git, c: &Checkout) -> Option<String> {
 /// when it is clean and detached at a commit on `c`'s proving or base branch
 /// as last fetched, as slimfit's comparison worktree is. What cannot be read
 /// is held.
-fn nested(git: &Git, c: &Checkout, path: &Path) -> Result<Vec<PathBuf>, Vec<String>> {
+fn nested(
+    git: &Git,
+    c: &Checkout,
+    path: &Path,
+    trees: &[(PathBuf, Option<String>)],
+) -> Result<Vec<PathBuf>, Vec<String>> {
     let tips = [c.fetched_base(), format!("refs/remotes/origin/{}", c.proving)];
-    let (outer, trees) = (real(path), git.worktrees().unwrap_or_default());
-    let inside = trees.into_iter().filter(|(p, _)| p.exists() && real(p) != outer && real(p).starts_with(&outer));
+    let outer = real(path);
+    let inside = trees.iter().filter(|(p, _)| p.exists() && real(p) != outer && real(p).starts_with(&outer));
     let (mut free, mut held) = (Vec::new(), Vec::new());
     for (path, branch) in inside {
-        let here = git.at(&path);
+        let here = git.at(path);
         let landed = || here.sha("HEAD").is_ok_and(|sha| tips.iter().any(|t| git.is_ancestor(&sha, t)));
         let reason = match branch {
             Some(b) => format!("it is on branch `{b}`, not detached"),
             None if here.dirty().unwrap_or(true) => "it has changes not committed".into(),
             None if !landed() => format!("its HEAD is on neither {} nor {}", c.proving, c.base),
             None => {
-                free.push(path);
+                free.push(path.clone());
                 continue;
             }
         };

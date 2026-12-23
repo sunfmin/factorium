@@ -1,0 +1,10 @@
+{
+  "tree": "286824388af3718eff14142de1af31fb5b805e8d+e0ce98913ca233a1",
+  "lines": 79,
+  "serves": "factorium#108",
+  "considered": "Reused the beside task registry, the existing claim and abandon paths, and the checkout listing for both the orphan and nested checks. A read-only scan alone cannot guard the later removal, and a separate watch scan would still run git in the tick.",
+  "reviewer": "agy:94f84077-43d4-4f28-84e4-5159996b20cf:default",
+  "author": "codex:8758af8f-bec5-586d-8609-656c2a42a068:default",
+  "cut": "crates/factorium/src/kept.rs: delete nested_in and keep calling nested(&git, c, path) from orphaned; inline single-caller discard_tree into discard_found; drop enum Search and pass (at: Option<&Path>, empty: bool) to orphaned instead.",
+  "answer": "Removed nested_in by passing the checkout listing to nested, avoiding a git subprocess per orphan. Inlined discard_tree into discard_found. Kept Search because Doctor, Empty and At are mutually exclusive. A path and a boolean permit a fourth, invalid combination that could apply automatic cleanup rules to a manual discard."
+}

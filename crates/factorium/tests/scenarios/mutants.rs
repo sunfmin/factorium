@@ -631,7 +631,10 @@ async fn a_worktree_set_aside_by_a_daemon_that_died_is_removed_by_the_next() {
     let (tree, _dead) = closed_while_its_removal_is_held(&w).await;
     w.app = w.run();
     w.tick_alone().await;
-    bounded("its files' delete", w.app.beside_ended()).await;
+    bounded("the orphan scan and its files' delete", w.app.beside_ended()).await;
+    w.tick_alone().await;
+    bounded("the discard of the set-aside worktree", w.app.beside_ended()).await;
+    assert_eq!(w.tick_alone().await.discarded[0]["abandoned"], "factorium/web-2-1-abandoned");
     gone(&w, &tree);
     let kept = w.git(&w.dir.join("repos/web"), &["show", "factorium/web-2-1-abandoned:wip.txt"]).unwrap();
     assert_eq!(kept, "half done", "its work is kept still");
