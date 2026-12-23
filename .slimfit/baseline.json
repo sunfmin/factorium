@@ -2724,6 +2724,15 @@
       "function": "App::abandon (closure)",
       "hash": "172c4505ab357145",
       "reason": "Refusing Removal::BesideTicks when the worktree became dirty after git.keep_work protects ADR 0021 (a rename would not check cleanliness); git.keep_work runs real git with --no-verify and no Programs hook, so no fast deterministic test through App can race a file edit into the window between commit and dirty()."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/factorium/src/lib.rs",
+      "start": 115,
+      "end": 116,
+      "function": "read_state (closure)",
+      "hash": "7b4beb51fd7cac4b",
+      "reason": "App::state deserializes the JSON Value factum just folded from A::State; corrupt snapshots or events fail inside factum as store before read_state runs, so bad_state is unreachable through App but kept so unreadable state is never silently defaulted."
     }
   ],
   "kept_mutants": [
