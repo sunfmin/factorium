@@ -1,0 +1,40 @@
+{
+  "tree": "998d58dc0dcc34091d9952050a15b81ddd361772+0a02824671c7169b",
+  "picker": "agy:e3edacca-bfe3-4bcf-823a-45e7c482236f:default",
+  "author": "codex:f38cd960-11d2-58b5-8704-a6709bdc57c2:default",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/heavy.rs:238:9: replace StepsRun::outlives -> bool with true",
+        "why": "No test swaps before run.json is written or when keeping fails, so treating every Stage::Releasing as outliving without checking kept/KeptRun::of likely survives.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/factorium/src/line/moves.rs:501:40: replace match guard tries > 0 with false in App::rejoin_release",
+        "why": "No scenario holds cut_lock concurrently while rejoin_release runs, so removing the retry loop on Taken::Held likely passes all tests.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/factorium/src/line/moves.rs:620:28: replace && with || in App::carry",
+        "why": "No test starts a non-cut move while a cut wait is kept, and end_kept on a missing dir is a no-op, so widening the cut-release check to all moves likely survives.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/host/src/shell.rs:201:34: replace && with || in rejoin",
+        "why": "The fake backend wrapper always exits 0, so changing !ended && code == Some(0) to || (reporting ok on a non-zero backend exit) is unlikely to be caught.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/host/src/tmp.rs:188:9: replace Scratch::taken -> Option<Scratch> with None",
+        "why": "App::rejoin ignores None from Scratch::taken, and in-process swap tests still hold the old task's Scratch lock so $TMPDIR is never swept even if taken returns None.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      }
+    ]
+  },
+  "added_lines": 230
+}

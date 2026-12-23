@@ -4,7 +4,6 @@
 //! meanwhile, and was ended by the hold bound. A swap leaves it running: on 2026-12-23 two such
 //! waits held the daemon's for 54 and 39 min, and no line move started in any checkout.
 
-use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::sync::atomic::AtomicBool;
 
@@ -132,6 +131,13 @@ async fn a_daemon_that_ends_ends_its_cuts_wait() {
     cutting(&w, &cut, &dir.join("started")).await;
     let pid: u32 = std::fs::read_to_string(&pid).unwrap().trim().parse().unwrap();
     assert!(factorium::host::procs::alive(pid));
+    // If the run could not be kept, a new binary could not take it over.
+    let record = w.data().cut_release("web").join("run.json");
+    until_file(&record).await;
+    let part = record.with_file_name("run.part");
+    std::fs::rename(&record, &part).unwrap();
+    assert!(w.app.restart_held(false), "a wait without its record holds the swap");
+    std::fs::rename(part, record).unwrap();
     bounded("the daemon's end", w.app.run(&AtomicBool::new(true), None)).await.unwrap();
     assert!(!factorium::host::procs::alive(pid), "its wait runs on");
 }
@@ -151,9 +157,9 @@ async fn releasing() -> (World, std::path::PathBuf) {
     (w, dir)
 }
 
-/// The daemon swaps as its cut waits: a new process, the same pid, none of the old one's memory.
-async fn swapped(w: &mut World) {
-    w.links_newer("factorium", OPENS);
+/// The daemon has proven the new binary and asks to swap as its cut waits.
+async fn ready_to_swap(w: &World, binary: &str) {
+    w.links_newer("factorium", binary);
     bounded("the swap, its proof passed", async {
         while w.tick_alone().await.restart.is_none() {
             assert_eq!(w.finding("daemon:swap-held:0.1.0").await, None, "the wait holds no swap");
@@ -161,6 +167,11 @@ async fn swapped(w: &mut World) {
         }
     })
     .await;
+}
+
+/// The daemon swaps as its cut waits: a new process, the same pid, none of the old one's memory.
+async fn swapped(w: &mut World) {
+    ready_to_swap(w, OPENS).await;
     w.app = w.run();
 }
 
@@ -181,7 +192,14 @@ async fn a_daemon_swaps_as_its_cut_waits_and_the_new_one_makes_that_one_version(
     assert!(waits_on(&w), "the wait outlives the swap");
     w.advance(5);
     w.app.daemon_start().await.unwrap();
-    w.tick_alone().await;
+    // A cut by hand briefly holds the lock across the first tick. The daemon
+    // must take its wait back on that tick, before the work dir sweep.
+    let lock = std::fs::File::create(w.data().cut_lock("web")).unwrap();
+    lock.try_lock().unwrap();
+    tokio::join!(biased; w.tick_alone(), async move {
+        tokio::time::sleep(10 * LOOK).await;
+        drop(lock);
+    });
     let now = w.doctor().await["moving"][0].clone();
     assert_eq!((&now["phase"], &now["since"]), (&json!("releasing"), &moving["since"]), "{now}");
     let by_hand = w.run().cut("web").await.unwrap();
@@ -203,6 +221,7 @@ async fn a_cuts_wait_that_ended_as_the_daemon_swapped_is_read_by_the_new_one() {
     let (mut w, dir) = releasing().await;
     swapped(&mut w).await;
     std::fs::write(w.data().pid(), std::process::id().to_string()).unwrap();
+    assert_eq!(w.run().promote("web").await.unwrap()["why"], "nothing to promote");
     let by_hand = w.run().cut("web").await.unwrap();
     assert!(by_hand["why"].as_str().is_some_and(|y| y.contains("a cut of web runs")), "{by_hand}");
     assert!(waits_on(&w), "a cut by hand leaves it be");
@@ -240,28 +259,19 @@ async fn a_cuts_wait_across_a_swap_is_ended_by_its_limit() {
 #[tokio::test]
 async fn a_daemon_that_cannot_exec_goes_on_with_its_cuts_wait_until_it_is_stopped() {
     let (w, _) = releasing().await;
-    w.links_newer("factorium", OPENS_ONCE);
+    ready_to_swap(&w, OPENS_ONCE).await;
     let stop = AtomicBool::new(false);
-    let link = w.dir.join("brew/opt/factorium/bin/factorium");
-    let ticked = || std::fs::read_to_string(w.data().ticked()).unwrap_or_default();
     let ticks = async {
-        // Proven, it may not be run; each tick from the second after that tried the exec.
-        while std::fs::metadata(&link).unwrap().permissions().mode() & 0o111 != 0 {
-            w.clock.advance(60_000);
-            tokio::time::sleep(LOOK).await;
-        }
-        for _ in 0..4 {
-            let before = ticked();
-            w.clock.advance(60_000);
-            while ticked() == before {
-                tokio::time::sleep(LOOK).await;
-            }
-        }
+        // The tick file is written before exec. Only once asleep has the daemon tried it.
+        w.until(async || w.clock.asleep() == 1).await;
+        w.advance(1);
+        w.until(async || w.clock.asleep() == 1).await;
         assert!(waits_on(&w), "the wait goes on");
         stop.store(true, std::sync::atomic::Ordering::Relaxed);
-        w.clock.advance(60_000);
+        w.advance(1);
     };
-    bounded("the daemon's end", async { tokio::join!(w.app.run(&stop, None), ticks) }).await.0.unwrap();
+    let (ran, ()) = bounded("the daemon's end", async { tokio::join!(w.app.run(&stop, None), ticks) }).await;
+    assert_eq!(ran.unwrap()["ticks"], 2);
     assert!(!waits_on(&w), "stopped, it ends its cut's wait");
 }
 
