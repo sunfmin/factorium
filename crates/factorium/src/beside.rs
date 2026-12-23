@@ -130,6 +130,7 @@ kinds! {
     GateCheck(crate::needs::GateCheck) => |c| Some(&c.task.ended),
     Sending(crate::notices::Sending) => |s| Some(&s.run.ended),
     Missed(crate::answers::Missing) => |m| Some(&m.run.ended),
+    Discard(crate::kept::Discarding) => |d| Some(&d.run.ended),
     Removing(crate::workdir::Removing) => |r| Some(&r.run.ended),
     Processes(crate::load::Scan) => |s| Some(&s.0.ended),
     AccountsRead(crate::accounts::Reads) => |r| Some(&r.0.ended),
@@ -141,6 +142,8 @@ impl Work {
         match self {
             // A partial delivery would type twice, and a repair could leave a VM half up.
             Work::Typing(_) | Work::Repair(_) => Restart::Ended,
+            // The scan can start afresh. A discard must release its claim before an exec as the same pid.
+            Work::Discard(d) if d.writing => Restart::Ended,
             // A tick records an upgrade or global sync retry before swapping, logs idempotent
             // sends, handles the owner's missed messages and moves the line on what a gate or push did.
             Work::Upgrade(_) | Work::GlobalSync(_) | Work::Sending(_) | Work::Missed(_) => Restart::Collected,
@@ -178,6 +181,7 @@ impl Work {
             Work::StackMerge(m) => format!("the stacking of {}'s landings", m.checkout),
             Work::StackPush(p) => format!("the push of {}'s landings", p.checkout),
             Work::Typing(_) => "messages typed at sessions".into(),
+            Work::Discard(_) => "discarding empty orphaned worktrees".into(),
             Work::Upgrade(_) => "the upgrade from the tap".into(),
             Work::GlobalSync(_) => "the global rolesmith sync".into(),
             Work::Repair(r) => format!("the repair of {}", r.0),

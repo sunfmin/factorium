@@ -323,8 +323,7 @@ impl App {
         // What the role checks beside the ticks found, before the start reads it.
         self.roles_checked().await?;
         steps.begin("discarding orphaned worktrees that hold nothing", self.awake());
-        // Before the start: the worktree of the attempt a start leaves behind is the next tick's.
-        t.discarded = self.discard_empty(&checkouts).await?;
+        t.discarded = self.discard_beside(&checkouts).await?;
         steps.begin("starting a worker", self.awake());
         // One start, if admission allows.
         (t.started, t.held) = self.start_one(&load, &settings, &live).await?;
@@ -381,7 +380,8 @@ impl App {
         match ticked {
             Ok(t) => t.restart.as_ref().map(Into::into),
             // Unless what must end first runs beside the ticks ([`crate::beside::Restart`]).
-            Err(_) => (!self.restart_held(true)).then(|| self.swapped(false)).flatten().or_else(|| self.fallback()),
+            Err(_) if self.restart_held(true) => None,
+            Err(_) => self.swapped(false).or_else(|| self.fallback()),
         }
     }
 
