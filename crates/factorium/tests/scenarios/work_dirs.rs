@@ -778,6 +778,8 @@ async fn a_landing_s_work_dir_slow_to_remove_is_removed_beside_the_ticks_which_g
     assert!(!t.work_dirs.iter().any(|d| d["error"].is_string()), "nothing failed: {:?}", t.work_dirs);
     assert!(!aside[0].exists(), "its files are deleted");
     assert!(!line_dirs(&w).iter().any(|(p, ..)| *p == at), "the backend forgot it");
+    // Git deletes `.git/worktrees` with its last worktree, and a list then fails: no removal may still run.
+    bounded("what the tick left beside it ending", w.app.beside_ended()).await;
     let repo = w.dir.join("repos").join("web");
     let registered = w.git(&repo, &["worktree", "list", "--porcelain"]).unwrap();
     assert!(!registered.contains("landing-web"), "git forgot it: {registered}");
