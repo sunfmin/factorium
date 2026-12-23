@@ -92,8 +92,10 @@ pub struct FakeHost {
     pub programs: Registry,
     pub reading: Mutex<Reading>,
     pub procs: Mutex<Vec<Proc>>,
+    /// A process listing that has to run beside the ticks, as on a real machine.
+    pub slow_procs: Mutex<bool>,
     /// Runs each time the processes are read, as every tick does.
-    pub reading_procs: Mutex<Option<Box<dyn Fn() + Send>>>,
+    pub reading_procs: Mutex<Option<Box<dyn FnMut() + Send>>>,
     /// Every process asked to end, oldest first; only those of `real` are signalled, as the
     /// other pids of `procs` are made up.
     pub terminated: Mutex<Vec<u32>>,
@@ -131,6 +133,7 @@ impl FakeHost {
             programs: Registry::default(),
             reading: Mutex::new(reading),
             procs: Mutex::default(),
+            slow_procs: Mutex::default(),
             reading_procs: Mutex::default(),
             terminated: Mutex::default(),
             real: Mutex::default(),
@@ -230,8 +233,11 @@ impl Host for FakeHost {
     fn reading(&self) -> Reading {
         *self.reading.lock().unwrap()
     }
+    fn processes_now(&self) -> Option<Vec<Proc>> {
+        (!*self.slow_procs.lock().unwrap()).then(|| self.processes())
+    }
     fn processes(&self) -> Vec<Proc> {
-        if let Some(during) = &*self.reading_procs.lock().unwrap() {
+        if let Some(during) = &mut *self.reading_procs.lock().unwrap() {
             during();
         }
         self.procs.lock().unwrap().clone()

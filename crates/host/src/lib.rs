@@ -55,6 +55,11 @@ pub trait Host: Send + Sync {
     fn reading(&self) -> Reading;
     /// Every process of this user, with its environment's factorium tag.
     fn processes(&self) -> Vec<Proc>;
+    /// The same listing if already available in memory. Otherwise the daemon
+    /// calls `processes` beside the ticks.
+    fn processes_now(&self) -> Option<Vec<Proc>> {
+        None
+    }
     /// Whether process `pid` is alive.
     fn alive(&self, pid: u32) -> bool;
     /// Asks process `pid` to end (TERM); whether it could be signalled.

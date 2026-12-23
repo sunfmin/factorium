@@ -197,12 +197,16 @@ impl App {
 
     pub(crate) async fn daemon_findings(
         &self,
-        load: &crate::load::Load,
+        operator: bool,
         s: &Settings,
         f: &mut Vec<Found>,
     ) -> Answer<Option<daemon::SlowTick>> {
         let kept = self.state::<daemon::Daemons>(daemon::daemon_id()).await?;
-        let zombies = self.daemon_pid().map_or(0, |pid| load.zombies_of(pid));
+        let zombies = if operator {
+            self.daemon_pid().map_or(0, |pid| crate::load::zombies_of(&self.host.processes(), pid))
+        } else {
+            self.memory.lock().unwrap().zombies
+        };
         let seen = daemon::Seen { kept, zombies };
         seen.findings(s, self.now(), f);
         Ok(seen.kept.slow)

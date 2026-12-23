@@ -301,6 +301,8 @@ impl App {
         // The host and the heavy queue, read once, after the lines' gates
         // ran: the workers' shares, admission and idle work all ask it.
         let load = self.load().await?;
+        // A listing can span ticks. Queue liveness never waits for it.
+        let processes = self.scan(&load.queue).await;
         // A resource whose holder's waiter died is given back, on record.
         self.give_back(&load.queue, |pid| load.alive(pid)).await?;
         steps.begin("watching workers", self.awake());
@@ -309,12 +311,9 @@ impl App {
         let workers: Vec<_> = live.iter().map(|w| w.worker).collect();
         t.live = workers.len();
         self.retry_workers(&workers).await?;
-        let stills = {
-            let mut memory = self.memory.lock().unwrap();
-            load.still(&mut memory.stills, self.now());
-            memory.stills.clone()
-        };
-        t.seen = self.workers_health(&workers, |w| load.worker(w, self.now(), hold, &stills), &settings).await?;
+        let stills = processes.as_ref().map(|p| (p, p.still(self)));
+        let share = |w| stills.as_ref().map(|(p, s)| p.worker(w, &load, self.now(), hold, s));
+        t.seen = self.workers_health(&workers, share, &settings).await?;
         steps.begin("telling workers their role changed", self.awake());
         // Read again: watching ends a worker whose account is used up, and its observation
         // sets others waiting or working; the start's cap and order count the live.

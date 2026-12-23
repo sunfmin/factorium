@@ -54,10 +54,10 @@ impl App {
     /// its own, so one the backend is slow to answer holds up the tick by one read,
     /// not by all; then each in turn, in `workers`' order, as
     /// [`App::worker_health`] decides. Answers what it found, if anything.
-    pub(crate) async fn workers_health(
+    pub(crate) async fn workers_health<'a>(
         &self,
         workers: &[Uuid],
-        share: impl Fn(Uuid) -> Share,
+        share: impl Fn(Uuid) -> Option<Share<'a>>,
         s: &Settings,
     ) -> Answer<Vec<Value>> {
         let mut lives = Vec::new();
@@ -80,7 +80,13 @@ impl App {
         });
         let mut seen = Vec::new();
         for (worker, live, sight) in sights {
-            seen.extend(self.worker_health(worker, live, sight, share(worker), s).await?);
+            // An open or closed turn needs a fresh process sample. A lost
+            // terminal, fallen harness or spent account is visible without one.
+            let share = share(worker);
+            if share.is_none() && matches!(sight, Sight::Open(_) | Sight::Closed(_)) {
+                continue;
+            }
+            seen.extend(self.worker_health(worker, live, sight, share.unwrap_or_default(), s).await?);
         }
         Ok(seen)
     }
@@ -95,11 +101,11 @@ impl App {
         worker: Uuid,
         live: Live,
         sight: Sight,
-        share: Share,
+        share: Share<'_>,
         s: &Settings,
     ) -> Answer<Option<Value>> {
         let evidence = self.data().evidence(worker, self.now()).to_string_lossy().into_owned();
-        let Share { load, quiet, heavy, background } = share;
+        let Share { procs, load, quiet, heavy, background } = share;
         let window = match &sight {
             Sight::Limit { window, .. } => window.clone(),
             _ => None,
@@ -117,7 +123,7 @@ impl App {
             Verdict::Fine => Ok(None),
             Verdict::Waits { why, hot } => {
                 if let Some(path) = hot {
-                    self.write_evidence(worker, Path::new(&path));
+                    Self::write_evidence(procs, worker, Path::new(&path));
                 }
                 Ok(Some(json!({ "worker": worker, "waits": why })))
             }
@@ -186,13 +192,12 @@ impl App {
         }
     }
 
-    /// Writes what the worker's processes are doing now at `path`.
-    fn write_evidence(&self, worker: Uuid, path: &Path) {
-        let procs: Vec<String> = self
-            .host
-            .processes()
-            .into_iter()
-            .filter(|p| p.worker.as_deref() == Some(&worker.to_string()))
+    /// Writes the processes as the reading that found it hot saw them.
+    fn write_evidence(procs: &[factorium_host::Proc], worker: Uuid, path: &Path) {
+        let tag = worker.to_string();
+        let procs: Vec<String> = procs
+            .iter()
+            .filter(|p| p.worker.as_ref() == Some(&tag))
             .map(|p| format!("{:>7} {:>7} {:>6.1}% {:>9}KiB {}", p.pid, p.ppid, p.cpu, p.rss_kib, p.command))
             .collect();
         let _ = std::fs::create_dir_all(path.parent().expect("a parent"));

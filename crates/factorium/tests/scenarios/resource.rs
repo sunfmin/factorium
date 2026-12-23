@@ -198,6 +198,8 @@ async fn a_dead_holders_command_is_ended_and_its_resource_then_given_back() {
     let looks = async {
         w.until(async || w.queued().await.len() == 2 && w.clock.asleep() == 1).await;
         let entry = w.queued_entry(&lines[0]).await["id"].as_str().unwrap().to_string();
+        // Liveness is current even on the first tick, with no completed process listing.
+        *w.host.slow_procs.lock().unwrap() = true;
         // The holder's process reads as dead: doctor says so, and the tick ends what it ran.
         *w.host.gone.lock().unwrap() = true;
         let what = finding(&w, &format!("resource:{entry}")).await;

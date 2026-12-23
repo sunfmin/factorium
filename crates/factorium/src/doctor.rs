@@ -69,7 +69,7 @@ impl App {
             f.extend(resources);
             f.extend(self.admission_finding(&w, s));
             f.extend(self.account_findings().await?);
-            let slow = self.daemon_findings(&load, s, f).await?;
+            let slow = self.daemon_findings(operator, s, f).await?;
             f.extend(self.dead_letters_finding().await?);
             let sessions = self.session_findings(&w, s.backend(), f).await?;
             f.extend(self.kept_findings(&checkouts).await?);
