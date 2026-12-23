@@ -316,3 +316,36 @@ async fn a_slow_fetch_leaves_other_lines_moving_and_its_result_is_collected_once
     assert!(w.tick().await.landed.iter().any(|l| l["landed"] == "web#1"));
     assert!(w.finding("failing:web").await.is_none());
 }
+
+/// Seen 2026-12-24, a watch round of tide-xcode with nothing to fix: a landing promoted while a cut ran
+/// was past the cut bound as that cut was made, and opened `uncut:` before a tick could start its own.
+#[tokio::test]
+async fn a_landing_past_the_cut_bound_as_the_cut_before_it_is_made_is_no_uncut_finding_and_is_cut_next() {
+    let w = World::new();
+    w.two_at_work().await;
+    w.app.settings_set(Some("cut_bound"), Some(3600)).await.unwrap();
+    // A third keeps working: the checkout is never idle, so only the bound cuts.
+    w.app.issue_add("web", "c", "body", false, &[]).await.unwrap();
+    w.tick().await;
+    let hold = w.dir.join("cut");
+    let declared = format!("[cut]\nsteps = [\"{}\"]\nformula = \"web\"\n", w.holds(&hold));
+    w.done(&w.worker_on("web", 1).await, "factorium.toml", &declared).await;
+    assert_eq!(w.tick().await.landed[0]["landed"], "web#1");
+    assert_eq!(w.app.promote("web").await.unwrap()["promoted"], "web");
+    w.advance(31);
+    let cut = |t: &Tick| t.lines.iter().find(|l| l["cut"] == "web").cloned();
+    ticks_until(&w, "its cut's steps starting", |_| hold.join("started").exists()).await;
+
+    w.done(&w.worker_on("web", 2).await, "b", "x").await;
+    ticks_until(&w, "#2 landing beside the cut", |t| t.landed.iter().any(|l| l["landed"] == "web#2")).await;
+    assert_eq!(w.app.promote("web").await.unwrap()["promoted"], "web");
+    w.advance(61);
+    assert_eq!(w.finding("uncut:web").await, None, "a cut runs");
+    std::fs::write(hold.join("release"), "").unwrap();
+    let made = ticks_until(&w, "the first cut made", |t| cut(t).is_some()).await;
+    assert_eq!(cut(&made).unwrap()["version"], "v0.1.0", "{:?}", made.lines);
+    assert_eq!(w.finding("uncut:web").await, None, "no tick could start the next cut yet");
+    let next = ticks_until(&w, "the next cut made", |t| cut(t).is_some()).await;
+    assert_eq!(cut(&next).unwrap()["version"], "v0.1.1", "{:?}", next.lines);
+    assert_eq!(w.finding("uncut:web").await, None);
+}

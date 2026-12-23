@@ -12,7 +12,7 @@ use factorium_domain::daemon::HeldSwap;
 use factorium_domain::declared::Kind;
 use factorium_domain::heavy::{Ask, Asker, Entry, LineJob, Queue};
 use factorium_domain::issue::IssueRef;
-use factorium_domain::line::{Landing, Line, Stalls};
+use factorium_domain::line::{Landing, Line, LineEvent, Stalls};
 use factum::Uuid;
 use serde_json::Value;
 
@@ -772,4 +772,83 @@ fn an_overdue_cut_queued_and_held_by_room_opens_no_finding_until_the_stall_bound
     let none = found(vec![], day + 1);
     assert_eq!(none.iter().map(|(k, _)| k.as_str()).collect::<Vec<_>>(), ["uncut:web"], "no cut queued");
     assert!(none[0].1.contains("no cut runs"), "{none:?}");
+}
+
+/// Seen 2026-12-24, a watch round of tide-xcode with nothing to fix: a failed cut held `uncut:` back,
+/// a newer promotion cleared it, and the landing, long past the cut bound, opened it before a tick
+/// could start the cut. The time a tick has for it counts from that promotion; past the stall
+/// bound with none started, it opens, and says the landing's age as before.
+#[tokio::test]
+async fn a_cut_owed_again_by_a_newer_promotion_is_no_finding_until_a_tick_had_time_to_start_it() {
+    let w = World::new();
+    w.two_at_work().await;
+    // A third keeps working: the checkout is never idle, so only the bound cuts.
+    w.app.issue_add("web", "c", "body", false, &[]).await.unwrap();
+    w.tick().await;
+    let fails = "[cut]\nsteps = [\"[ -e b ]\"]\nformula = \"web\"\n";
+    w.done(&w.worker_on("web", 1).await, "factorium.toml", fails).await;
+    assert_eq!(w.tick().await.landed[0]["landed"], "web#1");
+    assert_eq!(w.app.promote("web").await.unwrap()["promoted"], "web");
+    for (minutes, what) in [(24 * 60, "its cut"), (15, "its retry")] {
+        w.advance(minutes);
+        let t = w.tick().await;
+        assert!(t.lines.iter().any(|l| l["cut"] == "web" && !l["failed"].is_null()), "{what} fails: {:?}", t.lines);
+    }
+    w.advance(1);
+    assert!(w.finding("cut:web:v0.1.0").await.is_some(), "it failed for good");
+    assert_eq!(w.finding("uncut:web").await, None, "its failure is the finding");
+
+    // #2 holds the fix.
+    w.lands("web", 2, "b").await;
+    assert_eq!(w.app.promote("web").await.unwrap()["promoted"], "web");
+    assert_eq!(w.finding("uncut:web").await, None, "no tick could start its cut yet");
+    w.advance(10);
+    assert_eq!(w.finding("uncut:web").await, None, "at the stall bound, not past it");
+    w.advance(1);
+    let found = w.finding("uncut:web").await.expect("no cut started past the stall bound");
+    let landed = format!("what landed {} min ago", 24 * 60 + 15 + 1 + 11);
+    assert!(found["what"].as_str().unwrap().contains(&landed), "{found}");
+
+    let t = w.tick().await;
+    assert!(t.lines.iter().any(|l| l["cut"] == "web" && l["failed"].is_null()), "the next tick cuts: {:?}", t.lines);
+    assert_eq!(w.finding("uncut:web").await, None);
+}
+
+/// A landing that waited out a promotion's run, or the red one before it, is overdue as that one
+/// ends: it is no finding until a tick had the stall bound to start the next. A promotion
+/// that leaves a cut owed as it was gives that cut no new time.
+#[test]
+fn an_overdue_landing_is_no_finding_until_a_tick_had_time_since_the_promotion_before_it() {
+    let min = 60_000;
+    let landed = |number, commit: &str, at| LineEvent::Landed { number, commit: commit.into(), at: at * min };
+    let promoted = |tip: &str, at| LineEvent::Promoted {
+        tip: tip.into(),
+        at: at * min,
+        gated: None,
+        by_hand: None,
+        merged: None,
+        landed: None,
+    };
+    let day = 24 * 60;
+    let mut line = Line::default();
+    let found = |line: &Line, now: i64| {
+        let queue = Queue::default();
+        let stalls = Stalls { queue: &queue, settings: &Default::default(), now: now * min, swap: None };
+        let mut found = Vec::new();
+        stalls.moves("web", line, true, false, &[], &mut found);
+        found.into_iter().map(|f| (f.key, f.what)).collect::<Vec<_>>()
+    };
+    line.apply(landed(1, "a", 0));
+    line.apply(LineEvent::PromotionRed { tip: "a".into(), why: "a test failed".into() });
+    line.apply(landed(2, "b", 5));
+    line.apply(promoted("a", 90));
+    assert_eq!(found(&line, 100), vec![], "at the stall bound since the promotion before it");
+    let late = found(&line, 101);
+    assert_eq!(late.len(), 1, "{late:?}");
+    assert_eq!(late[0].0, "unpromoted:web");
+    assert!(late[0].1.contains("web#2 landed 96 min ago"), "{}", late[0].1);
+
+    line.apply(promoted("b", day));
+    let keys = |now| found(&line, now).into_iter().map(|(key, _)| key).collect::<Vec<_>>();
+    assert_eq!(keys(day + 1), ["uncut:web"], "a cut could have started since the first promotion");
 }
