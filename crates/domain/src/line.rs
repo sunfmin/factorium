@@ -79,6 +79,13 @@ pub struct Line {
     /// A lost answer may leave the refs level with a cut still owed (models/Line.tla, OutsideCut).
     #[serde(default)]
     pub merging: Option<String>,
+    /// When the last promotion was made, ms: the next could not start before.
+    #[serde(default)]
+    pub promoted_at: Option<i64>,
+    /// Since when the cut owed could start, ms: the promotion that owed it, or owed it again after
+    /// a cut failed or was left; or the end of the cut made before it, if later.
+    #[serde(default)]
+    pub cut_free: Option<i64>,
 }
 
 /// A checkout's cuts held for an issue only a person can move (a certificate, a licence the
@@ -291,6 +298,7 @@ impl Line {
                 // An outside tip may have no matching landing. Leave anything that landed
                 // during its gate for the next promotion. Older records took the whole line.
                 let n = n.map_or_else(|| landed.unwrap_or(s.unpromoted.len()), |i| i + 1);
+                let mut owes = s.uncut.is_empty() || s.left.is_some();
                 if n == 0 {
                     s.uncut.push(Landing { number: OUTSIDE, commit: tip.clone(), at });
                 }
@@ -299,7 +307,12 @@ impl Line {
                 // A newer commit on the base may hold the fix: its cut is owed again.
                 if s.cut_failed.as_ref().is_some_and(|f| f.commit.as_ref() != Some(&tip)) {
                     s.cut_failed = None;
+                    owes = true;
                 }
+                if owes {
+                    s.cut_free = Some(at);
+                }
+                s.promoted_at = Some(at);
                 (s.promoted, s.red, s.moved, s.gated) = (Some(tip), None, Some(at), gated);
                 s.promoted_by_hand = by_hand == Some(true);
             }
@@ -309,6 +322,7 @@ impl Line {
                 let n = base.and_then(|b| s.uncut.iter().position(|l| l.commit == b));
                 s.uncut.drain(..n.map_or(s.uncut.len(), |i| i + 1));
                 s.moved = s.moved.max(at);
+                s.cut_free = s.cut_free.max(at);
                 (s.cut, s.cut_failed, s.no_room, s.left) = (Some(Made { version, commit }), None, None, None);
             }
             LineEvent::CutFailed { version, why, commit, retry_from, no_room } => {
@@ -480,7 +494,7 @@ pub struct Bounds {
 
 /// What the line owes, a promotion or a cut: since when, its bound, and
 /// when it falls due. A move owed is due once it has waited its bound less
-/// the lead, and overdue past its bound.
+/// the lead, and stalled once past its bound with time to start it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Owed {
     pub since: i64,
@@ -489,6 +503,8 @@ pub struct Owed {
     /// When it falls due however busy the checkout is: the bound less the lead,
     /// never before `since`.
     pub due_at: i64,
+    /// Since when a tick could start it: what ran or failed before it ended.
+    pub free: i64,
     pub now: i64,
 }
 
@@ -498,9 +514,9 @@ impl Owed {
         self.now >= self.due_at
     }
 
-    /// It has waited past its bound.
-    pub fn overdue(&self) -> bool {
-        self.now - self.since > self.bound
+    /// It has waited past its bound, and the ticks had more than `start` ms to start it.
+    pub fn stalled(&self, start: i64) -> bool {
+        self.now - self.since > self.bound && self.now - self.free > start
     }
 }
 
@@ -543,12 +559,12 @@ impl Line {
     /// What the line owes of `mv` at `now`: a promotion of its oldest
     /// unpromoted landing, a cut of its oldest uncut promotion.
     pub fn owed(&self, mv: Move, now: i64, bounds: &Bounds) -> Option<Owed> {
-        let (since, bound) = match mv {
-            Move::Promote => (self.unpromoted.first()?.at, bounds.promotion),
-            Move::Cut => (self.uncut.first()?.at, bounds.cut),
+        let (since, bound, free) = match mv {
+            Move::Promote => (self.unpromoted.first()?.at, bounds.promotion, self.promoted_at),
+            Move::Cut => (self.uncut.first()?.at, bounds.cut, self.cut_free),
         };
         let due_at = since + (bound - bounds.lead).max(0);
-        Some(Owed { since, bound, due_at, now })
+        Some(Owed { since, bound, due_at, free: free.map_or(since, |at| at.max(since)), now })
     }
 
     /// Whether `mv` is due now, or why not, in one call. `tips` reads the
@@ -626,9 +642,9 @@ impl Aggregate for Lines {
         s.apply(event)
     }
 
-    /// "4": it keeps its latest cut's commit.
+    /// "5": it keeps since when the promotion and the cut it owes could start.
     fn code() -> &'static str {
-        "4"
+        "5"
     }
 }
 
@@ -1041,7 +1057,8 @@ impl Stalls<'_> {
         ))
     }
 
-    /// An overdue promotion or cut with no move in flight to make it.
+    /// A promotion or cut past its bound that the ticks had the stall bound to start, with no move
+    /// in flight to make it.
     pub fn moves(
         &self,
         checkout: &str,
@@ -1068,9 +1085,10 @@ impl Stalls<'_> {
             ),
             None => Found::new(key, format!("{what}, and {why}"), fix),
         };
+        let stall = s.ms(Time::StallBound);
         let (runs, b) = (|mv: Move| moving.iter().any(|m| m.mv == mv), bounds(s));
         if let (Some(o), Some(owed)) = (line.unpromoted.first(), line.owed(Move::Promote, now, &b))
-            && owed.overdue()
+            && owed.stalled(stall)
             && line.red.is_none()
             && !runs(Move::Promote)
             // Its open mutants issue, within its bound, holds the promotion back on purpose.
@@ -1096,12 +1114,12 @@ impl Stalls<'_> {
             let why = last.filter(|h| !h.why.is_empty()).map_or(String::new(), |h| format!(", held: {}", h.why));
             let ago = minutes(now - e.queued_at);
             (
-                in_line && now - e.queued_at <= s.ms(Time::StallBound),
+                in_line && now - e.queued_at <= stall,
                 format!("{}, queued {ago} min ago, has not started{why}", e.named()),
             )
         });
         if let Some(owed) = line.owed(Move::Cut, now, &b)
-            && owed.overdue()
+            && owed.stalled(stall)
             && cuts
             && line.cut_failed.is_none()
             // Held for an issue a person moves: doctor's `cuts_held` names it.

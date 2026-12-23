@@ -1,5 +1,5 @@
 {
-  "code": "4",
+  "code": "5",
   "state": {
     "unpromoted": [ { "number": 2, "commit": "b2", "at": 1100 } ],
     "uncut": [ { "number": 1, "commit": "b1", "at": 1000 } ],
@@ -16,6 +16,8 @@
     "moved": 1100,
     "awaited": { "number": 5, "at": 1200, "range": ["a0", "a1"] },
     "unlisted": { "from": "b1", "tip": "b2", "at": 1300, "fault": "turtles is needed, found none", "fix": "install turtles" },
-    "merging": "m1"
+    "merging": "m1",
+    "promoted_at": 1050,
+    "cut_free": 1060
   }
 }
