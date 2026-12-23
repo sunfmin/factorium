@@ -150,12 +150,8 @@ pub struct CutFailure {
 /// (EX_TEMPFAIL of sysexits.h).
 pub const NO_ROOM: i32 = 75;
 
-/// How long after each try that found no room the next one starts, ms: the last again for every
-/// one after.
-const ROOM_WAITS: [i64; 3] = [15 * 60_000, 30 * 60_000, 60 * 60_000];
-
 /// Cuts in a row whose release host had no room: when the first of them ended (ms), and how many.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NoRoom {
     pub since: i64,
     pub tries: usize,
@@ -164,13 +160,12 @@ pub struct NoRoom {
 impl NoRoom {
     /// What it came to, in words.
     pub fn said(&self) -> String {
-        let NoRoom { since, tries } = self;
-        let (s, since) = (if *tries == 1 { "try" } else { "tries" }, crate::when::utc(*since));
-        format!("its release host had no room for it in {tries} {s} since {since}")
+        format!("its release host had no room for it, {} tries since {}", self.tries, crate::when::utc(self.since))
     }
 
+    /// How long after its last try the next one starts, ms.
     fn wait(&self) -> i64 {
-        ROOM_WAITS[self.tries.clamp(1, ROOM_WAITS.len()) - 1]
+        [15, 30].get(self.tries - 1).unwrap_or(&60) * 60_000
     }
 }
 
@@ -318,13 +313,12 @@ impl Line {
             }
             LineEvent::CutFailed { version, why, commit, retry_from, no_room } => {
                 // A try that found no room is not the one retry a failure has: what failed before it still is.
-                let earlier = commit.as_deref().and_then(|c| s.retrying(c));
-                let earlier =
-                    earlier.and_then(|f| if s.no_room.is_some() { f.earlier.clone() } else { Some(f.why.clone()) });
-                let before = s.no_room.take();
-                s.no_room = retry_from
-                    .filter(|_| no_room)
-                    .map(|at| before.map_or(NoRoom { since: at, tries: 1 }, |n| NoRoom { tries: n.tries + 1, ..n }));
+                let before = commit.as_deref().and_then(|c| s.retrying(c)).cloned();
+                let earlier = before.and_then(|f| if s.no_room.is_some() { f.earlier } else { Some(f.why) });
+                s.no_room = retry_from.filter(|_| no_room).map(|at| {
+                    let NoRoom { since, tries } = s.no_room.unwrap_or(NoRoom { since: at, tries: 0 });
+                    NoRoom { since, tries: tries + 1 }
+                });
                 s.cut_failed = Some(CutFailure { version, why, commit, retry_from, earlier });
                 s.left = None;
             }
@@ -445,12 +439,10 @@ pub enum NotDue {
     Held(CutsHeld),
     /// Cutting this version failed, and why; it tries again at `retry_at` (ms), if
     /// it does, else a cut by hand, or the next promotion of a newer commit, tries again.
-    /// `no_room`: its release host had none.
     CutFailed {
         version: String,
         why: String,
         retry_at: Option<i64>,
-        no_room: Option<NoRoom>,
     },
     /// Not idle or not all promoted, and the oldest promotion waits within
     /// the cut bound less the lead.
@@ -611,8 +603,7 @@ impl Line {
         if let Some(f) = self.cut_failed.as_ref().filter(|_| !look.by_hand) {
             let retry_at = self.cut_retry_at(look.bounds.cut_retry);
             if retry_at.is_none_or(|at| look.now < at) {
-                let (version, why) = (f.version.clone(), f.why.clone());
-                return Err(NotDue::CutFailed { version, why, retry_at, no_room: self.no_room });
+                return Err(NotDue::CutFailed { version: f.version.clone(), why: f.why.clone(), retry_at });
             }
             return Ok(Due::Cut);
         }
@@ -687,9 +678,8 @@ pub fn why(not: NotDue) -> String {
         NotDue::Red { tip, why } => format!("the slow gate is red on the proving tip {tip}: {why}"),
         NotDue::NothingToCut => "nothing promoted since the last cut".into(),
         NotDue::Held(h) => format!("{}; `factorium cut` cuts by hand", h.said()),
-        NotDue::CutFailed { version, why, retry_at: None, .. } => format!("cutting {version} failed; a cut by hand, or the next promotion of a newer commit, tries again: {why}"),
-        NotDue::CutFailed { version, why, retry_at: Some(at), no_room: Some(n) } => format!("cutting {version}: {}; it tries again at {}: {why}", n.said(), crate::when::utc(at)),
-        NotDue::CutFailed { version, why, retry_at: Some(at), no_room: None } => format!("cutting {version} failed in a step; it tries once more at {}: {why}", crate::when::utc(at)),
+        NotDue::CutFailed { version, why, retry_at: None } => format!("cutting {version} failed; a cut by hand, or the next promotion of a newer commit, tries again: {why}"),
+        NotDue::CutFailed { version, why, retry_at: Some(at) } => format!("cutting {version} failed in a step; it tries again at {}: {why}", crate::when::utc(at)),
         NotDue::Unsettled => {
             "the checkout is busy or unpromoted, or its last promotion was by hand and leaves its cut to one by hand, and its oldest promotion waits within the cut bound less the hold bound"
                 .into()

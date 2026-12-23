@@ -1236,8 +1236,7 @@ fn a_cut_failed_in_a_step_is_due_once_its_retry_passes_and_never_at_a_retry_of_0
         let look = Look { now, idle: true, asks: Vec::new(), bounds, by_hand: false };
         l.due(Move::Cut, &look, || Err::<line::Tips, ()>(())).unwrap()
     };
-    let failed =
-        |retry_at| Err(NotDue::CutFailed { version: "v0.1.0".into(), why: "x".into(), retry_at, no_room: None });
+    let failed = |retry_at| Err(NotDue::CutFailed { version: "v0.1.0".into(), why: "x".into(), retry_at });
     assert_eq!(due(5, 14), failed(Some(15)), "not before its wait passed");
     assert_eq!(due(5, 15), Ok(Due::Cut), "due once it has");
     assert_eq!(due(0, 10), failed(None), "a retry of 0 tries no more");

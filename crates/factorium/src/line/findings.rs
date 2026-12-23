@@ -90,11 +90,7 @@ fn failures(c: &Checkout, git: &Git, line: &Line, work: &Idle, (s, now): (&Setti
         if now - n.since > bound {
             f.push(Found::new(
                 format!("cut:{checkout}:{version}"),
-                format!(
-                    "{checkout}: cutting {version}: {}, past the bound of {} min: {why}",
-                    n.said(),
-                    when::minutes(bound)
-                ),
+                format!("{checkout}: cutting {version}: {}, past `cut_room_bound`: {why}", n.said()),
                 "read what its last try says of the release host, and whether other checkouts' cuts get room there; it \
                  is tried every hour on, and this clears once it is made. If the host will have none, an issue moves \
                  the release elsewhere",
