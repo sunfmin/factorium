@@ -2733,6 +2733,15 @@
       "function": "read_state (closure)",
       "hash": "7b4beb51fd7cac4b",
       "reason": "App::state deserializes the JSON Value factum just folded from A::State; corrupt snapshots or events fail inside factum as store before read_state runs, so bad_state is unreachable through App but kept so unreadable state is never silently defaulted."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/factorium/src/line/moves/release.rs",
+      "start": 96,
+      "end": 97,
+      "function": "App::rejoin_release (closure)",
+      "hash": "8b3429bb9fcbd08d",
+      "reason": "In rejoin_release, exhausting all 50 retries of Taken::Held requires a 1-second real sleep while another process holds cut_lock across a daemon swap (too slow for a fast test), and Taken::Fails is an OS open/flock I/O failure on the lock file."
     }
   ],
   "kept_mutants": [
