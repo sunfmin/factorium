@@ -5,16 +5,14 @@
 //! does to it (fetch a tip, a work dir detached, a push that requires what it
 //! read, a file at a rev, a tag) is a method here, not git arguments there.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use factorium_domain::mutants;
 
 use crate::Clock;
-
-mod refs;
 
 /// Origin's version tags, as [`Git::fetch_all`] fetches them into [`ORIGIN_TAGS`]: there, and
 /// not over this repo's own tags, so a fetch never drops a tag a cut has made and not yet pushed.
@@ -100,6 +98,20 @@ impl Git {
         self.run_with(args, &[])
     }
 
+    fn run_extra(&self, head: &[&str], tail: &[String]) -> Result<String, String> {
+        let mut args = head.to_vec();
+        args.extend(tail.iter().map(String::as_str));
+        self.run(&args)
+    }
+
+    fn lines(&self, args: &[&str]) -> Result<Vec<String>, String> {
+        Ok(self.run(args)?.lines().map(str::to_string).collect())
+    }
+
+    fn resolve(&self, rev: &str) -> Option<String> {
+        object_id(rev).or_else(|| read_ref(&self.dir, rev))
+    }
+
     /// [`Git::run`], with `env` added to git's environment.
     fn run_with(&self, args: &[&str], env: &[(&str, &Path)]) -> Result<String, String> {
         self.run_coded(args, env, None).map(|(_, said)| said)
@@ -178,7 +190,7 @@ impl Git {
 
     /// The commit `rev` names.
     pub fn sha(&self, rev: &str) -> Result<String, String> {
-        if let Some(id) = refs::read(&self.dir, rev) {
+        if let Some(id) = read_ref(&self.dir, rev) {
             return Ok(id);
         }
         self.run(&["rev-parse", "--verify", "--quiet", &format!("{rev}^{{commit}}")])
@@ -191,13 +203,13 @@ impl Git {
 
     /// The text of `file` at `rev`, if it has one.
     pub fn shown(&self, rev: &str, file: &str) -> Option<String> {
-        let Some(id) = refs::object_id(rev).or_else(|| refs::read(&self.dir, rev)) else {
+        let Some(id) = self.resolve(rev) else {
             return self.run(&["show", &format!("{rev}:{file}")]).ok();
         };
         let at = format!("{id}:{file}");
         // A commit that lacks the file lacks it for good.
         let lacks = |e: &str| e.contains("does not exist in") || e.contains("exists on disk, but not in");
-        refs::once(&self.dir, &format!("show {at}"), lacks, || self.run(&["show", &at])).ok()
+        once(&self.dir, &format!("show {at}"), lacks, || self.run(&["show", &at])).ok()
     }
 
     /// Every file the tree of `rev` holds, by its path.
@@ -233,11 +245,11 @@ impl Git {
     /// Absence is a valid default only when git can read the tree and
     /// confirm the file is missing. Both reads name the same commit.
     pub fn file_at(&self, rev: &str, file: &str) -> Result<Option<String>, String> {
-        let id = refs::object_id(rev).map_or_else(|| self.sha(rev), Ok)?;
+        let id = object_id(rev).map_or_else(|| self.sha(rev), Ok)?;
         if let Some(text) = self.shown(&id, file) {
             return Ok(Some(text));
         }
-        let files = refs::once(
+        let files = once(
             &self.dir,
             &format!("ls-tree {id} {file}"),
             |_| false,
@@ -269,13 +281,12 @@ impl Git {
             let args = ["fetch", "--quiet", "--prune"].iter().chain(tags).copied().chain(["origin"]);
             self.run(&args.chain(refspecs.iter().map(String::as_str)).collect::<Vec<_>>())
         };
-        match fetch(&["--tags"]) {
+        if let Err(e) = fetch(&["--tags"]) {
             // Origin has no such branch: fetching it without the tags finds none either.
-            Err(e) if e.contains("couldn't find remote ref") => return Err(e),
-            Err(_) => {
-                fetch(&[])?;
+            if e.contains("couldn't find remote ref") {
+                return Err(e);
             }
-            Ok(_) => {}
+            fetch(&[])?;
         }
         branches.iter().map(|b| self.sha(&format!("refs/remotes/origin/{b}"))).collect()
     }
@@ -299,12 +310,11 @@ impl Git {
         let range = format!("{from}..{to}");
         let said =
             self.run(&["log", "--reverse", "--diff-filter=A", "--format=%x00%H", "--name-only", &range, "--", dir])?;
-        let commits = said.split('\0').filter_map(|c| c.split_once('\n'));
-        let files = |(commit, files): (&str, &str)| {
-            let named: Vec<_> = files.lines().filter(|f| !f.is_empty()).map(|f| (commit.into(), f.into())).collect();
-            named
-        };
-        Ok(commits.flat_map(files).collect())
+        Ok(said
+            .split('\0')
+            .filter_map(|c| c.split_once('\n'))
+            .flat_map(|(c, fs)| fs.lines().filter(|f| !f.is_empty()).map(move |f| (c.into(), f.into())))
+            .collect())
     }
 
     /// Whether slimfit's record of mutants `file`, as `at` holds it, was made of the range
@@ -343,15 +353,12 @@ impl Git {
     /// the checkout has. A file whose content `rev` does not change is left be, whatever its times:
     /// a forced checkout writes anew each whose times are not the index's, so that is refreshed first.
     pub fn detached(&self, rev: &str) -> Result<(), String> {
-        let branch = self.run(&["symbolic-ref", "--quiet", "--short", "HEAD"]).ok();
+        let branch = self.branch();
         // It fails where a file did change: the checkout puts that one back.
         let _ = self.run(&["update-index", "-q", "--refresh"]);
         self.run(&["checkout", "--quiet", "--detach", "--force", rev])?;
         self.run(&["clean", "-fdq"])?;
-        match branch {
-            Some(b) => self.run(&["branch", "-D", &b]).map(|_| ()),
-            None => Ok(()),
-        }
+        branch.map_or(Ok(()), |b| self.run(&["branch", "-D", &b]).map(drop))
     }
 
     /// Each file tracked here whose content is as checked out: its path and
@@ -371,8 +378,7 @@ impl Git {
     /// The commits `HEAD` holds that no branch, tag or remote-tracking ref
     /// holds, newest first, as `<sha> <subject>`.
     pub fn own_commits(&self) -> Result<Vec<String>, String> {
-        let listed = self.run(&["log", "--format=%H %s", "HEAD", "--not", "--branches", "--tags", "--remotes"])?;
-        Ok(listed.lines().map(str::to_string).collect())
+        self.lines(&["log", "--format=%H %s", "HEAD", "--not", "--branches", "--tags", "--remotes"])
     }
 
     /// The parents of the commit `rev`, in order.
@@ -395,19 +401,19 @@ impl Git {
         let merged = self.run(&["merge", "--no-ff", "--no-edit", "-m", message, branch]);
         let Err(e) = merged else { return Ok((self.sha("HEAD").map_err(NoMerge::git)?, Vec::new())) };
         let unmerged = |specs: &[String]| -> Vec<String> {
-            let mut args = vec!["diff", "--name-only", "--diff-filter=U", "--"];
-            args.extend(specs.iter().map(String::as_str));
-            self.run(&args).unwrap_or_default().lines().map(str::to_string).collect()
+            self.run_extra(&["diff", "--name-only", "--diff-filter=U", "--"], specs)
+                .unwrap_or_default()
+                .lines()
+                .map(str::to_string)
+                .collect()
         };
         let files = unmerged(&[]);
         let globs: Vec<String> = regenerated.iter().map(|g| format!(":(glob){g}")).collect();
         if !files.is_empty() && !globs.is_empty() && unmerged(&globs) == files {
-            let mut take = vec!["checkout", "HEAD", "--"];
-            take.extend(files.iter().map(String::as_str));
-            let mut add = vec!["add", "--"];
-            add.extend(files.iter().map(String::as_str));
-            let taken =
-                self.run(&take).and_then(|_| self.run(&add)).and_then(|_| self.run(&["commit", "-q", "-m", message]));
+            let taken = self
+                .run_extra(&["checkout", "HEAD", "--"], &files)
+                .and_then(|_| self.run_extra(&["add", "--"], &files))
+                .and_then(|_| self.run(&["commit", "-q", "-m", message]));
             if taken.is_ok() {
                 return Ok((self.sha("HEAD").map_err(NoMerge::git)?, files));
             }
@@ -436,9 +442,9 @@ impl Git {
             // The merged tree's paths that match, as a diff from the empty tree lists them:
             // `ls-tree` takes no glob pathspec.
             let empty = self.run(&["hash-object", "-t", "tree", "--stdin"]).map_err(NoMerge::git)?;
-            let mut list = vec!["diff", "--name-only", empty.as_str(), tree.as_str(), "--"];
-            list.extend(globs.iter().map(String::as_str));
-            let records = self.run(&list).map_err(NoMerge::git)?;
+            let records = self
+                .run_extra(&["diff", "--name-only", empty.as_str(), tree.as_str(), "--"], &globs)
+                .map_err(NoMerge::git)?;
             if files.iter().all(|f| records.lines().any(|r| r == f)) {
                 return Ok(());
             }
@@ -449,9 +455,7 @@ impl Git {
     /// Amends `HEAD` with `paths` as they stand in the work tree, and
     /// `message`; answers the new commit.
     pub fn amend(&self, paths: &[String], message: &str) -> Result<String, String> {
-        let mut add = vec!["add", "--"];
-        add.extend(paths.iter().map(String::as_str));
-        self.run(&add)?;
+        self.run_extra(&["add", "--"], paths)?;
         self.run(&["commit", "-q", "--amend", "-m", message])?;
         self.sha("HEAD")
     }
@@ -463,7 +467,7 @@ impl Git {
     pub fn tag_pushed(&self, version: &str, sha: &str) -> Result<(), String> {
         let tag = format!("refs/tags/{version}");
         let on_other = |at: &str, there: &str| format!("{at}'s tag {version} is on {there}, not {sha}");
-        let made = match self.run(&["rev-parse", "--verify", "--quiet", &format!("{tag}^{{commit}}")]) {
+        let made = match self.sha(&tag) {
             Ok(here) if here != sha => return Err(on_other("this repo", &here)),
             Ok(_) => false,
             Err(_) => {
@@ -474,7 +478,7 @@ impl Git {
         let pushed = self.origin_tag(version).and_then(|there| match there {
             Some(there) if there != sha => Err(on_other("origin", &there)),
             Some(_) => Ok(()),
-            None => self.run(&["push", "--quiet", "origin", &tag]).map(|_| ()),
+            None => self.run(&["push", "--quiet", "origin", &tag]).map(drop),
         });
         if pushed.is_err() && made {
             let _ = self.run(&["tag", "-d", version]);
@@ -492,13 +496,8 @@ impl Git {
 
     /// Removes the worktree at `path`; of one already gone, git's record, and no other's.
     pub fn worktree_remove(&self, path: &Path) -> Result<(), String> {
-        let remove = || self.run(&["worktree", "remove", "--force", &path.to_string_lossy()]).map(drop);
-        if !path.exists() {
-            // Refused where git holds no record of it: it is removed.
-            let _ = remove();
-            return Ok(());
-        }
-        remove()
+        let remove = self.run(&["worktree", "remove", "--force", &path.to_string_lossy()]).map(drop);
+        if path.exists() { remove } else { Ok(()) }
     }
 
     /// Every worktree git holds of this repo, main worktree first, each with
@@ -536,9 +535,7 @@ impl Git {
     /// ignore rules cover are none.
     pub fn dirty_besides(&self, besides: &[String]) -> Result<bool, String> {
         let excluded: Vec<String> = besides.iter().map(|g| format!(":(exclude,glob){g}")).collect();
-        let mut args = vec!["status", "--porcelain", "--untracked-files=normal", "--", "."];
-        args.extend(excluded.iter().map(String::as_str));
-        Ok(!self.run(&args)?.is_empty())
+        Ok(!self.run_extra(&["status", "--porcelain", "--untracked-files=normal", "--", "."], &excluded)?.is_empty())
     }
 
     /// What `dir` holds that this repo's ignore rules do not cover, as its work tree has them: the
@@ -576,15 +573,13 @@ impl Git {
 
     /// The commits of `head` not in `base`, newest first, one line each.
     pub fn commits(&self, base: &str, head: &str) -> Result<Vec<String>, String> {
-        let log = self.run(&["log", "--oneline", "--no-decorate", &format!("{base}..{head}")])?;
-        Ok(log.lines().map(str::to_string).collect())
+        self.lines(&["log", "--oneline", "--no-decorate", &format!("{base}..{head}")])
     }
 
     /// The commits of `head` not in `base` along its first parents (its
     /// landings, on a line), newest first, one line each.
     pub fn landings(&self, base: &str, head: &str) -> Result<Vec<String>, String> {
-        let log = self.run(&["log", "--first-parent", "--oneline", "--no-decorate", &format!("{base}..{head}")])?;
-        Ok(log.lines().map(str::to_string).collect())
+        self.lines(&["log", "--first-parent", "--oneline", "--no-decorate", &format!("{base}..{head}")])
     }
 
     /// A commit of everything this worktree holds: `HEAD`, and on top of it,
@@ -668,8 +663,7 @@ impl Git {
         for (name, object) in &origin {
             self.run(&["update-ref", &format!("refs/tags/{name}"), object])?;
         }
-        let listed = self.run(&["tag", "--list", "v[0-9]*", "--sort=-version:refname"])?;
-        Ok(listed.lines().map(str::to_string).collect())
+        self.lines(&["tag", "--list", "v[0-9]*", "--sort=-version:refname"])
     }
 
     /// The local branch checked out here, if any.
@@ -702,12 +696,12 @@ impl Git {
     pub fn lag(&self, branch: &str, tip: &str) -> Result<Lag, String> {
         // Both sides in one git: a tick asks this of every checkout's base.
         let local = format!("refs/heads/{branch}");
-        let ends = refs::read(&self.dir, &local).zip(refs::object_id(tip).or_else(|| refs::read(&self.dir, tip)));
+        let ends = read_ref(&self.dir, &local).zip(self.resolve(tip));
         let range = ends.as_ref().map_or_else(|| format!("{local}...{tip}"), |(at, tip)| format!("{at}...{tip}"));
         let count = || self.run(&["rev-list", "--left-right", "--count", &range]);
         let counted = match ends {
             // Fixed by the two commits: asked once.
-            Some(_) => refs::once(&self.dir, &format!("rev-list --left-right --count {range}"), |_| false, count),
+            Some(_) => once(&self.dir, &format!("rev-list --left-right --count {range}"), |_| false, count),
             None => count(),
         };
         let counted = match counted {
@@ -719,11 +713,8 @@ impl Git {
         let (Some(Ok(ours)), Some(Ok(behind))) = (sides.next(), sides.next()) else {
             return Err(format!("git rev-list --left-right --count {local}...{tip}: answered {counted:?}"));
         };
-        if behind == 0 {
-            return Ok(Lag::Even);
-        }
-        if ours > 0 {
-            return Ok(Lag::Diverged { behind, ours });
+        if behind == 0 || ours > 0 {
+            return Ok(if behind == 0 { Lag::Even } else { Lag::Diverged { behind, ours } });
         }
         match self.checked_out(branch) {
             Some(tree) if self.at(tree.clone()).dirty()? => Ok(Lag::Dirty { behind }),
@@ -753,4 +744,50 @@ impl Git {
         }
         Ok(lag)
     }
+}
+
+/// Loose or packed ref `name` (`refs/heads/…` or `refs/remotes/…`) read without spawning git;
+/// `None` where git must be asked (worktree `.git` file, reftable, symbolic or missing ref).
+fn read_ref(dir: &Path, name: &str) -> Option<String> {
+    if !(name.starts_with("refs/heads/") || name.starts_with("refs/remotes/")) || name.contains("..") {
+        return None;
+    }
+    let git = dir.join(".git");
+    match std::fs::read_to_string(git.join(name)) {
+        Ok(loose) => object_id(loose.trim()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            let packed = std::fs::read_to_string(git.join("packed-refs")).ok()?;
+            object_id(packed.lines().find_map(|l| l.split_once(' ').filter(|(_, n)| *n == name))?.0)
+        }
+        Err(_) => None,
+    }
+}
+
+fn object_id(id: &str) -> Option<String> {
+    (matches!(id.len(), 40 | 64) && id.bytes().all(|b| b.is_ascii_hexdigit())).then(|| id.to_ascii_lowercase())
+}
+
+/// Answers fixed by the object ids they name, cached up to 512 entries.
+fn once(
+    dir: &Path,
+    question: &str,
+    fixed: impl Fn(&str) -> bool,
+    ask: impl FnOnce() -> Result<String, String>,
+) -> Result<String, String> {
+    type Answers = Mutex<HashMap<(PathBuf, String), Result<String, String>>>;
+    static ANSWERS: OnceLock<Answers> = OnceLock::new();
+    let answers = ANSWERS.get_or_init(Mutex::default);
+    let key = (dir.to_path_buf(), question.to_string());
+    if let Some(answer) = answers.lock().expect("nothing panics holding it").get(&key) {
+        return answer.clone();
+    }
+    let answer = ask();
+    if answer.as_ref().is_ok() || answer.as_ref().is_err_and(|e| fixed(e)) {
+        let mut kept = answers.lock().expect("nothing panics holding it");
+        if kept.len() >= 512 {
+            kept.clear();
+        }
+        kept.insert(key, answer.clone());
+    }
+    answer
 }

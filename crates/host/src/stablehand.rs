@@ -29,6 +29,12 @@ pub struct Failed {
     pub why: String,
 }
 
+impl Failed {
+    fn plain(why: impl Into<String>) -> Self {
+        Failed { code: None, why: why.into() }
+    }
+}
+
 /// What one more session may start on, as `stablehand pick` answers it.
 #[derive(serde::Serialize)]
 pub enum Pick {
@@ -90,6 +96,10 @@ fn text(v: &Value, k: &str) -> Option<String> {
     v[k].as_str().map(str::to_string)
 }
 
+fn list(v: &Value) -> impl Iterator<Item = &Value> {
+    v.as_array().into_iter().flatten()
+}
+
 impl Stablehand<'_> {
     /// What `stablehand <args>` answered, one JSON object; its refusal, or
     /// why it could not be run or read.
@@ -107,7 +117,7 @@ impl Stablehand<'_> {
                 let (error, code) = (v["error"].as_str().unwrap_or_default(), v["code"].as_str().unwrap_or_default());
                 Err(Failed { code: Some(code.to_string()), why: format!("{line}: {error} ({code})") })
             }
-            _ => Err(Failed { code: None, why: format!("{line}: {}", said.err.trim()) }),
+            _ => Err(Failed::plain(format!("{line}: {}", said.err.trim()))),
         }
     }
 
@@ -121,14 +131,9 @@ impl Stablehand<'_> {
         running: &BTreeMap<String, u32>,
     ) -> Result<Pick, Failed> {
         let mut args = vec!["pick", "--machine", machine];
-        for engine in engines {
-            args.extend(["--engine", engine]);
-        }
-        if let Some(model) = model {
-            args.extend(["--model", model]);
-        }
-        let counts: Vec<String> = running.iter().map(|(a, n)| format!("{a}={n}")).collect();
-        let counts = counts.join(",");
+        args.extend(engines.iter().flat_map(|e| ["--engine", e.as_str()]));
+        args.extend(model.into_iter().flat_map(|m| ["--model", m]));
+        let counts = running.iter().map(|(a, n)| format!("{a}={n}")).collect::<Vec<_>>().join(",");
         if !counts.is_empty() {
             args.extend(["--running", &counts]);
         }
@@ -136,9 +141,10 @@ impl Stablehand<'_> {
         if let (Some(engine), Some(account)) = (text(&answer, "engine"), text(&answer, "account")) {
             return Ok(Pick::On { engine, model: text(&answer, "model"), account });
         }
-        let why = answer["why"].as_array().into_iter().flatten();
-        let why = why.map(|u| Passed { account: text(u, "account"), why: text(u, "why").unwrap_or_default() });
-        Ok(Pick::None { until: text(&answer, "until"), why: why.collect() })
+        let why = list(&answer["why"])
+            .map(|u| Passed { account: text(u, "account"), why: text(u, "why").unwrap_or_default() })
+            .collect();
+        Ok(Pick::None { until: text(&answer, "until"), why })
     }
 
     /// The engines' commands it keeps (`stablehand command show`), only
@@ -146,12 +152,12 @@ impl Stablehand<'_> {
     pub fn commands(&self) -> Result<BTreeMap<String, String>, Failed> {
         let shown = self.call(&["command", "show"])?;
         serde_json::from_value(shown["commands"].clone())
-            .map_err(|e| Failed { code: None, why: format!("stablehand command show: {e}") })
+            .map_err(|e| Failed::plain(format!("stablehand command show: {e}")))
     }
 
     /// Keeps `command` as `engine`'s (`stablehand command set`).
     pub fn set_command(&self, engine: &str, command: &str) -> Result<(), Failed> {
-        self.call(&["command", "set", &format!("{engine}={command}")]).map(|_| ())
+        self.call(&["command", "set", &format!("{engine}={command}")]).map(drop)
     }
 
     /// The account `name` (`stablehand account show`).
@@ -170,11 +176,16 @@ impl Stablehand<'_> {
     /// credential --json`).
     pub fn credential(&self, account: &str) -> Result<Credential, Failed> {
         let answer = self.call(&["credential", account, "--json"])?;
-        let env = answer["env"].as_object().into_iter().flatten();
-        let env = env.filter_map(|(name, v)| Some((name.clone(), v.as_str()?.to_string())));
-        let files = answer["files"].as_array().into_iter().flatten();
-        let files = files.filter_map(|f| Some((f["as"].as_str()?.to_string(), PathBuf::from(f["path"].as_str()?))));
-        Ok(Credential { env: env.collect(), files: files.collect() })
+        let env = answer["env"]
+            .as_object()
+            .into_iter()
+            .flatten()
+            .filter_map(|(name, v)| Some((name.clone(), v.as_str()?.to_string())))
+            .collect();
+        let files = list(&answer["files"])
+            .filter_map(|f| Some((f["as"].as_str()?.to_string(), PathBuf::from(f["path"].as_str()?))))
+            .collect();
+        Ok(Credential { env, files })
     }
 
     /// Tells it a session on `account` met its limit (`stablehand limit`):
@@ -182,13 +193,9 @@ impl Stablehand<'_> {
     /// in its `window` (`None`: the whole account).
     pub fn limit(&self, account: &str, resets_at: Option<&str>, window: Option<&str>) -> Result<(), Failed> {
         let mut args = vec!["limit", account];
-        if let Some(at) = resets_at {
-            args.extend(["--resets-at", at]);
-        }
-        if let Some(window) = window {
-            args.extend(["--window", window]);
-        }
-        self.call(&args).map(|_| ())
+        args.extend(resets_at.into_iter().flat_map(|at| ["--resets-at", at]));
+        args.extend(window.into_iter().flat_map(|w| ["--window", w]));
+        self.call(&args).map(drop)
     }
 
     /// The accounts as its books say now (`stablehand status`).
@@ -200,12 +207,10 @@ impl Stablehand<'_> {
     /// walks (`stablehand order show`) or in `pinned`.
     pub fn pickable(&self, pinned: &[String]) -> Result<Vec<Book>, Failed> {
         let order = self.call(&["order", "show"])?["order"].take();
-        let starts = |engine: &Value| {
-            order.as_array().into_iter().flatten().any(|s| s["engine"] == *engine) || pinned.iter().any(|p| engine == p)
-        };
+        let starts =
+            |engine: &Value| list(&order).any(|s| s["engine"] == *engine) || pinned.iter().any(|p| engine == p);
         let status = self.status()?;
-        let on = status.as_array().into_iter().flatten().filter(|a| a["off"] != true && starts(&a["engine"]));
-        let books = on.map(|a| Book {
+        let books = list(&status).filter(|a| a["off"] != true && starts(&a["engine"])).map(|a| Book {
             name: text(a, "name").unwrap_or_default(),
             fresh: a["reading"] == "fresh",
             age: text(a, "read_age"),
@@ -221,12 +226,13 @@ impl Stablehand<'_> {
         let args = ["read", account];
         let ran = self.0.run_session("stablehand", &args, READ_LIMIT, &|_| (), &|| false);
         if ran.timed_out {
-            let why = format!("stablehand read {account}: no answer in {} s, ended", READ_LIMIT.as_secs());
-            return Err(Failed { code: None, why });
+            return Err(Failed::plain(format!(
+                "stablehand read {account}: no answer in {} s, ended",
+                READ_LIMIT.as_secs()
+            )));
         }
         let err = ran.spawn_err.unwrap_or(ran.said.err);
-        let answer = Self::answer(&args, Said { err, ..ran.said })?;
-        let read = &answer["reads"][0];
+        let read = &Self::answer(&args, Said { err, ..ran.said })?["reads"][0];
         Ok(json!({ "account": account, "outcome": read["outcome"], "error": read["error"] }))
     }
 }

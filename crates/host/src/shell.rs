@@ -115,7 +115,7 @@ pub fn run(
     };
     started(child.id());
     let (waited, timed_out, ended) = wait_session(child.id(), at, limit, stop);
-    let said = std::fs::read(&log).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
+    let said = read_lossy(&log);
     let _ = std::fs::remove_file(&log);
     let code = waited.and_then(|(status, _)| status.code());
     let cpu_ms = waited.filter(|_| !ended).map(|(_, cpu_ms)| cpu_ms);
@@ -189,15 +189,18 @@ pub fn tail(said: &str) -> String {
 const KEEPS: &str =
     r#"d=$1; shift; "$@" >"$d/out" 2>"$d/err"; c=$?; echo $c >"$d/code.part"; mv "$d/code.part" "$d/code"; exit $c"#;
 
+fn read_lossy(path: &Path) -> String {
+    std::fs::read(path).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default()
+}
+
 /// Waits for the kept run in `session` ([`Programs::run_kept`], its files in `kept`), a child of
 /// this process, though a program it ran before started it: ended after `limit` or once `stop`.
 pub fn rejoin(kept: &Path, session: u32, limit: Duration, stop: &dyn Fn() -> bool) -> SessionRan {
     let at = Instant::now();
     // Its status is read from its file: who waited for it may have been replaced since.
     let (_, timed_out, ended) = wait_session(session, at, limit, stop);
-    let read = |file| std::fs::read(kept.join(file)).map(|b| String::from_utf8_lossy(&b).into_owned());
-    let (out, err) = (read("out").unwrap_or_default(), read("err").unwrap_or_default());
-    let code = read("code").ok().and_then(|c| c.trim().parse().ok());
+    let (out, err) = (read_lossy(&kept.join("out")), read_lossy(&kept.join("err")));
+    let code = std::fs::read_to_string(kept.join("code")).ok().and_then(|c| c.trim().parse().ok());
     let said = Said { ok: !ended && code == Some(0), out, err };
     SessionRan { said, code, took_ms: at.elapsed().as_millis() as u64, timed_out, ended, spawn_err: None }
 }
@@ -254,6 +257,25 @@ impl Said {
             true => Ok(self.out),
             false => Err(format!("{program} {}: {}", args.join(" "), self.err.trim())),
         }
+    }
+}
+
+/// launchd jobs as launchctl sees them. A failed print means the job is absent.
+pub struct Launchctl<'a>(pub &'a dyn Programs);
+
+impl Launchctl<'_> {
+    pub fn loaded(&self, target: &str) -> bool {
+        self.0.run("launchctl", &["print", target]).ok
+    }
+
+    pub fn bootout(&self, target: &str) -> Result<(), String> {
+        self.0.run("launchctl", &["bootout", target]).result("launchctl", &["bootout", target]).map(drop)
+    }
+
+    pub fn bootstrap(&self, domain: &str, file: &Path) -> Result<(), String> {
+        let path = file.to_string_lossy();
+        let args = ["bootstrap", domain, &path];
+        self.0.run("launchctl", &args).result("launchctl", &args).map(drop)
     }
 }
 
