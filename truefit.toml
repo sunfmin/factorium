@@ -1006,7 +1006,7 @@ name = "line"
 spec = "models/Line.tla"
 config = "models/Line.cfg"
 limit = 60
-commit = "d6c624805ed340a2c69a4397c2e670086d57bdc3"
+commit = "35360c26f1a0511fa51a84fc86003e34fd26476e"
 covers = [
   { action = "Done", file = "crates/domain/src/worker.rs", function = "AskLanding" },
   { action = "StackOn", file = "crates/factorium/src/line/stack.rs", function = "App::advance_stack, App::stack_start, App::stack_merged, merge_each, merge_onto" },
@@ -1107,7 +1107,7 @@ name = "line-cut"
 spec = "models/Line.tla"
 config = "models/LineCut.cfg"
 limit = 60
-commit = "ae0d20ad518db430bf67261962c7cbc121088003"
+commit = "35360c26f1a0511fa51a84fc86003e34fd26476e"
 covers = [
   { action = "PromotedCut", file = "crates/domain/src/line.rs", function = "Line::apply (CutMade)" },
 ]
@@ -1149,7 +1149,7 @@ name = "line-outside"
 spec = "models/Line.tla"
 config = "models/LineOutside.cfg"
 limit = 60
-commit = "d6c624805ed340a2c69a4397c2e670086d57bdc3"
+commit = "35360c26f1a0511fa51a84fc86003e34fd26476e"
 covers = [
   { action = "MoveOutside", file = "crates/factorium/tests/scenarios/fixture/steps.rs", function = "World::push_by_hand" },
   { action = "PromMerge", file = "crates/factorium/src/line.rs", function = "App::prepare_promotion (Git::merge of the base)" },

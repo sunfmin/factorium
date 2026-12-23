@@ -157,9 +157,12 @@ pub fn listed(ok: bool, out: &str, err: &str) -> ListingAnswer {
 /// How many of its last lines stand for a listing slimfit answered with no fault of its own.
 const TAIL: usize = 5;
 
+fn short(sha: &str) -> &str {
+    sha.get(..10).unwrap_or(sha)
+}
+
 /// Doctor's finding of `checkout`'s range promoted without its mutants, `unlisted`.
 pub fn unlisted(checkout: &str, u: &Unlisted) -> Found {
-    let short = |sha: &str| sha.get(..10).unwrap_or(sha).to_string();
     let Unlisted { failed: ListingFailed { from, tip, fault, fix }, at } = u;
     let then = crate::when::utc(*at);
     Found::new(
@@ -224,7 +227,6 @@ pub fn missed(checkout: &str, proving: &str, target: &str, u: &Unlisted) -> Open
 /// record of the range `from..tip` against `target`: its title, body, which
 /// says what `waits` for it, and task.
 fn issue(checkout: &str, proving: &str, target: &str, (from, tip): (&str, &str), waits: &str) -> Open {
-    let short = |sha: &str| sha.get(..10).unwrap_or(sha).to_string();
     let title = format!("Mutants of {}..{}", short(from), short(tip));
     let body = format!(
         "The promotion of `{proving}` at `{tip}` owes the record of the mutants of everything landed since its \

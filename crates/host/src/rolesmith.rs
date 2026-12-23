@@ -5,7 +5,7 @@
 //! rolesmith contract (`truefit.toml`). What is done about a lack is the
 //! domain's to decide.
 
-use factorium_domain::needs::{Lack, Lacking};
+use factorium_domain::daemon::{Lack, Lacking};
 use serde_json::Value;
 
 use crate::shell::{Programs, Said};

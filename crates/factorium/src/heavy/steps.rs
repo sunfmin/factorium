@@ -181,8 +181,8 @@ impl App {
             (job.dir.to_path_buf(), job.steps.to_vec(), job.env.clone(), job.priority);
         let (ended, clock, limit) = (stop.clone(), self.clock.clone(), deadline.map_or(job.limit, |_| Duration::MAX));
         let via = terminal_group(&job.asker).map(|group| (settings.backend().to_owned(), group, job.what.clone()));
-        let (host, asker, what) = (self.host.clone(), job.asker.clone(), job.what.clone());
-        let (tmp, kept) = (self.data().tmp(), job.kept.clone());
+        let (host, asker, what, tmp, kept) =
+            (self.host.clone(), job.asker.clone(), job.what.clone(), self.data().tmp(), job.kept.clone());
         let keeps = kept.clone();
         let run = Task::blocking(move || {
             let own = match Scratch::new(&tmp) {
@@ -194,21 +194,16 @@ impl App {
             let stop = || ended.load(Ordering::Relaxed) || deadline.is_some_and(|d| clock.awake() >= d);
             let started = |s| {
                 if let Some(kept) = &keeps {
-                    let (pid, began) = (std::process::id(), factorium_host::procs::began(s));
-                    let tmp = own.path().to_path_buf();
+                    let (pid, began, tmp) = (std::process::id(), factorium_host::procs::began(s), own.path().into());
                     KeptRun { pid, session: s, began, since: clock.now(), tmp }.write(kept);
                 }
-                session.send(s).unwrap_or(())
+                let _ = session.send(s);
             };
-            let mut rans = Vec::<Ran>::new();
-            while rans.len() < steps.len() && rans.last().is_none_or(|r| r.ok) {
-                let step = &steps[rans.len()];
+            let mut rans = Vec::new();
+            for step in &steps {
                 let ran = match &via {
                     Some((backend, group, title)) => {
-                        let timeout_secs = match deadline {
-                            Some(d) => ((d - clock.awake()).max(0) as u64).div_ceil(1000),
-                            None => limit.as_millis().div_ceil(1000) as u64,
-                        };
+                        let rem = deadline.map_or(limit.as_millis(), |d| (d - clock.awake()).max(0) as u128);
                         let spec = TerminalRun {
                             dir: &dir,
                             title,
@@ -216,7 +211,7 @@ impl App {
                             command: step,
                             env: &env,
                             limit,
-                            timeout_secs,
+                            timeout_secs: rem.div_ceil(1000) as u64,
                             priority,
                             kept: keeps.as_deref(),
                         };
@@ -224,7 +219,11 @@ impl App {
                     }
                     None => run(&dir, step, &env, limit, priority, &started, &stop),
                 };
+                let ok = ran.ok;
                 rans.push(ran);
+                if !ok {
+                    break;
+                }
             }
             drop(own);
             (rans, measure.map(|m| m.end(&*host, clock.now())))

@@ -20,7 +20,6 @@ pub mod kit;
 pub mod line;
 pub mod memguard;
 pub mod mutants;
-pub mod needs;
 pub mod notice;
 pub mod outbox;
 pub mod owner_chat;

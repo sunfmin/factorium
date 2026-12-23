@@ -6,8 +6,8 @@
 //! the verdict of the last, and a role not checked yet holds its issues.
 
 use factorium::host::Host;
+use factorium_domain::daemon::{Lack, Lacking};
 use factorium_domain::issue::On;
-use factorium_domain::needs::{Lack, Lacking};
 use serde_json::json;
 
 use crate::fixture::{World, bounded, paused};

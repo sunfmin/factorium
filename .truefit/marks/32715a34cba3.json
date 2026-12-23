@@ -1,0 +1,6 @@
+{
+  "kind": "fixed-often",
+  "mark": "not",
+  "summary": "crates/factorium/src/lib.rs was changed by 7 fixes in 180 days, and no registered promise's check covers it",
+  "why": "Three module-fold commits only changed mod declarations and imports without changing behavior. The remaining fixes in lib.rs only register commands in model() (including line::FileMissed) or pass the host clock in App::open; their promises (a-missed-ranges-finding-ends-once-its-issue-is-filed, outside-push-still-owes-a-cut, comment-and-done-cannot-both-pass, one-claim-per-issue, idle-only-when-idle) are already registered in truefit.toml and checked by scenario tests and transition models that truefit cannot tie to App startup/registration."
+}

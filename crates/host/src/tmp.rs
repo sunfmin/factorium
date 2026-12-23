@@ -119,10 +119,13 @@ pub fn holders(programs: &dyn Programs, dir: &Path) -> Holders {
     Ok(held)
 }
 
+fn entries(dir: &Path) -> impl Iterator<Item = std::fs::DirEntry> {
+    std::fs::read_dir(dir).into_iter().flatten().flatten()
+}
+
 /// The run user's entries of `dir`: each name, path and when it was made.
 fn mine(dir: &Path) -> impl Iterator<Item = (String, PathBuf, SystemTime)> {
-    let entries = std::fs::read_dir(dir).into_iter().flatten().flatten();
-    entries.filter_map(|e| {
+    entries(dir).filter_map(|e| {
         let m = e.metadata().ok().filter(|m| m.uid() == uid())?;
         Some((e.file_name().to_string_lossy().into(), e.path(), made(&m)))
     })
@@ -143,11 +146,7 @@ fn uid() -> u32 {
 /// The bytes of `path` and everything under it, links not followed.
 fn size(path: &Path) -> u64 {
     let Ok(m) = std::fs::symlink_metadata(path) else { return 0 };
-    if !m.is_dir() {
-        return m.len();
-    }
-    let under = std::fs::read_dir(path).into_iter().flatten().flatten();
-    m.len() + under.map(|e| size(&e.path())).sum::<u64>()
+    m.len() + if m.is_dir() { entries(path).map(|e| size(&e.path())).sum() } else { 0 }
 }
 
 /// The variable a program reads its temporary directory from.
@@ -233,6 +232,5 @@ fn lock(dir: &Path) -> Option<File> {
 /// Gives their owner back every right on `dir` and the directories under it, links not followed.
 fn writable(dir: &Path) {
     let _ = std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700));
-    let under = std::fs::read_dir(dir).into_iter().flatten().flatten();
-    under.filter(|e| e.file_type().is_ok_and(|t| t.is_dir())).for_each(|e| writable(&e.path()));
+    entries(dir).filter(|e| e.file_type().is_ok_and(|t| t.is_dir())).for_each(|e| writable(&e.path()));
 }

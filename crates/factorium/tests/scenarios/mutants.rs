@@ -466,6 +466,18 @@ async fn the_command_a_missed_ranges_finding_names_files_its_issue_and_ends_the_
     let fix = found[0]["fix"].as_str().unwrap();
     // As the command line runs it: issue.rs, `issue_add_mutants_of_a_checkout_that_missed_none_files_none`.
     assert!(fix.contains("`factorium issue add-mutants web`"), "{fix}");
+    // With `tip` unread in the checkout (no slimfit.toml holding `[check] mutants_target`),
+    // `issue add-mutants` refuses `not_held`, files no issue, and leaves the finding.
+    let other = w.checkout("other").await;
+    w.app.checkout_remove("other").await.unwrap();
+    w.app.checkout_remove("web").await.unwrap();
+    w.app.checkout_add("web", &other, "main", "proving", None).await.unwrap();
+    crate::fixture::refused(w.app.issue_add_mutants("web").await, "not_held");
+    assert!(w.app.issue_show("web", 2).await.is_err(), "no issue filed on not_held");
+    assert_eq!(unlisted(&w.app).await.len(), 1, "the finding stays");
+    w.app.checkout_remove("web").await.unwrap();
+    w.app.checkout_add("web", &w.dir.join("repos/web"), "main", "proving", None).await.unwrap();
+
     let issue = w.app.issue_add_mutants("web").await.unwrap();
     assert_eq!((&issue["number"], &issue["tasks"][0]["kind"]), (&json!(2), &json!("promotion-mutants")), "{issue}");
     assert_eq!(issue["title"], format!("Mutants of {}..{}", &main[..10], &tip[..10]));

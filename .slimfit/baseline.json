@@ -2387,6 +2387,108 @@
       "test": "factorium::scenarios_host::stale::a_stale_entry_at_the_head_holds_none_behind_it_up",
       "hash": "e541678299e70c39",
       "reason": "only it has a stale entry that has not asked again stand at the head as a fresh one behind it starts"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::mutants::a_listing_that_finds_slimfit_missing_for_good_is_unlisted_and_the_promotion_goes_on",
+      "hash": "823d3270453874e1",
+      "reason": "Asserts slimfit missing without an install (1 try) and with a stuck brew lock (11 tries) both record Unlisted and promote; the other test checks a JSON refusal cleared by removing mutants_target."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::mutants::a_mutants_issue_stays_open_when_origins_base_moved_past_its_range_with_no_record_of_it",
+      "hash": "3712b72c2b6a4faa",
+      "reason": "Asserts a mutants issue stays open and its worker live when origin's base moves past its range with no record or only a pre-range record; the other test checks non-blocking ticks during listing."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::mutants::a_listing_of_an_old_tip_cannot_file_for_the_new_one",
+      "hash": "79bafc96eda769ce",
+      "reason": "Asserts an in-flight listing of a stale proving tip cannot file web#2 once a new tip is pushed and a second listing runs instead; the other test checks checkouts without mutants_target."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::mutants::a_listing_that_finds_slimfit_missing_as_brew_installs_it_lists_again_and_files",
+      "hash": "179e28edff089d1b",
+      "reason": "Asserts a listing that finds slimfit missing while a brew formula lock is held retries until slimfit returns, records zero Unlisted events, and files web#2; the other test checks World::tick awaiting a listing."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::queue::two_overdue_cuts_of_checkouts_fetched_in_alternate_ticks_do_not_hold_each_other",
+      "hash": "9f6e34903732d10a",
+      "reason": "Asserts two checkouts fetched in alternate ticks keep their overdue cut entries, report held_why behind each other and CPU, and both cut without deadlocking; stall's test checks a single checkout behind a forgotten entry."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::queue::a_queued_gate_no_longer_due_leaves_the_queue",
+      "hash": "5fb317195f93ee1f",
+      "reason": "Asserts an unswapped daemon drops a queued gate from its own in-memory queued set via asking_once when held; the swap test calls daemon_start/adopt_queued from SQLite, which would mask a broken memory.queued insert."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::work_dirs::idle_work_whose_work_dir_cannot_be_made_lets_the_next_checkouts_start",
+      "hash": "13abaacde7548fbd",
+      "reason": "Asserts one checkout's work-dir creation failure raises failing:api while still starting the next checkout's idle work in the same tick; idle.rs tests a single checkout."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::work_dirs::a_landed_worker_s_worktree_slow_to_remove_is_removed_beside_the_ticks_which_go_on",
+      "hash": "db149ce921b13098",
+      "reason": "Asserts a landed worker's worktree (web-1-1) and its branch are removed beside ticks while ticks go on; the other test checks the landing's line work dir and trash cleanup, a distinct path and backend target."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::work_dirs::a_work_dir_waits_for_the_backend_to_forget_its_path_before_reusing_it",
+      "hash": "ad9cd2ac892224da",
+      "reason": "Asserts an idle work dir waits for an in-flight backend removal before reusing the path even after git worktree prune; the other test only checks nice priority."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::work_dirs::idle_work_runs_in_a_work_dir_named_for_its_checkout_removed_once_it_ends",
+      "hash": "66fcaa15926329e5",
+      "reason": "Asserts idle work's work-dir name, comment, pwd inside the work dir, and removal via the original backend after a mid-job backend switch; terminals.rs checks terminal run CLI flags."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::work_dirs::a_landing_waits_for_its_work_dir_while_ticks_go_on",
+      "hash": "5e424a78ca2fc22b",
+      "reason": "Asserts a landing's background merge waits on the shared made_in removal lock across ticks and completes without another tick once released; stacked.rs checks a queued gate above a held push."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::global_sync::a_failed_global_sync_retries_beside_the_ticks_and_clears_without_another_cut_or_promotion",
+      "hash": "cd926f24c1206970",
+      "reason": "Asserts 5-min retry rate-limiting, non-overlapping in-flight retry, swap-hold naming 'the global rolesmith sync', failed retry updating the finding, clearing with no extra cut/promotion, and silence once clear; the swap-drain test conflicts with the normal retry interval."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::global_sync::a_global_sync_retry_waits_out_a_swap_drain_and_clears_after_restart",
+      "hash": "7c6f18af0ccc6eb2",
+      "reason": "Asserts a swap drain suppresses global sync retries past the 5-min interval and a restarted daemon clears the persisted failure; proof.rs tests a failed cut binary proof."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_worker::kept::the_tick_leaves_an_orphaned_worktree_holding_work_and_discards_it_once_empty",
+      "hash": "eb32c7c6813b4586",
+      "reason": "Asserts the tick preserves an orphaned worktree holding untracked files, uncommitted edits, unmerged commits, or a dirty nested worktree and discards both once clean; the other test deletes the worktree from disk."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_worker::kept::the_tick_discards_an_orphaned_worktree_holding_only_what_the_gate_regenerates",
+      "hash": "e8a99c1dda34c3ff",
+      "reason": "Asserts the tick discards an orphaned worktree whose only untracked file matches factorium.toml's regenerated globs; the other test checks operator removal between scan and discard."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_worker::kept::a_discard_stops_the_tick_on_a_store_failure_and_reports_a_backend_failure_on_the_worktree",
+      "hash": "0d7f782cb186cbf9",
+      "reason": "Asserts store failures on claim and comment abort the tick while a backend removal refusal is reported per-worktree; the other test injects no faults."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_worker::kept::doctor_leaves_an_open_issue_s_worktrees_and_discard_refuses_them",
+      "hash": "313814071239a4b7",
+      "reason": "Asserts doctor ignores a live worker's worktree, discard refuses it as not_orphaned, and both older-attempt and unknown-issue orphans are named, discarded, and commented; the other test checks an undone start with unread tip."
     }
   ],
   "kept_files": [
@@ -2397,14 +2499,6 @@
       "commits_90d": 58,
       "commits_total": 58,
       "reason": "Deep still (kept before at 293 lines, factorium#206): callers (gate.rs, line/cut.rs, line/stack.rs, idle.rs, work.rs, daemon, doctor) use one runner, heavy(Job, Turn), Job's per-kind constructors (gate, cut, exclusive, hold, idle), the beside hooks keyed by a pick over For (beside, beside_runs, unqueue_beside, beside_ended) and the tick hooks (asking_once, adopt_queued, note_rules, give_back). Behind them sit queueing, place-keeping, stale-rules exec, dead-pid cleanup, session noting, hold-bound/give-way/halt ending, runs beside the ticks and resource holds. Growth to 489 is feature work on the queue (resources and holds factorium#284/#286, urgent #393, stacked landing gates #383, work dirs #377, gate resources #435), each landing its rules in factorium_domain::heavy and only its use here. Splitting holds or the beside bookkeeping into files would move private helpers of the same runner, not deepen it; no test reaches past the interface (queue/admission/stall scenarios). factorium#442"
-    },
-    {
-      "suite": "rust",
-      "file": "crates/factorium/src/lib.rs",
-      "prod_lines": 292,
-      "commits_90d": 84,
-      "commits_total": 84,
-      "reason": "Kept again (factorium#487): the root module is App's few private primitives (open, submit/decide, state, rows, settings, checkout, declared) plus two registries. Of the 86 commits, the lines that change are .command/.aggregate lines in model(), which docs/adr/0001 keeps beside Engine::new on purpose (Model is factum's engine type, the domain stays on factum-core), mod lines for new modules, and one field each in Memory, the daemon process's in-memory state, read by ~12 modules (heavy, swap, line/*, session/outbox, workdir, upgrade). Each field is owned by one feature; nesting them into per-module structs or moving Memory into daemon.rs would relocate the same lines without hiding anything, since App's methods in those modules would still reach through it. No pass-through, no tests reaching past the interface (the 3 tests are of read_state)."
     },
     {
       "suite": "rust",
@@ -2677,6 +2771,30 @@
       "commits_90d": 27,
       "commits_total": 27,
       "reason": "The tick and between-tick pass use hear and a cheap any_heard probe. Supervision, missed-message listing, deduplication, card checks and applying commands stay together. The probe avoids an idle store read, and only the tick restarts listeners. Scenarios exercise both through daemon behavior."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/factorium/src/lib.rs",
+      "prod_lines": 364,
+      "commits_90d": 172,
+      "commits_total": 172,
+      "reason": "Root module of App: holds mod declarations, model() command/aggregate registrations (ADR 0001 keeps Model beside Engine::new), daemon Memory fields owned by feature modules, and App's core primitives (open, submit/decide, state, rows, settings, checkout, declared_at). Churn is new commands and module folds landing in their one home; no shallow pass-throughs or tests reaching past App."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/factorium/src/swap.rs",
+      "prod_lines": 316,
+      "commits_90d": 34,
+      "commits_total": 34,
+      "reason": "One cohesive module for the daemon binary lifecycle (running binary identity, proof-gated swap and drain, rollback to kept binary, and tap upgrades recently folded in from upgrade.rs). All internal state sits in private Swapping fields behind high-level App methods; splitting upgrade or rollback back out would widen state visibility without hiding complexity."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/factorium/src/watch.rs",
+      "prod_lines": 191,
+      "commits_90d": 51,
+      "commits_total": 51,
+      "reason": "Cohesive watch facade behind four entry points (look_if_due, look_failed, watch_next, watch_report) hiding session supervision, readiness checks, outbox delivery, reach persistence, and direct outage briefing. Churn reflects watch reliability rules landing in one home with no shallow pass-throughs."
     }
   ],
   "kept_spans": [
@@ -2706,6 +2824,42 @@
       "function": "Running::drop",
       "hash": "abd63721bc1edeb6",
       "reason": "Ending a Feishu listener must kill and reap a child that outlives the two-second grace after stdin closes. Only a real spawned child still running after that wait can show either effect through Programs::follow."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/factorium/src/kept.rs",
+      "start": 498,
+      "end": 499,
+      "function": "App::abandon (closure)",
+      "hash": "1f25744cabb2319a",
+      "reason": "Refusing abandon when a worker started and ended during git.keep_work protects Worktrees.tla's NoneMadeSince invariant; git.keep_work runs real git with --no-verify and no Programs hook, so no fast deterministic test through App can race a worker start into that window."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/factorium/src/kept.rs",
+      "start": 506,
+      "end": 507,
+      "function": "App::abandon (closure)",
+      "hash": "172c4505ab357145",
+      "reason": "Refusing Removal::BesideTicks when the worktree became dirty after git.keep_work protects ADR 0021 (a rename would not check cleanliness); git.keep_work runs real git with --no-verify and no Programs hook, so no fast deterministic test through App can race a file edit into the window between commit and dirty()."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/factorium/src/lib.rs",
+      "start": 115,
+      "end": 116,
+      "function": "read_state (closure)",
+      "hash": "7b4beb51fd7cac4b",
+      "reason": "App::state deserializes the JSON Value factum just folded from A::State; corrupt snapshots or events fail inside factum as store before read_state runs, so bad_state is unreachable through App but kept so unreadable state is never silently defaulted."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/factorium/src/line/moves/release.rs",
+      "start": 96,
+      "end": 97,
+      "function": "App::rejoin_release (closure)",
+      "hash": "8b3429bb9fcbd08d",
+      "reason": "In rejoin_release, exhausting all 50 retries of Taken::Held requires a 1-second real sleep while another process holds cut_lock across a daemon swap (too slow for a fast test), and Taken::Fails is an OS open/flock I/O failure on the lock file."
     }
   ],
   "kept_mutants": [

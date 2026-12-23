@@ -1,0 +1,6 @@
+{
+  "kind": "fixed-often",
+  "mark": "not",
+  "summary": "crates/factorium/src/cli.rs was changed by 3 fixes in 180 days, and no registered promise's check covers it",
+  "why": "3094a2d6 only clarified --help text for maybe_duplicate's format; 9d924664 and 67b7b8b0 only added clap subcommand/flag definitions and one-line App dispatches for issue add-mutants and issue comment --unless-landing, whose promises (a-missed-ranges-finding-ends-once-its-issue-is-filed and comment-and-done-cannot-both-pass) are already registered in truefit.toml and checked by scenario tests that truefit cannot tie to cli.rs."
+}

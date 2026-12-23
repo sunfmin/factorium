@@ -130,8 +130,13 @@ pub struct Queued {
 impl Queued {
     fn add(&mut self, what: &str, why: Option<Held>, ms: i64) {
         self.parts.add(what, ms);
-        *self.by_reason.entry(why.map_or("unknown".into(), crate::named)).or_default() += ms;
+        *self.by_reason.entry(word_of(why)).or_default() += ms;
     }
+}
+
+/// The word of `v`, or `unknown` for records kept before the kind was stored.
+fn word_of(v: Option<impl Serialize>) -> String {
+    v.map_or("unknown".into(), crate::named)
 }
 
 /// Waiting for a landing: one that landed (`green`), one that came back
@@ -392,7 +397,7 @@ struct Red {
 impl Red {
     /// Its kind's word: `unknown` for one kept before reds kept their kind.
     fn said(&self) -> String {
-        self.kind.map_or("unknown".into(), crate::named)
+        word_of(self.kind)
     }
 }
 
