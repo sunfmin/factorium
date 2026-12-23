@@ -2687,3 +2687,15 @@ source = "docs/adr/0084-a-cut-whose-release-host-had-no-room-is-tried-until-it-i
 check = ["test a_cut_that_fails_otherwise_after_no_room_is_tried_once_more_and_is_then_a_finding"]
 why = "A checkout's cuts run one at a time under its lock, and what waits between them is one record of the line: no order of anything else can count a try twice."
 why_forever = true
+
+[[promise]]
+name = "cut-script-without-75-as-before"
+says = "A script that never exits so behaves as before."
+source = "docs/adr/0084-a-cut-whose-release-host-had-no-room-is-tried-until-it-is-made.md:18"
+check = ["test a_failed_cut_is_a_finding_and_waits_for_a_new_promotion, a_cut_whose_step_fails_once_is_tried_again_and_installed_with_no_finding"]
+
+[[promise]]
+name = "cut-no-room-counts-through-a-promotion"
+says = "The count and its start go on through it, or a busy checkout would never reach the bound."
+source = "docs/adr/0084-a-cut-whose-release-host-had-no-room-is-tried-until-it-is-made.md:28"
+check = ["test a_newer_promotion_is_cut_at_once_and_its_tries_with_no_room_count_on"]
