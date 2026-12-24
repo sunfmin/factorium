@@ -34,6 +34,10 @@ async fn a_look_that_cannot_read_the_store_briefs_the_watch_once_an_hour() {
     assert!(brief.contains(env!("CARGO_PKG_VERSION")), "the version: {brief}");
     assert!(brief.contains("daemon.log") && brief.contains("(1 so far)"), "{brief}");
     assert!(brief.contains("failed since 2027-01-15T08:10:00Z"), "when it began: {brief}");
+    assert!(
+        brief.contains(&format!("launchctl kickstart -k {}", w.host.service_target("user"))),
+        "default service domain: {brief}"
+    );
 
     for _ in 0..11 {
         w.advance(5);
@@ -89,4 +93,21 @@ async fn doctor_that_cannot_read_the_store_says_so_as_its_one_finding() {
     // Read whole, it answers that finding still, at no cursor: there is no log to read one from.
     let whole = w.app.read_whole(w.app.doctor()).await.unwrap();
     assert_eq!((whole["unreadable"].is_string(), whole["cursor"].clone()), (true, serde_json::Value::Null), "{whole}");
+}
+
+#[tokio::test]
+async fn an_outage_brief_names_the_installed_login_services_domain() {
+    let w = World::new();
+    w.app.service_install(Some(factorium::Session::Login)).unwrap();
+    let watch = unreadable(&w).await;
+    let before = w.terminal(&watch).sent.len();
+    w.advance(5);
+    w.app.tick().await.unwrap_err();
+    let sent = w.terminal(&watch).sent;
+    assert_eq!(sent.len(), before + 1);
+    let brief = sent.last().unwrap();
+    assert!(
+        brief.contains(&format!("launchctl kickstart -k {}", w.host.service_target("gui"))),
+        "login service domain: {brief}"
+    );
 }

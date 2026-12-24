@@ -1,0 +1,10 @@
+{
+  "tree": "f6cb8318c869f6cc3fe51e4e9f75f6f72614bee4+ce2db2e3a3e44d69",
+  "lines": 66,
+  "serves": "factorium#120",
+  "considered": "reused Launchctl, service_unload, service_bootout, and crate::fail in service.rs; derived clap::ValueEnum on Session to remove CLI string parsing; reused Session::from_plist in FakeLaunchd instead of duplicating plist parsing",
+  "reviewer": "agy:ff887c02-866b-44f5-8bf5-5a774f638de7:default",
+  "author": "agy:b7c7a238-8d1f-5447-b4a8-6451060b946b:default",
+  "cut": "crates/factorium/src/service.rs & crates/factorium/src/cli.rs: derive clap::ValueEnum on Session so Install and Show take Option<Session> directly, deleting both value_parser lists and the pick closure/block in Top::Service; crates/factorium/src/service.rs: drop err: Option<String> and tail from check_domain so service_bootstrap calls check_domain(session)? and reuses crate::fail, and tighten Session::from_plist into a single chain; crates/factorium/tests/scenarios/fixture/launchd.rs: merge the two identical bootstrap match arms into one guard and reuse a pub Session::from_plist in background() instead of duplicating the LimitLoadToSessionType parser.",
+  "answer": "Applied all three cuts: derived clap::ValueEnum on Session and deleted value_parser/pick in cli.rs; simplified check_domain(session) to reuse crate::fail in service_bootstrap and tightened Session::from_plist; merged FakeLaunchd bootstrap arms and reused pub Session::from_plist in background(). Net growth dropped from 103 to 66 lines, all required for session parsing, dual-domain load/unload/switch, absent-gui diagnosis, CLI flags, and outage target."
+}

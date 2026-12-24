@@ -593,14 +593,15 @@ impl Outage {
         self.briefed.is_none_or(|at| now - at >= OUTAGE_REPEAT)
     }
 
-    /// The brief typed at the watch's session: `version` the daemon's, `data` its data directory.
-    pub fn brief(&self, version: &str, data: &str) -> String {
+    /// The brief typed at the watch's session: `version` the daemon's, `data` its data directory,
+    /// `service` launchd's target for the installed service (`user/<uid>/...` or `gui/<uid>/...`).
+    pub fn brief(&self, version: &str, data: &str, service: &str) -> String {
         format!(
             "factorium (the daemon, outside its store): every look has failed since {} ({} so far): {} — \
              factorium {version} cannot read its store, so no episode, round or `factorium` command works now. \
              Without them: read {data}/daemon.log, the data directory {data}, and Homebrew's factorium \
              (`brew list --versions factorium`: the versions it keeps; `brew info factorium`). The service runs \
-             what Homebrew links, once restarted (`launchctl kickstart -k user/$(id -u)/com.github.sunfmin.factorium`). Tell the owner what you found. \
+             what Homebrew links, once restarted (`launchctl kickstart -k {service}`). Tell the owner what you found. \
              This comes again each hour while it lasts.",
             crate::when::utc(self.since),
             self.failures,

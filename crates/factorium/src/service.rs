@@ -21,30 +21,79 @@ const PROXY_VARS: [&str; 8] =
 /// dropped it (1.24 s seen), and a bootstrap inside that window fails.
 const DROP_TENTHS: u32 = 100;
 
+/// Launchd session: `background` (`user/<uid>`, `Background`) runs with no
+/// desktop login; `login` (`gui/<uid>`, `Aqua`) sees the login keychain and
+/// ends at logout.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
+pub enum Session {
+    Background,
+    Login,
+}
+
+impl Session {
+    /// `(cli_name, domain_kind, plist_type, other)`.
+    fn spec(self) -> (&'static str, &'static str, &'static str, Session) {
+        match self {
+            Session::Background => ("background", "user", "Background", Session::Login),
+            Session::Login => ("login", "gui", "Aqua", Session::Background),
+        }
+    }
+
+    /// Reads the session from an installed plist: `Background` is `Background`;
+    /// `Aqua` or no `LimitLoadToSessionType` key (hand-edited) is `Login`.
+    pub fn from_plist(plist: &str) -> Option<Session> {
+        let bg = plist.contains("<dict>").then(|| {
+            plist
+                .split_once("<key>LimitLoadToSessionType</key>")
+                .map(|(_, s)| s.split_once("<key>").map_or(s, |(v, _)| v))
+                .and_then(|s| s.split_once("<string>"))
+                .and_then(|(_, s)| s.split_once("</string>"))
+                .is_some_and(|(v, _)| v.trim() == "Background")
+        })?;
+        Some(if bg { Session::Background } else { Session::Login })
+    }
+}
+
 impl App {
     fn service_file(&self) -> PathBuf {
         self.host.home().join("Library/LaunchAgents").join(format!("{LABEL}.plist"))
     }
 
+    /// The session recorded in the installed plist, else `background`.
+    fn service_session(&self) -> Session {
+        std::fs::read_to_string(self.service_file())
+            .ok()
+            .as_deref()
+            .and_then(Session::from_plist)
+            .unwrap_or(Session::Background)
+    }
+
     /// One of this user's launchd domains, `user/<uid>` or `gui/<uid>`.
-    /// The agent is a job of `user/<uid>`, which launchd keeps with no
-    /// desktop login; `gui/<uid>` lasts only while a desktop session does.
-    fn service_domain(&self, kind: &str) -> String {
+    fn service_domain(&self, session: Session) -> String {
         use std::os::unix::fs::MetadataExt;
         // The data directory is this user's: factorium made it.
         let uid = std::fs::metadata(self.data().root()).map(|m| m.uid()).unwrap_or(0);
-        format!("{kind}/{uid}")
+        format!("{}/{uid}", session.spec().1)
     }
 
-    /// launchd's name of the agent: this user's own domain and the label.
-    fn service_target(&self) -> String {
-        format!("{}/{LABEL}", self.service_domain("user"))
+    /// launchd's name of the agent in `session`: its domain and the label.
+    fn service_target(&self, session: Session) -> String {
+        format!("{}/{LABEL}", self.service_domain(session))
     }
 
-    /// The agent's target, if launchd has it loaded.
+    fn loaded_targets(&self, session: Session) -> impl Iterator<Item = String> {
+        let launchd = Launchctl(self.host.programs());
+        [session, session.spec().3].into_iter().map(|s| self.service_target(s)).filter(move |t| launchd.loaded(t))
+    }
+
+    /// The agent's target, if launchd has it loaded in either domain.
     pub(crate) fn service_loaded(&self) -> Option<String> {
-        let target = self.service_target();
-        Launchctl(self.host.programs()).loaded(&target).then_some(target)
+        self.loaded_targets(self.service_session()).next()
+    }
+
+    /// launchd's target for restarting the service: loaded domain, else installed.
+    pub(crate) fn service_kickstart_target(&self) -> String {
+        self.service_loaded().unwrap_or_else(|| self.service_target(self.service_session()))
     }
 
     /// Unloads the agent, and keeps that it was stopped on purpose, so that
@@ -59,14 +108,34 @@ impl App {
         Launchctl(self.host.programs()).bootout(target).map_err(crate::fail("launchctl"))
     }
 
-    fn service_bootstrap(&self, file: &Path) -> Result<(), Refusal> {
-        Launchctl(self.host.programs()).bootstrap(&self.service_domain("user"), file).map_err(crate::fail("launchctl"))
+    fn check_domain(&self, session: Session) -> Result<(), Refusal> {
+        let launchd = Launchctl(self.host.programs());
+        let gui = self.service_domain(Session::Login);
+        if session == Session::Login
+            && !launchd.loaded(&gui)
+            && launchd.loaded(&self.service_domain(Session::Background))
+        {
+            return Err(Refusal::new(
+                "launchctl",
+                format!(
+                    "no desktop login ({gui} is absent): the service is installed for the login session; \
+                     log in at the desktop, or run `factorium service install --session background`"
+                ),
+            ));
+        }
+        Ok(())
+    }
+
+    fn service_bootstrap(&self, file: &Path, session: Session) -> Result<(), Refusal> {
+        self.check_domain(session)?;
+        Launchctl(self.host.programs()).bootstrap(&self.service_domain(session), file).map_err(crate::fail("launchctl"))
     }
 
     /// Loads the installed agent again when launchd lost it: a boot loads no
     /// Background agent from ~/Library/LaunchAgents into `user/<uid>`, at
     /// boot or at a login, and only root's jobs run before one
-    /// (factorium#287). Answers its target when it loaded it; nothing when
+    /// (factorium#287); a Login agent loads into `gui/<uid>` once a desktop
+    /// login exists. Answers its target when it loaded it; nothing when
     /// none is installed, launchd holds it, a daemon runs, or `stop` stopped it.
     pub fn service_revive(&self) -> Result<Option<String>, Refusal> {
         let file = self.service_file();
@@ -78,8 +147,9 @@ impl App {
         {
             return Ok(None);
         }
-        self.service_bootstrap(&file)?;
-        Ok(Some(self.service_target()))
+        let session = self.service_session();
+        self.service_bootstrap(&file, session)?;
+        Ok(Some(self.service_target(session)))
     }
 
     /// Boots `target` out and waits, within a bound, until launchd no longer
@@ -99,11 +169,14 @@ impl App {
     }
 
     /// `factorium service show`: the definition this shell would install.
-    pub fn service_show(&self) -> Answer {
-        Ok(json!({ "label": LABEL, "file": self.service_file(), "plist": self.service_plist() }))
+    pub fn service_show(&self, session: Option<Session>) -> Answer {
+        let session = session.unwrap_or_else(|| self.service_session());
+        Ok(
+            json!({ "label": LABEL, "session": session.spec().0, "file": self.service_file(), "plist": self.service_plist(session) }),
+        )
     }
 
-    fn service_plist(&self) -> String {
+    fn service_plist(&self, session: Session) -> String {
         // As Homebrew links it, so the agent outlives upgrades; else as it is.
         let exe = self.linked().or_else(|| std::env::current_exe().ok()).unwrap_or_else(|| PathBuf::from("factorium"));
         let mut path: Vec<PathBuf> = Vec::new();
@@ -128,38 +201,35 @@ impl App {
             path = escape(&path.to_string_lossy()),
             db = escape(&self.db.to_string_lossy()),
             proxies = proxies,
+            session_type = session.spec().2,
             log = escape(&self.data().log().to_string_lossy()),
         )
     }
 
     /// `factorium service install`: writes the agent shown by `service show`
     /// and loads it in place of one loaded before.
-    pub fn service_install(&self) -> Answer {
+    pub fn service_install(&self, session: Option<Session>) -> Answer {
         if self.service_loaded().is_none() && self.daemon_pid().is_some() {
             return Err(Refusal::new("running", "a daemon runs by hand: `factorium stop` it first"));
         }
+        let session = session.unwrap_or_else(|| self.service_session());
+        self.check_domain(session)?;
         let file = self.service_file();
         let io = |e: std::io::Error| Refusal::new("io", format!("{}: {e}", file.display()));
         std::fs::create_dir_all(file.parent().unwrap_or(Path::new("."))).map_err(io)?;
-        std::fs::write(&file, self.service_plist()).map_err(io)?;
-        if let Some(target) = self.service_loaded() {
+        std::fs::write(&file, self.service_plist(session)).map_err(io)?;
+        for target in self.loaded_targets(session) {
             self.service_unload(&target)?;
         }
-        // One loaded in the GUI domain, as factorium once installed it, goes:
-        // it would run a second daemon while a desktop session lasts.
-        let gui = format!("{}/{LABEL}", self.service_domain("gui"));
-        if Launchctl(self.host.programs()).loaded(&gui) {
-            self.service_unload(&gui)?;
-        }
-        self.service_bootstrap(&file)?;
+        self.service_bootstrap(&file, session)?;
         let _ = std::fs::remove_file(self.data().stopped());
-        Ok(json!({ "installed": file, "service": LABEL }))
+        Ok(json!({ "installed": file, "service": LABEL, "session": session.spec().0 }))
     }
 
     /// `factorium service remove`: unloads the agent and deletes its file.
     pub fn service_remove(&self) -> Answer {
-        if let Some(target) = self.service_loaded() {
-            self.service_stop(&target)?;
+        for target in self.loaded_targets(self.service_session()) {
+            self.service_bootout(&target)?;
         }
         let file = self.service_file();
         let removed = std::fs::remove_file(&file).is_ok();

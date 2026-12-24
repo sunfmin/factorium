@@ -218,7 +218,8 @@ impl App {
         };
         let s = self.watch_session(&watch).ok_or("the watch's harness is not known")?;
         self.up(&s).map_err(|r| r.to_string())?;
-        let text = o.brief(env!("CARGO_PKG_VERSION"), &self.data().root().display().to_string());
+        let data = self.data().root().display().to_string();
+        let text = o.brief(env!("CARGO_PKG_VERSION"), &data, &self.service_kickstart_target());
         self.host.backend(s.backend()).deliver(s.terminal(), &text, None).map(drop)
     }
 }
