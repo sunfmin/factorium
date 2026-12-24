@@ -1,12 +1,12 @@
 {
   "suites": {
     "rust": {
-      "prod_lines": 31068,
-      "test_lines": 36691,
-      "tests": 1133,
+      "prod_lines": 31195,
+      "test_lines": 36978,
+      "tests": 1140,
       "failures": 0,
       "test_seconds": 186.755,
-      "covered_lines": 19676,
+      "covered_lines": 19781,
       "uncovered_lines": 107
     }
   },
@@ -377,18 +377,6 @@
       "test": "factorium::scenarios::idle::idle_work_waits_while_a_worker_works_or_a_heavy_command_runs",
       "hash": "025f044ee1a4b794",
       "reason": "No assertion maps: the green-before-queued test asserts a finished run is recorded green; this asserts idle work does not start while a worker works or a heavy command runs."
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::idle::idle_work_turned_off_on_a_host_runs_only_by_hand_there",
-      "hash": "6b7cacc66e3f41ee",
-      "reason": "No assertion maps: tasks_window's test asserts a tasks issue waits for the window; this asserts idle work off on a host starts no run there (idle or overdue), its red is no finding, by hand still runs, and turning it on starts it."
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::idle::idle_work_yields_to_a_heavy_command_queued_beside_it_and_runs_next_idle_window",
-      "hash": "33c50f1995d01a29",
-      "reason": "No assertion maps: the limit test asserts a run past its limit is red with its tail; this asserts idle work yields to a queued worker command, a yielded run is no run, and the next idle window runs it."
     },
     {
       "suite": "rust",
@@ -2750,7 +2738,7 @@
   "measured": {
     "rust": {
       "uncovered_lines": 279,
-      "test_seconds": 927.705
+      "test_seconds": 951.097
     }
   }
 }

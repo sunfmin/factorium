@@ -590,6 +590,7 @@ async fn idle_work_turned_off_on_a_host_runs_only_by_hand_there() {
     w.host.reading.lock().unwrap().cpu_busy = 99;
     w.advance(700);
     assert_eq!(w.tick().await.idle, Vec::<Value>::new(), "past `tasks_bound`: off, none starts");
+    assert_eq!(w.app.doctor().await.unwrap()["idle"][0]["overdue"], json!(null), "off, not overdue");
     assert_eq!(w.queued().await, Vec::<String>::new());
     assert_eq!(w.app.issue_list(Some("web"), false).await.unwrap(), json!([]), "no task filed");
 

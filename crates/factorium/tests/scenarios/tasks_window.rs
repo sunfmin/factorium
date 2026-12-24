@@ -6,7 +6,8 @@
 //! issue the window does not hold waits for, and any issue without tasks.
 //! The overdue tasks line waits for the window too.
 
-use factorium_domain::heavy::{Queue, Window};
+use factorium_domain::heavy::queue::Held;
+use factorium_domain::heavy::{Ask, Asker, Entry, HeldFrom, Queue, Window};
 use factorium_domain::idle::{Idle, Late, Run};
 use factorium_domain::issue::Blocker;
 use factorium_domain::start::{self, Live, Ready, Until};
@@ -200,4 +201,26 @@ fn a_tasks_line_due_while_the_window_is_open_starts_then_and_a_missed_one_is_ove
     assert_eq!(missed.since, Some(hour(28)));
     assert!(missed.held.contains("00:00-08:00") && missed.held.contains("1970-01-03 00:00"), "{}", missed.held);
     assert_eq!(ran(0).overdue("web", &late, &Queue::default(), hour(28) - 1), None);
+    let at_due = |entries| ran(0).overdue("web", &late, &Queue { entries, ..Queue::default() }, hour(28)).unwrap().held;
+    let idle_entry = |checkout: &str, held| Entry {
+        ask: Ask {
+            what: format!("idle work of {checkout}"),
+            asker: Asker::Idle { checkout: checkout.into() },
+            ..Ask::default()
+        },
+        held,
+        ..Entry::default()
+    };
+    assert_eq!(at_due(vec![]), "waits for a tick of the daemon that finds each resource it asks for free");
+    assert_eq!(
+        at_due(vec![idle_entry("web", vec![HeldFrom { at: hour(28), kind: Held::Cpu, why: "cpu 99%".into() }])]),
+        "waits in the heavy queue: cpu 99%"
+    );
+    assert_eq!(
+        at_due(vec![idle_entry("web", vec![HeldFrom { at: hour(28), kind: Held::Cpu, why: String::new() }])]),
+        "waits in the heavy queue"
+    );
+    let other = idle_entry("other", vec![]);
+    let named = other.named();
+    assert_eq!(at_due(vec![other]), format!("waits for {named}: the host runs one idle run at a time"));
 }
