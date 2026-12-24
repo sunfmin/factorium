@@ -2,6 +2,9 @@
 //! line's doc comments, and nothing in it names what is not there.
 
 use clap::CommandFactory;
+use factorium_domain::goal::Cause;
+use factorium_domain::issue::IssueRef;
+use factorium_domain::line::CutsHeld;
 use factorium_host::fork::Alone as _;
 
 use crate::cli;
@@ -287,6 +290,33 @@ fn settings_help_names_the_fields_read_of_lightbox_inbox() {
     assert_eq!(json!(read), whole, "of {row}");
 }
 
+/// Each kind of a stuck's `cause` is a line of `goal show`'s help, with
+/// every field it answers.
+#[test]
+fn goal_show_s_help_lists_each_cause_with_its_fields() {
+    let help = cli::manual().command_help(&["goal", "show"]).unwrap();
+    let (on, through) = (IssueRef::new("web", 1), IssueRef::new("web", 2));
+    let (checkout, why) = ("web".to_string(), "why".to_string());
+    let held = CutsHeld { on: on.clone(), why: why.clone(), since: 1 };
+    for cause in [
+        Cause::Unlanded { on: on.clone(), reason: why.clone() },
+        Cause::Person { on: on.clone(), why: None },
+        Cause::Circle { on: on.clone() },
+        Cause::Circled { on, through },
+        Cause::Uncut { checkout: checkout.clone(), why },
+        Cause::CutHeld { checkout, held },
+        Cause::Long { ms: 2, longest: 1, landings: 5 },
+    ] {
+        let cause = serde_json::json!(cause);
+        let (kind, fields) = cause.as_object().unwrap().iter().next().unwrap();
+        let line = help.lines().find(|l| l.trim_start().starts_with(&format!("- `{kind}`")));
+        let line = line.unwrap_or_else(|| panic!("no line of `{kind}`:\n{help}"));
+        for field in fields.as_object().unwrap().keys() {
+            assert!(line.contains(&format!("`{field}`")), "`{kind}` does not say `{field}`: {line}");
+        }
+    }
+}
+
 /// What agents read the source for: each in the help of the command or the
 /// topic where they looked.
 #[test]
@@ -312,6 +342,9 @@ fn the_help_says_what_agents_read_the_source_for() {
         (command(&["doctor"]), "`sample` and `spindump`"),
         (command(&["doctor"]), "factorium changes --kind tmp"),
         (command(&["issue", "show"]), "tag --contains <commit>"),
+        (command(&["issue", "show"]), "when that status last changed, not the worker's start"),
+        (command(&["goal", "show"]), "its worker's start, while it lands too"),
+        (command(&["goal", "show"]), "the minutes under way in the `why` beside `cause` both grow at each read"),
         (command(&["issue", "add"]), "runs no hook"),
         (command(&["worker", "exclusive"]), "refused `unqueued`"),
         (command(&["worker", "exclusive"]), "Killing the process that waits for it"),
