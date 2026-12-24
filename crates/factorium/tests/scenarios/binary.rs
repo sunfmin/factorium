@@ -993,6 +993,20 @@ fn the_service_definition_is_a_launchd_agent_that_runs_the_daemon_with_its_path(
     let (ok, removed) = run(&dir, &["service", "remove"]);
     assert!(ok && removed["removed"] == true, "{removed}");
     assert!(!agent.exists());
+
+    // `--session login` shows and writes an Aqua plist, keeping PATH and proxy variables,
+    // and plain `service show` follows the installed session.
+    let (ok, shown_login) = run_with(&dir, &[PROXIES[0]], &["service", "show", "--session", "login"]);
+    assert!(ok && shown_login["session"] == "login", "{shown_login}");
+    let login_plist = read_plist(&dir, shown_login["plist"].as_str().unwrap());
+    assert_eq!(login_plist["LimitLoadToSessionType"], "Aqua");
+    assert_eq!(login_plist["EnvironmentVariables"][PROXIES[0].0], PROXIES[0].1);
+    let (ok, refused) = run_with(&dir, &[PROXIES[0]], &["service", "install", "--session", "login"]);
+    assert!(!ok && refused["error"]["code"] == "launchctl", "{refused}");
+    let (ok, followed) = run(&dir, &["service", "show"]);
+    assert!(ok && followed["session"] == "login", "follows installed login plist: {followed}");
+    let (ok, override_bg) = run(&dir, &["service", "show", "--session", "background"]);
+    assert!(ok && override_bg["session"] == "background", "{override_bg}");
 }
 
 #[test]

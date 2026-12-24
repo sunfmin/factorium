@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "For `background` only, launchd does not load it after a reboot: a boot loads no Background agent from ~/Library/LaunchAgents, and only root's jobs run before a login.",
+  "source": "README.md:31",
+  "why": "describes macOS launchd's reboot behaviour, not a guarantee factorium can enforce"
+}

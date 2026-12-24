@@ -6,7 +6,7 @@ use std::sync::atomic::AtomicBool;
 
 use serde_json::{Value, json};
 
-use factorium::{Answer, Tick};
+use factorium::{Answer, Audience, Session, Tick};
 use factorium_domain::daemon::{Daemon, DaemonEvent, Daemons, Probe, Refused, SlowTick, Step, Steps, down, slow};
 use factum::Aggregate;
 
@@ -110,20 +110,22 @@ async fn the_backend_missing_as_brew_installs_it_is_a_finding_only_once_it_stays
 async fn the_service_is_installed_for_launchd_and_stop_unloads_it() {
     let w = World::new();
     assert_eq!(w.app.stop().await.unwrap()["stopped"], false);
-    let installed = w.app.service_install().unwrap();
+    let installed = w.app.service_install(None).unwrap();
+    assert_eq!(installed["session"], "background", "{installed}");
     let file = std::path::PathBuf::from(installed["installed"].as_str().unwrap());
     assert!(file.starts_with(w.dir.join("home/Library/LaunchAgents")), "{}", file.display());
     let plist = std::fs::read_to_string(&file).unwrap();
     assert!(plist.contains(&format!("<string>{}</string>", w.db.display())), "its database: {plist}");
-    assert!(w.host.loaded(), "loaded");
+    assert!(w.host.loaded() && !w.host.loaded_in("gui"), "loaded in user/<uid> alone");
 
     // Installed again: the loaded one is replaced, and one a desktop login
     // loaded into the GUI domain goes.
     let gui = w.host.service_target("gui");
     w.host.programs.launchd.lock().unwrap().service.push(gui.clone());
-    w.app.service_install().unwrap();
+    let again = w.app.service_install(None).unwrap();
+    assert_eq!(again["session"], "background", "{again}");
     assert!(w.host.loaded());
-    assert!(!w.host.programs.launchd.lock().unwrap().service.contains(&gui), "no second daemon in gui/<uid>");
+    assert!(!w.host.loaded_in("gui"), "no second daemon in gui/<uid>");
 
     let stopped = w.app.stop().await.unwrap();
     assert_eq!(stopped["service"], "com.github.sunfmin.factorium", "{stopped}");
@@ -137,9 +139,128 @@ async fn the_service_is_installed_for_launchd_and_stop_unloads_it() {
     }
     assert!(!w.host.loaded(), "launchd will not start it again");
 
-    w.app.service_install().unwrap();
+    w.app.service_install(None).unwrap();
     w.app.service_remove().unwrap();
     assert!(!file.exists() && !w.host.loaded());
+}
+
+#[tokio::test]
+async fn the_service_supports_the_login_session_switching_hand_edited_plists_and_absent_gui() {
+    let w = World::new();
+    let user = w.host.service_target("user");
+    let gui = w.host.service_target("gui");
+
+    // Install into the login session: writes Aqua, bootstraps gui/<uid>, user/<uid> holds none.
+    let installed = w.app.service_install(Some(Session::Login)).unwrap();
+    assert_eq!(installed["session"], "login", "{installed}");
+    let file = std::path::PathBuf::from(installed["installed"].as_str().unwrap());
+    let plist = std::fs::read_to_string(&file).unwrap();
+    assert!(plist.contains("<string>Aqua</string>"), "{plist}");
+    assert!(w.host.loaded_in("gui") && !w.host.loaded_in("user"), "gui/<uid> alone");
+    assert_eq!(w.app.service_show(None).unwrap()["session"], "login");
+    assert_eq!(w.app.service_show(Some(Session::Background)).unwrap()["session"], "background");
+
+    // Doctor's no-daemon finding names gui/<uid> when loaded there.
+    let doctor = w.app.diagnose(Audience::Operator { probe_daemon: true }).await.unwrap();
+    let fix = doctor["findings"][0]["fix"].as_str().unwrap();
+    assert!(fix.contains(&format!("`launchctl print {gui}`")), "{fix}");
+
+    // Plain install over a running login service (live daemon pid) is not refused and stays login.
+    std::fs::write(w.data().pid(), std::process::id().to_string()).unwrap();
+    let kept = w.app.service_install(None).unwrap();
+    assert_eq!(kept["session"], "login", "{kept}");
+    assert_eq!(w.host.programs.launchd.lock().unwrap().service, vec![gui.clone()]);
+
+    // Switch login -> background: boots out gui/<uid> before bootstrapping user/<uid>, one domain only.
+    w.host.ran.lock().unwrap().clear();
+    let switched = w.app.service_install(Some(Session::Background)).unwrap();
+    assert_eq!(switched["session"], "background", "{switched}");
+    assert_eq!(w.host.programs.launchd.lock().unwrap().service, vec![user.clone()]);
+    let ran = w.host.ran.lock().unwrap().clone();
+    let bootout = ran.iter().position(|r| r == &format!("launchctl bootout {gui}")).unwrap();
+    let bootstrap = ran.iter().position(|r| r.starts_with("launchctl bootstrap user/")).unwrap();
+    assert!(bootout < bootstrap, "old domain booted out first: {ran:?}");
+
+    // Plain install over a running background service is not refused and stays background.
+    let kept_bg = w.app.service_install(None).unwrap();
+    assert_eq!(kept_bg["session"], "background", "{kept_bg}");
+    assert_eq!(w.host.programs.launchd.lock().unwrap().service, vec![user.clone()]);
+
+    // Doctor's no-daemon finding names user/<uid> when loaded there.
+    let _ = std::fs::remove_file(w.data().pid());
+    let doctor = w.app.diagnose(Audience::Operator { probe_daemon: true }).await.unwrap();
+    let fix = doctor["findings"][0]["fix"].as_str().unwrap();
+    assert!(fix.contains(&format!("`launchctl print {user}`")), "{fix}");
+
+    // Installing --session login with no desktop login refuses naming the cause and leaves background running.
+    w.host.programs.launchd.lock().unwrap().no_gui = true;
+    let e = w.app.service_install(Some(Session::Login)).unwrap_err();
+    assert_eq!(e.code, "launchctl", "{e}");
+    assert!(e.message.contains("no desktop login") && e.message.contains("gui/"), "{e}");
+    assert_eq!(w.host.programs.launchd.lock().unwrap().service, vec![user.clone()]);
+    w.host.programs.launchd.lock().unwrap().no_gui = false;
+
+    // Switch background -> login: boots out user/<uid> before bootstrapping gui/<uid>.
+    w.host.ran.lock().unwrap().clear();
+    let back = w.app.service_install(Some(Session::Login)).unwrap();
+    assert_eq!(back["session"], "login", "{back}");
+    assert_eq!(w.host.programs.launchd.lock().unwrap().service, vec![gui.clone()]);
+    let ran = w.host.ran.lock().unwrap().clone();
+    let bootout = ran.iter().position(|r| r == &format!("launchctl bootout {user}")).unwrap();
+    let bootstrap = ran.iter().position(|r| r.starts_with("launchctl bootstrap gui/")).unwrap();
+    assert!(bootout < bootstrap, "old domain booted out first: {ran:?}");
+
+    // Stop on a login service unloads gui/<uid>; revive does not reload it; install brings it back.
+    let stopped = w.app.stop().await.unwrap();
+    assert_eq!(stopped["stopped"], true);
+    assert_eq!(stopped["service"], "com.github.sunfmin.factorium");
+    assert!(!w.host.loaded_in("gui") && !w.host.loaded_in("user"));
+    assert_eq!(w.app.service_revive().unwrap(), None, "stopped on purpose");
+    let revived = w.app.service_install(None).unwrap();
+    assert_eq!(revived["session"], "login");
+    assert_eq!(w.host.programs.launchd.lock().unwrap().service, vec![gui.clone()]);
+
+    // Login installed, unloaded, and gui/<uid> absent: revive does not load in user/<uid> and names the cause.
+    w.host.programs.launchd.lock().unwrap().service.clear();
+    w.host.programs.launchd.lock().unwrap().no_gui = true;
+    w.host.ran.lock().unwrap().clear();
+    let e = w.app.service_revive().unwrap_err();
+    assert_eq!(e.code, "launchctl", "{e}");
+    assert!(e.message.contains("no desktop login") && e.message.contains("gui/"), "{e}");
+    assert!(!w.host.loaded_in("user") && !w.host.loaded_in("gui"));
+    let ran = w.host.ran.lock().unwrap().clone();
+    assert!(!ran.iter().any(|r| r.starts_with("launchctl bootstrap user/")), "never loads user/<uid>: {ran:?}");
+    w.host.programs.launchd.lock().unwrap().no_gui = false;
+
+    // Hand-edited plist (LimitLoadToSessionType removed): treated as login by show, revive, install, stop, remove.
+    let edited = std::fs::read_to_string(&file)
+        .unwrap()
+        .replace("\t<key>LimitLoadToSessionType</key>\n\t<string>Aqua</string>\n", "");
+    assert!(!edited.contains("<key>LimitLoadToSessionType</key>"));
+    std::fs::write(&file, &edited).unwrap();
+    assert_eq!(w.app.service_show(None).unwrap()["session"], "login");
+    assert_eq!(w.app.service_revive().unwrap(), Some(gui.clone()));
+    assert!(w.host.loaded_in("gui") && !w.host.loaded_in("user"));
+    std::fs::write(w.data().pid(), std::process::id().to_string()).unwrap();
+    let reinstalled = w.app.service_install(None).unwrap();
+    assert_eq!(reinstalled["session"], "login");
+    assert_eq!(w.host.programs.launchd.lock().unwrap().service, vec![gui.clone()]);
+    std::fs::write(&file, &edited).unwrap();
+    let stopped = w.app.stop().await.unwrap();
+    assert_eq!(stopped["service"], "com.github.sunfmin.factorium");
+    assert!(!w.host.loaded_in("gui"));
+    // Load it again as a hand-edited login agent and remove it: nothing loaded and file gone.
+    let _ = std::fs::remove_file(w.data().stopped());
+    let _ = std::fs::remove_file(w.data().pid());
+    assert_eq!(w.app.service_revive().unwrap(), Some(gui.clone()));
+    let removed = w.app.service_remove().unwrap();
+    assert_eq!(removed["removed"], true);
+    assert!(!file.exists() && !w.host.loaded_in("gui") && !w.host.loaded_in("user"));
+
+    // With no service loaded and a daemon running by hand, install is still refused `running`.
+    std::fs::write(w.data().pid(), std::process::id().to_string()).unwrap();
+    let e = w.app.service_install(None).unwrap_err();
+    assert_eq!(e.code, "running", "{e}");
 }
 
 /// A boot loads no Background agent from ~/Library/LaunchAgents, at boot or
@@ -150,7 +271,7 @@ async fn the_service_is_installed_for_launchd_and_stop_unloads_it() {
 async fn a_command_loads_the_installed_service_launchd_lost_unless_it_was_stopped() {
     let w = World::new();
     assert_eq!(w.app.service_revive().unwrap(), None, "none installed: nothing to load");
-    w.app.service_install().unwrap();
+    w.app.service_install(None).unwrap();
     assert_eq!(w.app.service_revive().unwrap(), None, "loaded: nothing to load");
 
     w.host.programs.launchd.lock().unwrap().service.clear(); // the machine rebooted
@@ -164,7 +285,7 @@ async fn a_command_loads_the_installed_service_launchd_lost_unless_it_was_stoppe
     w.host.programs.launchd.lock().unwrap().service.clear();
     assert_eq!(w.app.service_revive().unwrap(), None, "stopped, and rebooted since");
 
-    w.app.service_install().unwrap();
+    w.app.service_install(None).unwrap();
     w.host.programs.launchd.lock().unwrap().service.clear();
     assert_eq!(w.app.service_revive().unwrap(), Some(user), "install undid the stop");
 
@@ -181,12 +302,12 @@ async fn a_command_loads_the_installed_service_launchd_lost_unless_it_was_stoppe
 #[test]
 fn an_install_whose_bootstrap_launchd_refuses_keeps_the_new_file_and_a_command_loads_it() {
     let w = World::new();
-    w.app.service_install().unwrap();
+    w.app.service_install(None).unwrap();
     let file = w.dir.join("home/Library/LaunchAgents/com.github.sunfmin.factorium.plist");
     std::fs::write(&file, "an older definition").unwrap();
 
     w.host.programs.fault("bootstrap-refused", true);
-    let e = w.app.service_install().unwrap_err();
+    let e = w.app.service_install(None).unwrap_err();
     assert_eq!(e.code, "launchctl", "{e}");
     assert!(e.message.contains("Input/output error"), "launchctl's words: {e}");
     assert!(!w.host.loaded(), "the old one booted out, the new one not loaded");
@@ -202,13 +323,13 @@ fn an_install_whose_bootstrap_launchd_refuses_keeps_the_new_file_and_a_command_l
 #[test]
 fn install_bootstraps_once_launchd_has_dropped_the_agent_it_booted_out() {
     let w = World::new();
-    w.app.service_install().unwrap();
+    w.app.service_install(None).unwrap();
     // launchd still finds the booted-out agent for three prints.
     w.host.programs.launchd.lock().unwrap().lingers = 3;
     w.pass_waits();
     let start = w.app_now();
     w.host.ran.lock().unwrap().clear();
-    w.app.service_install().unwrap();
+    w.app.service_install(None).unwrap();
     assert!(w.host.loaded(), "loaded again");
     let ran = w.host.ran.lock().unwrap().clone();
     let at = |call: &str| ran.iter().position(|r| r.starts_with(call)).unwrap();
@@ -224,12 +345,12 @@ fn install_bootstraps_once_launchd_has_dropped_the_agent_it_booted_out() {
 #[test]
 fn install_fails_naming_the_agent_launchd_never_drops_and_does_not_bootstrap() {
     let w = World::new();
-    w.app.service_install().unwrap();
+    w.app.service_install(None).unwrap();
     w.host.programs.launchd.lock().unwrap().lingers = usize::MAX;
     w.pass_waits();
     let start = w.app_now();
     w.host.ran.lock().unwrap().clear();
-    let e = w.app.service_install().unwrap_err();
+    let e = w.app.service_install(None).unwrap_err();
     let user = w.host.service_target("user");
     assert_eq!(e.code, "launchctl", "{e}");
     assert!(e.message.contains(&user), "names the job: {e}");
@@ -243,7 +364,7 @@ fn install_fails_naming_the_agent_launchd_never_drops_and_does_not_bootstrap() {
 fn the_service_runs_homebrews_link_not_the_versioned_keg() {
     let w = World::new();
     let link = w.running_as(&w.app, "factorium");
-    let plist = w.app.service_show().unwrap()["plist"].as_str().unwrap().to_string();
+    let plist = w.app.service_show(None).unwrap()["plist"].as_str().unwrap().to_string();
     assert!(plist.contains(&format!("<string>{}</string>", link.display())), "the opt link: {plist}");
     assert!(!plist.contains("Cellar"), "{plist}");
 }

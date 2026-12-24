@@ -21,38 +21,41 @@ it builds them universal, and sunfmin/homebrew-tap's release workflow signs
 them with Developer ID, notarizes and publishes them
 ([ADR 4](docs/adr/0004-cuts-are-signed-and-notarized-by-the-taps-workflow.md)).
 
-The daemon runs as a launchd agent, started again whenever it exits.
-Install it from a shell whose PATH finds git, the backend, stablehand and the
-engines' programs: that PATH is written into the agent. launchd does not load it
-by itself after a reboot: a boot loads no Background agent from
-~/Library/LaunchAgents, at boot or at a login, and only root's jobs run
-before a login. So the first `factorium` command run after
-the boot loads it, unless `factorium stop` stopped it.
+The daemon runs as a launchd agent, restarted when it exits, using the
+installing shell's PATH (git, backend, stablehand, engines). Use `--session
+login` (`gui/<uid>`) when it needs the login keychain (a GitHub login `gh`
+keeps there), at the price of stopping at logout; `--session background`
+(`user/<uid>`, the default on a first install) runs with no desktop login.
+Without `--session`, install keeps the session already installed.
+
+For `background` only, launchd does not load it after a reboot: a boot loads
+no Background agent from ~/Library/LaunchAgents, and only root's jobs run
+before a login. So the first `factorium` command run after the boot loads it,
+unless `factorium stop` stopped it. `login` loads at desktop login.
 
 ```sh
-factorium service install   # writes ~/Library/LaunchAgents/com.github.sunfmin.factorium.plist and loads it
-factorium service show      # the definition it would write (packaging/factorium.plist, filled in)
-factorium stop              # unloads it; `service install` starts it again
-factorium service remove    # unloads it and deletes the file
+factorium service install [--session login|background] # write and load the plist
+factorium service show [--session login|background] # show what install would write
+factorium stop # unload it; `service install` starts it again
+factorium service remove # unload it and delete the file
 ```
 
-It logs to `$XDG_DATA_HOME/factorium/daemon.log`. A program it needs and
-cannot find at start, and ticks failing in a row (`tick_failures_max`), are
-`doctor` findings, and so rounds for the watch.
+Logs go to `$XDG_DATA_HOME/factorium/daemon.log`. Missing programs at start
+and consecutive tick failures (`tick_failures_max`) are `doctor` findings.
 
 ## Use
 
 ```sh
 factorium checkout add web ~/src/web --base main --proving proving
-stablehand command set 'claude-code=claude --dangerously-skip-permissions'   # how each engine starts: stablehand's, as are which one and its model (`stablehand order set`)
+stablehand command set 'claude-code=claude --dangerously-skip-permissions'   # engine commands & order (`stablehand order set`)
 factorium issue add web "Fix the login" --body-file body.md   # - reads stdin
-factorium run          # the daemon in the foreground (the service runs it for you)
+factorium run          # daemon in the foreground (the service runs it)
 factorium doctor       # what needs you
-factorium settings feishu_owner ou_xxx   # and it reaches you on Feishu, where you answer it, through lark-cli (ADR 0040, 0041)
-factorium settings owner_chat_dir ~/control   # and a session there answers what you say quoting no card (ADR 0042)
-factorium spent web 198..222 --since 2026-11-25T00:00:00Z   # where those issues' time went
-factorium spent --since 24h   # how fast each checkout's issues landed, a row each
-factorium changes --follow   # each change as it commits, in place of polling
+factorium settings feishu_owner ou_xxx       # Feishu alerts via lark-cli (ADR 0040, 0041)
+factorium settings owner_chat_dir ~/control  # unquoted Feishu replies (ADR 0042)
+factorium spent web 198..222 --since 2026-11-25T00:00:00Z   # where time went
+factorium spent --since 24h   # landing speed per checkout
+factorium changes --follow    # stream commits
 ```
 
 A repo declares its gate and cut (`factorium help factorium-toml`):

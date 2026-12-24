@@ -8,7 +8,7 @@ use std::path::PathBuf;
 
 use clap::{CommandFactory, Parser, Subcommand};
 use factorium::host::shell::{GRACE, TAIL_LINES};
-use factorium::{Answer, Apart, App, Caller, Distinct, Filing, OUTPUTS_KEPT, Part, Refusal, Share};
+use factorium::{Answer, Apart, App, Caller, Distinct, Filing, OUTPUTS_KEPT, Part, Refusal, Session, Share};
 use factorium_domain::daemon::{CHECK_LIMIT_S, RECHECK_S, SAID_LINES};
 use factorium_domain::declared::{self, FITS, Gate};
 use factorium_domain::heavy::GIVEN_BACK_SHOWN;
@@ -353,15 +353,23 @@ pub enum Top {
 
 #[derive(Subcommand)]
 pub enum ServiceCmd {
-    /// Writes the agent to ~/Library/LaunchAgents and loads it in place of any previous agent. The agent uses this database and the installing shell's PATH and non-empty proxy environment variables (`http_proxy`, `https_proxy`, `all_proxy`, `no_proxy` and their uppercase forms). Run it from a shell that finds git, the backend, stablehand and the engines' programs. A boot loads no Background agent, so after one the first other command (doctor among them) loads it again, unless `stop` stopped it. Answers `installed`, the agent's file, and `service`, its label.
+    /// Writes the agent to ~/Library/LaunchAgents and loads it in place of any previous agent. The agent uses this database and the installing shell's PATH and non-empty proxy environment variables (`http_proxy`, `https_proxy`, `all_proxy`, `no_proxy` and their uppercase forms). Run it from a shell that finds git, the backend, stablehand and the engines' programs. Choose `--session login` (`gui/<uid>`) when the daemon needs the login keychain (for example a GitHub login `gh` keeps there), at the price of stopping at logout; choose `--session background` (`user/<uid>`) to run with no desktop login. Without `--session`, keeps the session of the agent already installed (and uses `background` when none is installed). For `background`, a boot loads no Background agent, so after one the first other command (doctor among them) loads it again, unless `stop` stopped it; `login` loads at desktop login. Answers `installed`, the agent's file, `service`, its label, and `session`, the session it used.
     #[command(verbatim_doc_comment)]
-    Install,
+    Install {
+        /// Launchd session: `login` (`gui/<uid>`, sees the login keychain, stops at logout) or `background` (`user/<uid>`, runs with no desktop login). Defaults to the installed agent's session, else `background`.
+        #[arg(long, value_name = "login|background", value_parser = ["login", "background"], verbatim_doc_comment)]
+        session: Option<String>,
+    },
     /// Unloads the agent and deletes its file. Answers `removed`, whether there was a file to delete, and `file`, its path.
     #[command(verbatim_doc_comment)]
     Remove,
-    /// Answers the agent's definition as `install` would write it.
+    /// Answers the agent's definition as `install` would write it: `label`, `session`, `file` and `plist`.
     #[command(verbatim_doc_comment)]
-    Show,
+    Show {
+        /// Launchd session to show (`login` or `background`). Defaults to the installed agent's session, else `background`.
+        #[arg(long, value_name = "login|background", value_parser = ["login", "background"], verbatim_doc_comment)]
+        session: Option<String>,
+    },
 }
 
 #[derive(Subcommand)]
@@ -997,9 +1005,9 @@ impl Top {
         match self {
             Top::Stop => app.stop().await,
             Top::Service(s) => match s {
-                ServiceCmd::Install => app.service_install(),
+                ServiceCmd::Install { session } => app.service_install(session.as_deref().map(service_session)),
                 ServiceCmd::Remove => app.service_remove(),
-                ServiceCmd::Show => app.service_show(),
+                ServiceCmd::Show { session } => app.service_show(session.as_deref().map(service_session)),
             },
             Top::Checkout(c) => match c {
                 CheckoutCmd::Add { name, path, base, proving, role } => {
@@ -1331,6 +1339,11 @@ fn shell_word(s: &str) -> String {
     } else {
         factorium_harness::quoted(s)
     }
+}
+
+/// Maps the validated `--session` flag to [`Session`].
+fn service_session(s: &str) -> Session {
+    if s == "login" { Session::Login } else { Session::Background }
 }
 
 /// Prints `change` as a stream's event, one line `{"event": …}`, at once;

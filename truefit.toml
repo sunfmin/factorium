@@ -1882,7 +1882,7 @@ check = ["test a_host_that_cuts_the_daemons_formula_installs_it_only_at_the_cut,
 [[promise]]
 name = "command-loads-lost-service"
 says = "So the first `factorium` command run after the boot loads it, unless `factorium stop` stopped it."
-source = "README.md:26"
+source = "README.md:33"
 check = ["test a_command_loads_the_installed_service_launchd_lost_unless_it_was_stopped"]
 
 [[promise]]

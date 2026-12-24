@@ -62,6 +62,7 @@ pub use filing::{Apart, Distinct};
 pub use gate::OUTPUTS_KEPT;
 pub use goals::Share;
 pub use heavy::Exclusive;
+pub use service::Session;
 pub use session::{Caller, DB_ENV};
 pub use work::Filing;
 pub(crate) use work::{Live, Want};

@@ -22,15 +22,22 @@ pub struct FakeLaunchd {
     pub lingers: usize,
     /// Agents booted out that launchd still holds: prints left that find them.
     pub dropping: Vec<(String, usize)>,
+    /// While set, no desktop login session exists (`gui/<uid>` is absent).
+    pub no_gui: bool,
     /// While set, launchd refuses every bootstrap (`bootstrap-refused`).
     bootstrap_refused: bool,
 }
 
 impl FakeHost {
-    /// Whether launchd has factorium's agent loaded in this user's domain.
-    pub fn loaded(&self) -> bool {
-        let target = self.service_target("user");
+    /// Whether launchd has factorium's agent loaded in this user's `domain` (`user`, `gui`).
+    pub fn loaded_in(&self, domain: &str) -> bool {
+        let target = self.service_target(domain);
         self.programs.launchd.lock().unwrap().service.contains(&target)
+    }
+
+    /// Whether launchd has factorium's agent loaded in this user's domain (`user/<uid>`).
+    pub fn loaded(&self) -> bool {
+        self.loaded_in("user")
     }
 
     /// factorium's agent's name in this user's `domain` (`user`, `gui`).
@@ -50,7 +57,14 @@ impl FakeLaunchd {
 /// Whether the agent's file at `file` is a job of the Background session.
 fn background(file: &str) -> bool {
     let plist = std::fs::read_to_string(file).unwrap_or_default();
-    plist.contains("<key>LimitLoadToSessionType</key>\n\t<string>Background</string>")
+    let Some((_, after)) = plist.split_once("<key>LimitLoadToSessionType</key>") else {
+        return false;
+    };
+    let value = after.split_once("<key>").map_or(after, |(v, _)| v);
+    let Some((_, rest)) = value.split_once("<string>") else {
+        return false;
+    };
+    rest.split_once("</string>").is_some_and(|(v, _)| v.trim() == "Background")
 }
 
 /// The label a launchd agent's file at `file` names.
@@ -72,14 +86,20 @@ impl StandIn for Mutex<FakeLaunchd> {
             run();
         }
         // As launchd: this user's domains, an agent by the label its
-        // file names; `user/<uid>` takes only a Background job.
+        // file names; `user/<uid>` takes only a Background job, `gui/<uid>`
+        // takes a login job (Aqua or no LimitLoadToSessionType) while a
+        // desktop login exists.
         use std::os::unix::fs::MetadataExt;
         let uid = std::fs::metadata(&host.root).unwrap().uid();
+        let user_domain = format!("user/{uid}");
+        let gui_domain = format!("gui/{uid}");
 
         let mut state = self.lock().unwrap();
-        let FakeLaunchd { service: loaded, dropping, lingers, bootstrap_refused, .. } = &mut *state;
+        let FakeLaunchd { service: loaded, dropping, lingers, no_gui, bootstrap_refused, .. } = &mut *state;
         let held = |t: &str, dropping: &[(String, usize)]| dropping.iter().any(|(x, _)| x == t);
         let ok = match args {
+            ["print", t] if *t == user_domain => true,
+            ["print", t] if *t == gui_domain => !*no_gui,
             ["print", t] => {
                 let found = loaded.iter().any(|x| x == t) || held(t, dropping);
                 if let Some(i) = dropping.iter().position(|(x, _)| x == t) {
@@ -91,7 +111,16 @@ impl StandIn for Mutex<FakeLaunchd> {
                 found
             }
             ["bootstrap", ..] if *bootstrap_refused => false,
-            ["bootstrap", d, file] if *d == format!("user/{uid}") && background(file) => {
+            ["bootstrap", d, file] if *d == user_domain && background(file) => {
+                match label_of(file).map(|l| format!("{d}/{l}")) {
+                    Some(t) if !loaded.contains(&t) && !held(&t, dropping) => {
+                        loaded.push(t);
+                        true
+                    }
+                    _ => false,
+                }
+            }
+            ["bootstrap", d, file] if *d == gui_domain && !*no_gui && !background(file) => {
                 match label_of(file).map(|l| format!("{d}/{l}")) {
                     Some(t) if !loaded.contains(&t) && !held(&t, dropping) => {
                         loaded.push(t);
@@ -113,6 +142,13 @@ impl StandIn for Mutex<FakeLaunchd> {
             },
             _ => false,
         };
-        Said { ok, out: String::new(), err: if ok { String::new() } else { "Input/output error".into() } }
+        let err = if ok {
+            String::new()
+        } else if *no_gui && matches!(args, ["print", d] | ["bootstrap", d, _] if *d == gui_domain) {
+            format!("Could not find domain for user gui: {uid}")
+        } else {
+            "Input/output error".into()
+        };
+        Said { ok, out: String::new(), err }
     }
 }
