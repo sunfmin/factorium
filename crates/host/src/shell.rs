@@ -71,6 +71,10 @@ pub const TAIL_LINES: usize = 60;
 /// never a step's.
 pub const PLACE: &str = "FACTORIUM_HEAVY_PLACE";
 
+/// What tells a landing's gate the commit its layer was merged onto: that gate's own, never
+/// inherited by a run started from inside one.
+pub const MERGED_ONTO: &str = "FACTORIUM_MERGED_ONTO";
+
 /// How long an ended run's processes get to exit after TERM before KILL.
 pub const GRACE: Duration = Duration::from_secs(2);
 
@@ -104,7 +108,6 @@ pub fn run(
     cmd.arg("-c").arg(format!("exec 2>&1; {line}")).current_dir(dir).stdin(Stdio::null());
     cmd.stdout(file);
     in_own_session(&mut cmd);
-    cmd.env_remove(PLACE);
     for (k, v) in env {
         cmd.env(k, v);
     }
@@ -170,9 +173,11 @@ fn reaped(pid: u32) -> std::io::Result<Option<(ExitStatus, u64)>> {
 
 /// Starts `cmd` as the leader of a new session (and so of a new process
 /// group): every process it starts stays in that session, whatever group
-/// or parent it moves to, unless it starts a session of its own.
+/// or parent it moves to, unless it starts a session of its own. It inherits neither [`PLACE`]
+/// nor [`MERGED_ONTO`].
 #[allow(unsafe_code)]
 fn in_own_session(cmd: &mut Command) {
+    cmd.env_remove(PLACE).env_remove(MERGED_ONTO);
     // SAFETY: setsid is async-signal-safe and touches no memory of the
     // parent: it may run between fork and exec. One line: the child's
     // coverage is lost at exec, so a line of its own would read uncovered.
@@ -348,7 +353,7 @@ pub trait Programs: Send + Sync {
         stop: &dyn Fn() -> bool,
     ) -> SessionRan {
         let mut cmd = Command::new("sh");
-        cmd.args(["-c", KEEPS, "sh"]).arg(kept).arg(program).args(args).env_remove(PLACE);
+        cmd.args(["-c", KEEPS, "sh"]).arg(kept).arg(program).args(args);
         cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
         in_own_session(&mut cmd);
         match cmd.spawn_alone() {
@@ -458,7 +463,6 @@ fn spawn_piped(program: &str, args: &[&str], own_session: bool, input: String) -
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     if own_session {
-        cmd.env_remove(PLACE);
         in_own_session(&mut cmd);
     }
     let mut child = cmd.spawn_alone().map_err(|e| format!("{program}: {e}"))?;
