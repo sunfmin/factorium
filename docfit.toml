@@ -89,5 +89,6 @@ ignore = ["crates/factorium/src/**"]
 "docs/adr/0082-a-shared-sccache-server-keeps-a-durable-tmpdir.md" = "adr"
 "docs/adr/0083-a-stdin-reader-a-worker-waits-on-is-ended.md" = "adr"
 "docs/adr/0084-a-cut-whose-release-host-had-no-room-is-tried-until-it-is-made.md" = "adr"
+"docs/adr/0085-a-job-told-to-stop-ends-beside-the-ticks.md" = "adr"
 "GLOSSARY.md" = "glossary"
 "skills/factorium/SKILL.md" = "skill"
