@@ -2750,6 +2750,14 @@
       "commits_90d": 32,
       "commits_total": 32,
       "reason": "Deep module behind a narrow process-execution seam (run, end, end_left, rejoin, Programs/System, Launchctl) hiding POSIX setsid session isolation, nice priority, wait4/rusage CPU accounting, TERM->GRACE->KILL tree signalling with PID-reuse protection, kept-run file capture across exec swaps, and piped stdin/stdout/stderr draining. Its churn is process-execution features landing in one home; splitting would expose private session primitives. All tests use the public API."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/harness/src/harness/codex.rs",
+      "prod_lines": 311,
+      "commits_90d": 28,
+      "commits_total": 28,
+      "reason": "Single-harness implementation behind pub(super) struct Codex implementing Kind (the one seam in harness.rs), with zero other public items. Shared JSONL, cwd, brief, store, and turn logic already lives in session.rs, store.rs, brief.rs, and turn.rs; codex.rs encapsulates Codex-specific CLI flags, hook/trust config, stop screens, session parsing, headless codex exec parsing, and token accounting. Churn is Codex CLI/protocol updates landing in their one home."
     }
   ],
   "kept_spans": [
