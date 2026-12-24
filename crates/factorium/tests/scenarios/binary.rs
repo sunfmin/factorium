@@ -1034,6 +1034,15 @@ fn the_service_definition_is_a_launchd_agent_that_runs_the_daemon_with_its_path(
     let said = String::from_utf8_lossy(&out.stderr);
     assert!(said.contains("loading it failed") && said.contains("bootstrap"), "{said}");
     assert!(said.contains("no daemon runs"), "not loaded, so still none runs: {said}");
+    // When bootstrap succeeds, stderr reports the loaded target and suppresses "no daemon runs".
+    let stub = dir.0.join("stubs/launchctl");
+    std::fs::write(&stub, "#!/bin/sh\n[ \"$1\" = bootstrap ] && exit 0\nexit 1\n").unwrap();
+    let out = self::bin(&dir).args(["checkout", "list"]).output_alone().unwrap();
+    assert!(out.status.success(), "the command still answers");
+    let said = String::from_utf8_lossy(&out.stderr);
+    assert!(said.contains("loaded user/") && said.contains("com.github.sunfmin.factorium"), "{said}");
+    assert!(!said.contains("no daemon runs"), "revived, so no daemon-down warning: {said}");
+    std::fs::write(&stub, "#!/bin/sh\nexit 1\n").unwrap();
     let (ok, removed) = run(&dir, &["service", "remove"]);
     assert!(ok && removed["removed"] == true, "{removed}");
     assert!(!agent.exists());
