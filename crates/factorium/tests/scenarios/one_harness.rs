@@ -80,6 +80,47 @@ async fn a_codex_worker_s_line_has_the_real_guard_refuse_its_push_as_codex_descr
     assert_eq!(hook("git status --short").0, Some(0));
 }
 
+/// Claude Code asks for permission of a command it cannot read, also with
+/// its permission prompts skipped, and also a subagent's (2.1.358, seen on a
+/// real host): the hooks of a daemon-started worker's line answer it there
+/// and then, declared wait or not, so the prompt never stands. A screen that
+/// quotes the prompt above its input line is nobody's to answer.
+#[tokio::test]
+async fn a_claude_code_worker_in_a_declared_wait_is_refused_what_it_would_ask_permission_for() {
+    let w = World::new();
+    let wk = w.working(CLAUDE, "t").await;
+    w.app.worker_waiting(id(&wk), "a subagent", 45 * 60_000).await.unwrap();
+    let handle = wk["terminal"].as_str().unwrap();
+    let line = w.terminal(handle).line;
+    let given = quoted_word(&line, line.find("--settings '").unwrap() + "--settings ".len());
+    let settings: serde_json::Value = serde_json::from_str(&given).unwrap();
+    let group = &settings["hooks"]["PermissionRequest"][0];
+    assert!(group.get("matcher").is_none(), "whatever the tool: {group}");
+    let answers = group["hooks"].as_array().unwrap().iter().filter_map(|hook| {
+        let mut sh = std::process::Command::new("/bin/sh");
+        let sh = sh.args(["-c", hook["command"].as_str().unwrap()]).env("HOME", w.host.home());
+        let out = sh.stdin(std::process::Stdio::null()).output_alone().unwrap();
+        assert!(out.status.success(), "{hook}");
+        (!out.stdout.is_empty()).then(|| serde_json::from_slice::<serde_json::Value>(&out.stdout).unwrap())
+    });
+    let answers: Vec<_> = answers.collect();
+    let [answer] = &answers[..] else { panic!("one decision: {answers:?}") };
+    let said = &answer["hookSpecificOutput"];
+    assert_eq!((&said["hookEventName"], &said["decision"]["behavior"]), (&json!("PermissionRequest"), &json!("deny")));
+    let why = said["decision"]["message"].as_str().unwrap();
+    assert!(why.contains("nobody") && why.contains("plainer"), "why, and what to do instead: {why}");
+
+    let quoted = ["⏺ It stood at:", " Do you want to proceed?", " ❯ 1. Yes", "   2. No", " esc to cancel", "❯ ", UP];
+    w.set_screen(handle, &quoted);
+    for _ in 0..3 {
+        w.advance(1);
+        w.tick().await;
+    }
+    let term = w.terminal(handle);
+    assert!(term.sent.is_empty() && term.screen == quoted, "nothing typed at it: {term:?}");
+    assert_eq!(worker(&w.app).await["status"], "working");
+}
+
 /// The guard as a daemon-started pi worker's line gives its extension, run as
 /// the extension runs it (`/bin/sh -c`, the call on stdin), by the built
 /// binary, on a call as pi 1.5.2 described it to the extension on a real host.

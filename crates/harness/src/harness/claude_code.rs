@@ -162,7 +162,7 @@ const STATE_EVENTS: [&str; 12] = [
     "UserPromptSubmit",
     "PostToolUse",
     "PostToolUseFailure",
-    "PermissionRequest",
+    ASKS_PERMISSION,
     "SubagentStart",
     "SubagentStop",
     "TeammateIdle",
@@ -171,6 +171,18 @@ const STATE_EVENTS: [&str; 12] = [
     "StopFailure",
     "SessionEnd",
 ];
+/// The one of them at which Claude Code is about to ask for permission. It
+/// does so even with its permission prompts skipped, for a shell command it
+/// cannot read, a child session's too (2.1.358).
+const ASKS_PERMISSION: &str = "PermissionRequest";
+/// The hook that refuses whatever Claude Code would ask permission for: a
+/// session has nobody at its terminal to answer, and stood there for good.
+/// The refused call reads `message` as its result, and the turn goes on.
+/// Never an approval: what it asks of may be a removal.
+const REFUSE: &str = "cat >/dev/null; printf '%s' '{\"hookSpecificOutput\":{\"hookEventName\":\"PermissionRequest\",\
+     \"decision\":{\"behavior\":\"deny\",\"message\":\"Refused, not run: Claude Code asked for permission, and nobody \
+     is at this terminal to give it. Do not send the same call again. Write a shell command plainer: one simple command \
+     a call, no zsh-only expansion, each path a removal takes written out. Settle a question yourself.\"}}}'";
 /// How long Claude Code waits on one report, in seconds: a session backend
 /// that does not answer holds no tool call up.
 const REPORT_TIMEOUT: u64 = 10;
@@ -206,15 +218,18 @@ fn json_text(text: &str) -> String {
 /// The settings added to a session's: the guard, a hook Claude Code runs
 /// before every tool call with the line `guard`, the report, a hook it
 /// runs with the line `report` wherever the session's state changes, the
+/// refusal of what it would ask permission for (`REFUSE`), the
 /// answer to the warning it would stop at, whatever command starts it, and
 /// its auto-mode setup off, which would open a dialog mid-session. They
 /// are added to the start directory's own hooks, which run beside them.
 fn added_settings(guard: &str, report: &str) -> String {
     let guard = format!("{{\"type\":\"command\",\"command\":{}}}", json_text(guard));
     let report = format!("{{\"type\":\"command\",\"command\":{},\"timeout\":{REPORT_TIMEOUT}}}", json_text(report));
+    let refuse = format!("{{\"type\":\"command\",\"command\":{}}},", json_text(REFUSE));
     let mut settings = format!("{{\"hooks\":{{\"{BEFORE_A_CALL}\":[{{\"hooks\":[{guard},{report}]}}]");
     for event in STATE_EVENTS {
-        settings.push_str(&format!(",\"{event}\":[{{\"hooks\":[{report}]}}]"));
+        let first = if event == ASKS_PERMISSION { refuse.as_str() } else { "" };
+        settings.push_str(&format!(",\"{event}\":[{{\"hooks\":[{first}{report}]}}]"));
     }
     settings.push_str(concat!("},", warning_accepted!(), ",", auto_mode_setup_off!()));
     settings.push('}');
