@@ -16,7 +16,7 @@ use factorium_domain::kit::{HarnessNote, LimitHarness};
 use factorium_domain::outbox::{HoldTaken, HoldTakenMessages, Message, Sender};
 use factorium_domain::settings::{Settings, Time};
 use factorium_domain::when::{minutes, utc};
-use factorium_domain::worker::Started;
+use factorium_domain::worker::{Started, Worker};
 use factum::{Uuid, Value};
 use serde_json::json;
 
@@ -70,8 +70,7 @@ impl App {
                 .into_iter()
                 .map(|(worker, live)| {
                     scope.spawn(move || {
-                        let past = live.limit.as_ref().map(|l| l.said.as_str());
-                        let sight = self.see(&live.session, past)?;
+                        let sight = self.see(&live.session, live.limit.as_ref())?;
                         Some((worker, live, sight))
                     })
                 })
@@ -192,6 +191,18 @@ impl App {
         }
     }
 
+    /// The limit `wk` is parked on is over, before the reset it named:
+    /// stablehand, told of it, is told its account is free again. A limit
+    /// booked replaces the one before, so one that lifts at once does it.
+    /// Answers why stablehand could not be told, if it could not.
+    pub(crate) fn lift(&self, wk: &Worker) -> Option<String> {
+        let now = self.now();
+        wk.parked_on().filter(|l| l.until > now)?;
+        let account = wk.started.as_ref()?.account.as_deref()?;
+        // stablehand refuses a time not to come.
+        self.report_limit(account, Some(now + 1000), None).err()
+    }
+
     /// Writes the processes as the reading that found it hot saw them.
     fn write_evidence(procs: &[factorium_host::Proc], worker: Uuid, path: &Path) {
         let tag = worker.to_string();
@@ -207,7 +218,7 @@ impl App {
 
 /// What a tick saw of a worker, with why stablehand could not be told of
 /// its account's limit (`unbooked`), if it could not.
-fn unbooked_in(mut seen: Value, unbooked: Option<String>) -> Value {
+pub(crate) fn unbooked_in(mut seen: Value, unbooked: Option<String>) -> Value {
     if let Some(why) = unbooked {
         seen["unbooked"] = json!(why);
     }

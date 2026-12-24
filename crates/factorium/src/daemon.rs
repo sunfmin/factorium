@@ -14,17 +14,17 @@ mod start;
 use factorium_domain::bump;
 use factorium_domain::checkout::Checkout;
 use factorium_domain::daemon::{self, Daemons, Failed, NoteTick, Step, Steps, Ticked};
-use factorium_domain::health::Sight;
 use factorium_domain::issue::{Author, Edit};
 use factorium_domain::line::Lines;
 use factorium_domain::line_id;
 use factorium_domain::settings::Time;
 use factorium_domain::tracker::{self, WorkerRow};
-use factorium_domain::worker::{Behind, Limit, Of, Resume, Status as WorkerStatus, Unpark, Waiting, Workers};
-use factum::{Uuid, Value};
+use factorium_domain::worker::{Behind, Of, Resume, Status as WorkerStatus, Unpark, Waiting, Workers};
+use factum::Value;
 use serde::Serialize;
 use serde_json::json;
 
+use crate::session::unbooked_in;
 use crate::{Answer, App, LineDir, Refusal, Want};
 
 pub use process::handed_lock;
@@ -475,23 +475,28 @@ impl App {
     /// (waiting, in a wait it declared, or at its prompt, its turn ended),
     /// sent back to work once all of it is met, told what was met and how,
     /// and to merge the proving tip;
-    /// and each parked on its engine's limit, once it reset. Unparked
+    /// and each parked on its engine's limit, once it reset or proved over. Unparked
     /// first, so a restart that does not reach it leaves it to the watch.
     /// Each of the `live` read as its state stands now: one ended since is not idle.
     async fn resume_parked(&self, live: &[WorkerRow]) -> Answer<Vec<Value>> {
         let mut resumed = Vec::new();
         for w in live {
             let wk = self.state::<Workers>(w.worker).await?;
-            // An engine that goes on by itself once its limit resets: unparked
-            // and set working, nothing typed, at the reset or once its screen
-            // says it reset.
-            if let (Waiting::Limited { until }, Some(Limit { goes_on: true, .. })) = (&wk.wait, &wk.limit) {
-                if *until > self.now() && self.at_limit(w.worker).await? {
-                    continue;
+            // Unparked and set working, nothing typed: an engine that goes on
+            // by itself, at the reset or once its screen shows no limit; any
+            // other, once it ran a turn before the reset.
+            if let Some(limit) = wk.parked_on().filter(|l| l.goes_on || l.until > self.now()) {
+                if limit.until > self.now() {
+                    let Some(live) = self.live_or_none(w.worker, Want::Any).await? else { continue };
+                    let s = &live.session;
+                    if !self.ran_since(s, limit) && (!limit.goes_on || self.at_limit(s, limit)) {
+                        continue;
+                    }
                 }
+                let unbooked = self.lift(&wk);
                 self.submit::<Unpark>(Of { worker: w.worker }).await?;
                 self.submit::<Resume>(Of { worker: w.worker }).await?;
-                resumed.push(json!({ "worker": w.worker, "resumed": true, "typed": false }));
+                resumed.push(unbooked_in(json!({ "worker": w.worker, "resumed": true, "typed": false }), unbooked));
                 continue;
             }
             let text = match wk.wait {
@@ -528,12 +533,5 @@ impl App {
             resumed.push(did.unwrap_or_else(|r| json!({ "worker": w.worker, "refused": r.to_string() })));
         }
         Ok(resumed)
-    }
-
-    /// Whether worker `worker`'s screen still shows its engine at a limit:
-    /// so unless it is read and shows none.
-    async fn at_limit(&self, worker: Uuid) -> Answer<bool> {
-        let Some(live) = self.live_or_none(worker, Want::Any).await? else { return Ok(true) };
-        Ok(!matches!(self.see(&live.session, None), Some(Sight::Open(_) | Sight::Closed(_))))
     }
 }

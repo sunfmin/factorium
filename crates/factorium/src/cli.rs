@@ -803,7 +803,7 @@ pub enum WorkerCmd {
     ///
     /// The landing merges your branch onto the proving branch and runs the repo's fast gate (`[gate] fast`, [`factorium help factorium-toml`](help:factorium-toml)) on the merge: the one full gate of your change. A whole run of your own is on a base proving has usually moved past by then, so it proves nothing the landing does not prove again: `factorium worker gate` is allowed, never required. On a red, fix your branch and run done again.
     ///
-    /// Refused (`waiting`) while you wait for the watch on your work (you escalated, your landing was red twice, a word for you did not reach you), with `--no-landing` too: the watch is told at once, as a round of its own. Stop then; the watch answers in this terminal and sets you working, and you run done again. To tell it more, `worker escalate`. A wait your done itself disproves does not refuse it, and ends: one factorium set from watching your session (hung, silent, hot, your harness stopped or not up), or your engine's limit.
+    /// Refused (`waiting`) while you wait for the watch on your work (you escalated, your landing was red twice, a word for you did not reach you), with `--no-landing` too: the watch is told at once, as a round of its own. Stop then; the watch answers in this terminal and sets you working, and you run done again. To tell it more, `worker escalate`. A wait your done itself disproves does not refuse it, and ends: one factorium set from watching your session (hung, silent, hot, your harness stopped or not up), or your engine's limit (`unbooked` in the answer: why stablehand could not be told it is over).
     ///
     /// Refused (`unseen_comments`), with `--no-landing` too, while your issue has a comment for you that you have not seen (the owner's, the watch's; never your own): the refusal holds their texts. Act on them, then run done again: what it showed counts as seen.
     ///
@@ -970,7 +970,7 @@ pub enum WatchCmd {
         #[arg(long, verbatim_doc_comment)]
         human: Option<String>,
     },
-    /// Sends a waiting worker back to work, told `--text`, kept as a comment on its issue. The owner's comments made while it waited go with it. Answers `worker`, `resumed` and `delivery`, how the line reached it (`missed` saying why it did not; `until`, when its engine's limit resets); a worker whose session is gone answers `ended` true and its `issue`, started again.
+    /// Sends a waiting worker back to work, told `--text`, kept as a comment on its issue. The owner's comments made while it waited go with it. Answers `worker`, `resumed` and `delivery`, how the line reached it (`missed` saying why it did not). A worker parked on its engine's limit goes back to work if it ran a turn since or its screen shows no limit; else `resumed` is false and `delivery` `held`: nothing was typed, and the line is once the limit resets, at `until`; a worker whose session is gone answers `ended` true and its `issue`, started again.
     #[command(verbatim_doc_comment)]
     Restart {
         worker: Uuid,

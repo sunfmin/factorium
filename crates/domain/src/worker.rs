@@ -184,7 +184,26 @@ pub struct Limit {
     pub goes_on: bool,
 }
 
+/// How long after a limit's reset its engine may still draw it.
+const LINGERS_MS: i64 = crate::when::HOUR;
+
+impl Limit {
+    /// Whether a screen that names a reset at `until`, read at `now`, still
+    /// shows this limit, just reset: a time of day alone (not `dated`), just
+    /// past, reads as tomorrow's.
+    pub fn lingers(&self, until: i64, dated: bool, now: i64) -> bool {
+        let named = until == self.until || (!dated && until - crate::when::DAY == self.until);
+        named && (0..LINGERS_MS).contains(&(now - self.until))
+    }
+}
+
 impl Worker {
+    /// The limit it is parked on; `None` once anything ended that wait,
+    /// though [`Worker::limit`] keeps it.
+    pub fn parked_on(&self) -> Option<&Limit> {
+        self.limit.as_ref().filter(|_| matches!(self.wait, Waiting::Limited { .. }))
+    }
+
     /// What its role held as it last knew it: as it was last told it
     /// changed, else as it started; `None`: it has no role.
     pub fn role_known(&self) -> Option<&RoleRead> {

@@ -20,6 +20,7 @@ use factorium_harness::{Handed, Harness, Home, Stop, Turn, Which};
 use factorium_host::Term;
 use factum::Uuid;
 
+pub(crate) use health::unbooked_in;
 pub use launch::{Caller, DB_ENV};
 pub(crate) use launch::{Opened, Pick, Role, SessionEnv, cheap_steps};
 pub(crate) use outbox::{Typing, heard};
@@ -140,9 +141,9 @@ impl App {
     }
 
     /// What a session is doing, seen from outside; `None`: backend did not
-    /// answer, so nothing is known. A limit in the words `past` (one seen
-    /// before, still on its screen) is no limit now.
-    pub(crate) fn see(&self, s: &Session, past: Option<&str>) -> Option<Sight> {
+    /// answer, so nothing is known. The limit `past` (one seen before),
+    /// still on its screen, is no limit now.
+    pub(crate) fn see(&self, s: &Session, past: Option<&w::Limit>) -> Option<Sight> {
         let screen = match self.host.backend(&s.backend).screen(&s.terminal) {
             Term::Running(screen) => screen,
             Term::Exited => return Some(Sight::Gone),
@@ -172,21 +173,37 @@ impl App {
     }
 
     /// The limit a session's screen says its engine is at (its `stop`), but
-    /// in other words than `past` (a limit seen before, still on it): a
-    /// [`Sight::Limit`], until its reset in ms, a paused engine's on the
-    /// host's own clock.
-    fn new_limit(&self, stop: Option<Stop>, past: Option<&str>) -> Option<Sight> {
+    /// not `past` (one seen before) still on it, in its words or, just reset,
+    /// by its time ([`w::Limit::lingers`]): a [`Sight::Limit`], until its
+    /// reset in ms, a paused engine's on the host's own clock.
+    fn new_limit(&self, stop: Option<Stop>, past: Option<&w::Limit>) -> Option<Sight> {
         let now = self.now();
+        let words = past.map(|l| l.said.as_str());
         match stop {
-            Some(Stop::Limit { said, resets_in_ms, window }) if past != Some(said.as_str()) => {
+            Some(Stop::Limit { said, resets_in_ms, window }) if words != Some(said.as_str()) => {
                 Some(Sight::Limit { said, until: now + resets_in_ms, window: window.map(String::from), goes_on: false })
             }
-            Some(Stop::Paused { said, until }) if past != Some(said.as_str()) => {
-                let until = next_wall(now, self.host.utc_offset(now), until.date, until.minute)?;
+            Some(Stop::Paused { said, until: wall }) if words != Some(said.as_str()) => {
+                let until = next_wall(now, self.host.utc_offset(now), wall.date, wall.minute)?;
+                if past.is_some_and(|l| l.lingers(until, wall.date.is_some(), now)) {
+                    return None;
+                }
                 Some(Sight::Limit { said, until, window: None, goes_on: true })
             }
             _ => None,
         }
+    }
+
+    /// Whether session `s` began a turn after its `limit` was seen: its
+    /// engine is not at it, whatever its screen still shows.
+    pub(crate) fn ran_since(&self, s: &Session, limit: &w::Limit) -> bool {
+        matches!(self.turn(s), Some(Turn::Open { since: at } | Turn::Closed { started: Some(at), .. }) if at as i64 * 1000 > limit.at)
+    }
+
+    /// Whether session `s`, parked on `limit`, is still at it: so unless it
+    /// ran a turn since, or its screen is read and shows none.
+    pub(crate) fn at_limit(&self, s: &Session, limit: &w::Limit) -> bool {
+        !self.ran_since(s, limit) && !matches!(self.see(s, None), Some(Sight::Open(_) | Sight::Closed(_)))
     }
 
     /// What worker session `st` spent, as its session files say now; `None`:

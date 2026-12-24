@@ -44,4 +44,7 @@ just used up.
 - A worker whose screen says its account is used up ends, its issue
   starts again, and stablehand is told (`stablehand limit`), with the
   reset its screen names, where it names one. Nothing answers the screen.
+- A limit a worker was parked on that proves over early (it began a turn
+  since, ran `done`, or its screen shows none) is taken back: one that
+  lifts at once is booked in its place.
 - `factorium accounts` answers `stablehand status`'s accounts.

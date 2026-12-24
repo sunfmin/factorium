@@ -427,6 +427,18 @@ stdin = """
 {"stablehand": "limit", "args": ["night", "2001-01-01T00:00:00Z"]}
 """
 
+# How factorium takes back a limit that proved false: one booked later
+# replaces the one before, though it lifts sooner and the first named a
+# window.
+[[standin.case]]
+name = "limit-replaced"
+stdin = """
+{"setup": ["stablehand", "account", "add", "night", "--engine", "codex", "--machine", "{machine}", "--home", "{dir}/home"]}
+{"stablehand": "limit", "args": ["night", "2031-01-01T00:00:00Z", "primary"]}
+{"stablehand": "limit", "args": ["night", "2030-01-01T00:00:00Z"]}
+{"stablehand": "status"}
+"""
+
 # A limit it will not book, of an account it keeps: the real one's books
 # made read-only, as stablehand refuses a write it may not make.
 [[standin.case]]
