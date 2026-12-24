@@ -1,0 +1,7 @@
+{
+  "tree": "85897ab5bf26bebb6c0668344ce1adceeaead077+d1fba762150c532c",
+  "picker": "agy:83f55ac1-3389-4a77-b4a6-2432d16a3088:default",
+  "author": "agy:8bdb992b-5345-5326-8c3e-60158a61b271:default",
+  "none": "All three candidates in added_settings are directly killed by both the updated starts.txt launch-line snapshot and the new PermissionRequest hook scenario test.",
+  "added_lines": 9
+}
