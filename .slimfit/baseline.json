@@ -2406,6 +2406,18 @@
       "test": "factorium::scenarios::work_dirs::a_tick_leaves_a_promotion_whose_work_dir_the_backend_still_holds_to_a_later_one",
       "hash": "577ec58a8ed01a95",
       "reason": "Tests shared lock on Promotion made_in path causing a tick to defer promotion cleanly without failure until lock drops; finish's push test holds git push via pre-receive hook and never locks promotion work dirs, conflicting setups."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::stacked::the_gates_stacked_on_a_red_one_end_beside_the_ticks_their_work_dirs_let_be_until_then",
+      "hash": "4279504465712f0f",
+      "reason": "Tests #1 red with backend.hold_ends() verifying ticks do not wait for stopping gates, #2/#3 restack and land while old work dirs stay intact, then old work dirs are removed once ends finish; other_test makes #2 red with #1 landing and never holds backend ends, conflicting setups."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::stacked::an_urgent_landing_that_conflicts_with_a_running_one_leaves_the_waiting_gate_its_place",
+      "hash": "3034b579555c37cd",
+      "reason": "Tests urgent #3 conflicting with running #1 while #2 waits for MAC above #1, verifying #2 keeps its stack and heavy queue place without repeated restacking; other_test has two workers resolving a conflict by committing on #2's branch, conflicting setups."
     }
   ],
   "kept_files": [
