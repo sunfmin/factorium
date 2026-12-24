@@ -113,6 +113,8 @@ tick! {
     lines: Vec<Value> => merged logged,
     /// Each checkout's landings, promotion, cut or idle work it could not carry on, and why.
     failed: Vec<Failed> => merged logged,
+    /// Each checkout a stacking or push of whose landings, beside the ticks, it found ended well.
+    stacked: Vec<String> => merged quiet,
     /// Idle work that ended, yielded or started.
     idle: Vec<Value> => merged logged,
     started: Option<Value> => merged logged,
@@ -244,7 +246,7 @@ impl App {
             (t.steps, t.longest) = (steps.all, longest);
         }
         let failed = match &done {
-            Ok(t) => Some(self.failed_still(&self.not_installs(start, &t.failed).await).await),
+            Ok(t) => Some(self.failed_still(&self.not_installs(start, &t.failed).await, &t.stacked).await),
             Err(_) => None,
         };
         let noted = self.submit::<NoteTick>(Ticked { error, slow, failed }).await;
@@ -273,14 +275,20 @@ impl App {
     }
 
     /// What a tick that could not carry on `now` leaves standing: that, and what the one before it
-    /// could not whose next try runs beside the ticks, its outcome not known yet.
-    async fn failed_still(&self, now: &[Failed]) -> Vec<Failed> {
+    /// could not whose next try runs beside the ticks, its outcome not known yet. A landing's next
+    /// try is a stacking or a push, never a gate: of a checkout among `stacked` it ended well.
+    async fn failed_still(&self, now: &[Failed], stacked: &[String]) -> Vec<Failed> {
         let before = self.state::<Daemons>(daemon::daemon_id()).await.unwrap_or_default().failed;
-        let tried = |f: &Failed| LineDir::ALL.into_iter().any(|k| k.name() == f.kind && self.runs(&f.checkout, k));
+        let tries = |f: &Failed, k| match k {
+            LineDir::Landing => self.stack_moves(&f.checkout),
+            _ => self.runs(&f.checkout, k),
+        };
+        let tried = |f: &Failed| LineDir::ALL.into_iter().any(|k| k.name() == f.kind && tries(f, k));
+        let worked = |f: &Failed| f.kind == LineDir::Landing.name() && stacked.contains(&f.checkout);
         let same = |f: &Failed| now.iter().any(|n| (&n.checkout, &n.kind) == (&f.checkout, &f.kind));
         before
             .into_iter()
-            .filter(|f| !same(f) && (tried(f) || self.fetching(&f.checkout)))
+            .filter(|f| !same(f) && !worked(f) && (tried(f) || self.fetching(&f.checkout)))
             .chain(now.iter().cloned())
             .collect()
     }
@@ -310,7 +318,7 @@ impl App {
         let checkouts = self.listed().await?;
         let lines = self.asking_once(self.lines(&checkouts, &mut live, &settings)).await?;
         (t.landed, t.lines, t.fetched, t.moves) = (lines.landed, lines.lines, lines.fetched, lines.moves);
-        t.failed = lines.failed;
+        (t.failed, t.stacked) = (lines.failed, lines.stacked);
         self.note_gate_lacks(&checkouts).await?;
         steps.begin("bumps", self.awake());
         t.bumped = self.bumps(&checkouts).await?;

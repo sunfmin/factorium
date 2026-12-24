@@ -452,6 +452,8 @@ impl Flight {
 pub(super) struct Flights {
     pub lines: Vec<Value>,
     pub failed: Vec<Failed>,
+    /// Each checkout a stacking or push of which ended well.
+    pub stacked: Vec<String>,
     pub(super) carried: Vec<(String, LineDir)>,
 }
 

@@ -451,6 +451,39 @@ async fn a_gate_waiting_its_turn_keeps_its_place_while_the_landing_above_it_has_
     assert_eq!(issues(&landed), ["web#1", "web#2", "web#3"]);
 }
 
+/// A stacking that failed is doctor's finding while its next try runs, and no longer once that
+/// worked, though the gate below runs on, and the checkout's next fetch with it.
+#[tokio::test]
+async fn a_failed_stacking_is_no_finding_once_the_next_one_worked_though_a_gate_still_runs() {
+    let w = World::new();
+    let dir = w.dir.join("gates");
+    hold(&dir, 1, true);
+    let log = all_done(&w, &dir, &[None, None]).await;
+    let taken = w.names_taken("landing-web-2");
+    until_started(&w, &log, 1).await;
+    w.until(async || {
+        w.tick_stacked().await;
+        w.finding("failing:web").await.is_some()
+    })
+    .await;
+    std::fs::remove_dir_all(&taken).unwrap();
+    let merge = dir.join("merge");
+    let hook = w.dir.join("repos/web/.git/hooks/pre-merge-commit");
+    std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
+    std::fs::write(&hook, format!("#!/bin/sh\n{}\n", w.holds(&merge))).unwrap();
+    std::fs::set_permissions(&hook, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    w.ticks_to(&merge.join("started")).await;
+    w.tick_fetched().await;
+    assert!(w.finding("failing:web").await.is_some(), "it stands while its next try runs");
+    std::fs::write(merge.join("release"), "").unwrap();
+    bounded("the next try ending", w.app.landing_motion(Some("web")).until_stacked()).await;
+    let t = w.tick_alone().await;
+    assert!(t.failed.is_empty(), "{:?}", t.failed);
+    assert!(!logged(&log).iter().any(|l| l == "end f1 "), "#1's gate runs still: {:?}", logged(&log));
+    assert_eq!(w.finding("failing:web").await, None, "its next try worked");
+    hold(&dir, 1, false);
+}
+
 /// A landing's stacking, its merge onto the top of its stack, runs beside the ticks: while git
 /// holds the merge (a hook that waits), the next tick runs its other steps, its landings' pass
 /// under a second, and stacks nothing; the tick after the merge ended stacks it and asks for its

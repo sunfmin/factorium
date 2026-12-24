@@ -114,6 +114,8 @@ pub(crate) struct Pass {
     pub lines: Vec<Value>,
     /// Each checkout's move that failed, and why: the pass went on without it.
     pub failed: Vec<Failed>,
+    /// Each checkout a stacking or push of which ended well.
+    pub stacked: Vec<String>,
     /// Each checkout's fetch, with its ms.
     pub fetched: Vec<Fetched>,
     /// Each move, and each part of the pass around them, that took [`MOVE_KEPT_MS`] or more, with its ms, in order.
@@ -137,14 +139,14 @@ impl App {
         }
         self.rejoin_releases(checkouts, &mut flights).await?;
         Box::pin(self.advance_flights(live, &mut moves, &mut flights, settings)).await?;
-        let landed = Box::pin(self.landings(checkouts, live, &mut flights.failed, &mut moves, settings)).await?;
+        let landed = Box::pin(self.landings(checkouts, live, &mut flights, &mut moves, settings)).await?;
         for c in checkouts.iter().filter(|c| !self.fetching(&c.name)) {
             self.carry_due(c, live, &mut flights, &mut moves, settings).await?;
             flights.lines.extend(follow_base(c, &self.host.git(&c.path), &c.fetched_base()));
             moves.ended(&format!("following the base of {}", c.name), self.now());
         }
         let moves = moves.all.into_iter().filter(|m| m.ms >= MOVE_KEPT_MS).collect();
-        Ok(Pass { landed, lines: flights.lines, failed: flights.failed, fetched, moves })
+        Ok(Pass { landed, lines: flights.lines, failed: flights.failed, stacked: flights.stacked, fetched, moves })
     }
 
     /// What `c`'s line holds and what the app sees of it, its workers among `live`, for the line
