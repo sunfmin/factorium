@@ -2702,6 +2702,15 @@
       "function": "read_state (closure)",
       "hash": "7b4beb51fd7cac4b",
       "reason": "App::state goes through factum::Engine::state, which deserializes stored snapshots and events into A::State first and refuses unreadable state as store (scenarios/state.rs) before returning Value to read_state; bad_state is only a defensive fallback against a serde round-trip mismatch and cannot be triggered through App."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/factorium/src/main.rs",
+      "start": 84,
+      "end": 85,
+      "function": "main",
+      "hash": "d726f5a0e887415a",
+      "reason": "cli::manual() is a compiled-in manual already verified valid by agent_help::check in the test suite; cli::manual().clap() cannot fail on a valid build, so this JSON refusal fallback in main cannot be triggered by any test without breaking the manual."
     }
   ],
   "kept_mutants": [
