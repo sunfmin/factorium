@@ -1,0 +1,39 @@
+{
+  "tip": "dbb815e58a3b33ffdc03d859a1e23d130d7f4cb9",
+  "from": "64c7118e0428a505b06568af03f5e337489103e2",
+  "pool": 10,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/domain/src/heavy.rs:358:9: replace Entry::answers with ()",
+        "outcome": "killed",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/domain/src/heavy.rs:1171:70: replace == with != in <impl Aggregate for Heavy>::evolve",
+        "outcome": "killed",
+        "at": "14:70"
+      },
+      {
+        "name": "crates/domain/src/heavy.rs:359:60: replace != with == in Entry::answers",
+        "outcome": "killed",
+        "at": "3:60"
+      },
+      {
+        "name": "crates/domain/src/heavy.rs:1165:35: delete ! in <impl Aggregate for Heavy>::evolve",
+        "outcome": "killed",
+        "at": "8:35"
+      },
+      {
+        "name": "crates/domain/src/heavy.rs:359:48: replace || with && in Entry::answers",
+        "outcome": "killed",
+        "at": "3:48"
+      }
+    ]
+  },
+  "failing_unmutated": {
+    "rust": [
+      "factorium::scenarios::work_dirs::a_step_that_reads_target_release_after_cargo_build_release_passes_in_a_landings_work_dir"
+    ]
+  }
+}
