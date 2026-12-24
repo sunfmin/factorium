@@ -346,7 +346,7 @@ impl App {
         let dir = std::path::PathBuf::from(&layer.dir);
         self.work_dir_asked(&dir);
         let here = self.host.git(&c.path).at(&dir);
-        let at = At::Beside { rev: &layer.merged, bound_at: None, lands: Some(layer.worker) };
+        let at = At::Beside { rev: &layer.merged, bound_at: None, lands: Some(&layer) };
         match self.gate(&c.name, &here, at, Gating::Fast, settings).await? {
             Took::Beside(run) => {
                 let landing = Landing { checkout: c.name.clone(), layer };

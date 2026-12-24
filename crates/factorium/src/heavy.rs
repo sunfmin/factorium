@@ -18,7 +18,7 @@ use factorium_domain::heavy::{
 use factorium_domain::settings::{Settings, Time};
 use factorium_domain::worker::{Status, Workers};
 use factorium_domain::{memguard, tracker, watch::Found};
-use factorium_host::{PLACE, Priority, Ran};
+use factorium_host::{MERGED_ONTO, PLACE, Priority, Ran};
 use factum::Uuid;
 
 use crate::beside::Work;
@@ -138,6 +138,11 @@ impl<'a> Job<'a> {
     /// The job, its cost learned as the command `costs_as`.
     pub(crate) fn costs_as(self, costs_as: String) -> Self {
         Job { costs_as, ..self }
+    }
+    /// The job, told the commit `on` its landing was merged onto.
+    pub(crate) fn merged_onto(mut self, on: &str) -> Self {
+        self.env.push((MERGED_ONTO.into(), on.into()));
+        self
     }
     fn new(
         asker: Asker,

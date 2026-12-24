@@ -7,6 +7,7 @@ use factorium_domain::declared::{Gates, Gating, Kind, Ran as GateRan, RecordGate
 use factorium_domain::heavy::{self, Loads};
 use factorium_domain::named;
 use factorium_domain::settings::Settings;
+use factorium_domain::stack::Layer;
 use factorium_host::{Git, Ran};
 use factum::Uuid;
 use std::collections::BTreeSet;
@@ -21,9 +22,9 @@ pub(crate) enum At<'a> {
     /// it is for falls due however busy.
     Commit { rev: &'a str, bound_at: Option<i64> },
     /// A commit of the line's clone the daemon gates beside its ticks, for the
-    /// landing of `lands` if it is one: it asks once per tick, and the tick that finds it ended
-    /// records how it ran ([`App::gate_ran`]).
-    Beside { rev: &'a str, bound_at: Option<i64>, lands: Option<Uuid> },
+    /// landing `lands` if it is one, its gate told what that merged onto: it asks once per tick,
+    /// and the tick that finds it ended records how it ran ([`App::gate_ran`]).
+    Beside { rev: &'a str, bound_at: Option<i64>, lands: Option<&'a Layer> },
     /// A worker's worktree as it stands, waiting its turn. A dirty one is
     /// run but not recorded: its tree is no commit's.
     Worktree { worker: Uuid, number: u64 },
@@ -104,11 +105,14 @@ impl App {
             At::Commit { bound_at, .. } => (job(line(bound_at), gate.label(checkout)), Turn::Wait),
             At::Beside { bound_at, lands, .. } => {
                 let turn = Turn::Beside { key: Some(record_key(checkout, &tree, kind)), yields: false };
-                let asker = match lands {
-                    Some(worker) => heavy::Asker::Landing { checkout: checkout_.clone(), worker, bound_at },
-                    None => line(bound_at),
+                let job = match lands {
+                    Some(l) => {
+                        let asker = heavy::Asker::Landing { checkout: checkout_.clone(), worker: l.worker, bound_at };
+                        job(asker, gate.label(checkout)).merged_onto(&l.on)
+                    }
+                    None => job(line(bound_at), gate.label(checkout)),
                 };
-                (job(asker, gate.label(checkout)), turn)
+                (job, turn)
             }
             At::Worktree { worker, number } => {
                 let asker = heavy::Asker::Worker { worker: Some(worker), gate: true };

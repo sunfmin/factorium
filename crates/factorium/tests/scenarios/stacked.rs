@@ -31,6 +31,7 @@ async fn all_done_with(w: &World, dir: &Path, extra: &[Option<&str>], more: &str
     let held = w.holds(&dir.join("h$k"));
     let gate = format!(
         "k=$(ls f[0-9]* | wc -l | tr -d ' '); f=$(ls f[0-9]* | tr '\\\\n' ' '); echo \\\"start $f\\\" >> {log}; \
+         echo \\\"$f$FACTORIUM_MERGED_ONTO\\\" >> {d}/onto; \
          if [ -d {d}/h$k ]; then ({held}) || exit 1; fi; [ -e RED ] && exit 1; echo \\\"end $f\\\" >> {log}"
     );
     w.checkout("web").await;
@@ -262,6 +263,8 @@ async fn the_second_of_three_red_the_first_lands_and_the_third_is_gated_again_wi
     assert!(files(&w, &one).contains("f1"), "{}", files(&w, &one));
     assert!(!files(&w, three).contains("RED") && !files(&w, three).contains("f2"), "{}", files(&w, three));
     assert!(logged(&log).contains(&"start f1 f3 ".to_string()), "gated again on T+A+C: {:?}", logged(&log));
+    let onto = logged(&dir.join("onto"));
+    assert!(onto.contains(&format!("f1 f3 {one}")), "and told #1's merge as what it is on: {onto:?}");
     // Held still, #3's first gate ran on only were it not ended as #3 left the stack: once
     // every landing task ended, the next tick reads it, and none is left beside the ticks.
     bounded("web's landing tasks ending", w.app.landing_motion(Some("web")).ended()).await;
@@ -269,6 +272,72 @@ async fn the_second_of_three_red_the_first_lands_and_the_third_is_gated_again_wi
     w.tick_alone().await;
     assert!(!w.app.moves_run(), "#3's first gate is ended with its layer");
     assert!(!logged(&log).contains(&"end f1 f2 f3 ".to_string()), "{:?}", logged(&log));
+}
+
+/// Two stacked, each gate writing what it is told it was merged onto: the first the proving tip,
+/// the second the first's merge. The first lands as an amended commit, its record regenerated, so
+/// the second is merged again and its gate told that commit. A promotion's gate is told none,
+/// whatever the environment factorium itself runs in holds.
+#[tokio::test]
+async fn a_stacked_gate_is_told_what_it_was_merged_onto_again_once_merged_again_and_a_promotions_is_told_none() {
+    let w = World::new();
+    w.two_at_work().await;
+    let (onto, first, second) = (w.dir.join("onto"), w.dir.join("first"), w.dir.join("second"));
+    let says = |who: &str| format!("echo \"{who} ${{FACTORIUM_MERGED_ONTO-none}}\" >> {}", onto.display());
+    let fast = format!(
+        "if [ -e two.txt ]; then {} && ({}); else {} && ({}); fi && git log -1 --format=%P > rec/gen.json",
+        says("second"),
+        w.holds(&second),
+        says("first"),
+        w.holds(&first)
+    );
+    let toml = format!("[gate]\nfast = {fast:?}\nslow = {:?}\nregenerated = [\"rec/*.json\"]\n", says("promotion"));
+    w.land_by_hand("web", "factorium.toml", &toml);
+    std::fs::create_dir_all(w.dir.join("by-hand/rec")).unwrap();
+    w.land_by_hand("web", "rec/gen.json", "start\n");
+    let tip = w.remote_tip("web", "proving");
+    let wk = w.worker_on("web", 1).await;
+    std::fs::create_dir_all(crate::fixture::worktree(&wk).join("rec")).unwrap();
+    w.done(&wk, "rec/gen.json", "mine\n").await;
+    w.advance(1);
+    w.done(&w.worker_on("web", 2).await, "two.txt", "x").await;
+
+    let told = |who: &str| -> Vec<String> {
+        logged(&onto).iter().filter_map(|l| l.strip_prefix(&format!("{who} "))).map(str::to_string).collect()
+    };
+    w.tick_stacked().await;
+    w.until(async || told("first").len() + told("second").len() == 2).await;
+    let merge = stack_of(&w, "web#1").await["merge"].as_str().unwrap().to_string();
+    assert_eq!(told("first"), [tip.as_str()], "the lowest, the proving tip");
+    assert_eq!(told("second").len(), 1);
+    assert!(told("second")[0].starts_with(&merge), "the one above, the merge below it, {merge}: {:?}", told("second"));
+
+    std::fs::write(first.join("release"), "").unwrap();
+    until_running(&w, 1).await;
+    ticks_until(&w, 1).await;
+    let landed = w.remote_tip("web", "proving");
+    assert!(!landed.starts_with(&merge), "#1 landed amended");
+    let again = async {
+        while told("second").len() < 2 {
+            w.advance(1);
+            w.tick_alone().await;
+            tokio::time::sleep(LOOK).await;
+        }
+    };
+    bounded("#2's gate on its new merge", again).await;
+    assert_eq!(told("second")[1], landed, "merged again, the new tip");
+
+    std::fs::write(second.join("release"), "").unwrap();
+    ticks_until(&w, 1).await;
+    bounded("the promotion's gate", async {
+        while told("promotion").is_empty() {
+            w.advance(1);
+            w.tick_alone().await;
+            tokio::time::sleep(LOOK).await;
+        }
+    })
+    .await;
+    assert!(told("promotion").iter().all(|on| on == "none"), "it holds no one change: {:?}", told("promotion"));
 }
 
 /// Two stacked, the upper green first: one push lands both. Its run is the line's kept trace
