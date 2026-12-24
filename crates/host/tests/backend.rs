@@ -110,7 +110,7 @@ const SERVER: &str = r#"#!/usr/bin/perl
 use POSIX;
 my %a = @ARGV[2 .. $#ARGV];
 my $pid = fork;
-if (!$pid) { setsid; chdir $a{"--dir"}; open STDOUT, ">/dev/null"; exec "/bin/sh", "-c", $a{"--command"} }
+if (!$pid) { setsid; chdir $a{"--dir"}; open STDOUT, ">/dev/null"; open STDERR, ">/dev/null"; exec "/bin/sh", "-c", $a{"--command"} }
 $SIG{TERM} = sub { kill "HUP", -$pid; print '{"exit_code":null,"timed_out":false,"output":""}'; exit 143 };
 waitpid $pid, 0;
 my $code = $? & 127 ? "null" : $? >> 8;
