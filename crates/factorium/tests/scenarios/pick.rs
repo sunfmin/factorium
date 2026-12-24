@@ -7,6 +7,7 @@
 
 use factorium::host::Host;
 use factorium_harness::{Asked, Harness};
+use factorium_host::fork::Alone as _;
 use serde_json::{Value, json};
 
 use crate::fixture::{World, id, refused, worktree};
@@ -58,7 +59,7 @@ fn slimfit_takes(next: &str) {
     assert!(!commands.is_empty(), "no slimfit command in {next}");
     for command in commands {
         let line = format!("{command} --help");
-        let out = std::process::Command::new("sh").args(["-c", &line]).output().unwrap();
+        let out = std::process::Command::new("sh").args(["-c", &line]).output_alone().unwrap();
         let said = String::from_utf8_lossy(&out.stdout);
         assert!(out.status.success(), "slimfit refuses `{line}`: {said}{}", String::from_utf8_lossy(&out.stderr));
     }

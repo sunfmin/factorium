@@ -18,7 +18,7 @@ use std::time::{Duration, SystemTime};
 use factorium_domain::tmp::{Entry, maker};
 
 use crate::shell::Programs;
-use crate::{Host, procs};
+use crate::{Host, Lock, procs};
 
 /// How long `lsof` may take to list the run user's open files: 1 s on a host of 1,600
 /// processes, 60 s on a loaded one (2026-12-15).
@@ -161,7 +161,7 @@ const TRIES: [Duration; 4] =
 /// even after PID reuse. [`Scratch::left`] finds what drop could not remove.
 pub struct Scratch {
     dir: PathBuf,
-    _held: File,
+    _held: Lock,
 }
 
 impl Scratch {
@@ -193,7 +193,7 @@ impl Scratch {
 
     /// The lock on `dir`, if it is a run's directory whose maker is gone: whoever moves or removes it
     /// holds that meanwhile.
-    pub fn left(dir: &Path) -> Option<File> {
+    pub fn left(dir: &Path) -> Option<Lock> {
         let number = |s: &str| s.parse::<u64>().is_ok();
         let (pid, n) = dir.file_name()?.to_str()?.split_once('-')?;
         (number(pid) && number(n)).then(|| lock(dir))?
@@ -224,9 +224,11 @@ impl Drop for Scratch {
 }
 
 /// The lock on `dir`, if no other holds it and it is still there.
-fn lock(dir: &Path) -> Option<File> {
+fn lock(dir: &Path) -> Option<Lock> {
     let held = File::open(dir).ok()?;
-    (held.try_lock().is_ok() && dir.exists()).then_some(held)
+    held.try_lock().ok()?;
+    let held = Lock(held);
+    dir.exists().then_some(held)
 }
 
 /// Gives their owner back every right on `dir` and the directories under it, links not followed.

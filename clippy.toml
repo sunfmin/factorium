@@ -4,4 +4,7 @@
 # copy of its own.
 disallowed-methods = [
     { path = "std::os::unix::process::CommandExt::exec", reason = "use factorium_host::procs::exec: std's exec swaps the process's environ while other threads read it" },
+    { path = "std::process::Command::spawn", reason = "use factorium_host::fork::Alone::spawn_alone: a program another thread starts meanwhile keeps this one's pipes" },
+    { path = "std::process::Command::output", reason = "use factorium_host::fork::Alone::output_alone, as for spawn" },
+    { path = "std::process::Command::status", reason = "use factorium_host::fork::Alone::status_alone, as for spawn" },
 ]

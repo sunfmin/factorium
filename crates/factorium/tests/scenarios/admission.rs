@@ -2,6 +2,7 @@
 //! disk floor: decided from the host's readings alone.
 
 use crate::fixture::WorkerCommands;
+use factorium_host::fork::Alone as _;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 
@@ -683,7 +684,7 @@ async fn a_stdin_reader_stuck_in_a_worker_s_shell_is_ended_and_its_worker_told_w
     let mut shell = std::process::Command::new("/bin/sh")
         .args(["-c", "cat >/dev/null; echo ran > \"$0\"; exit 0", rest.to_str().unwrap()])
         .stdin(std::process::Stdio::from(std::os::fd::OwnedFd::from(theirs)))
-        .spawn()
+        .spawn_alone()
         .unwrap();
     let cat = loop {
         let all = factorium::host::procs::parents();

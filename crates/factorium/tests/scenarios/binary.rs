@@ -2,6 +2,7 @@
 //! the database is where the environment says, and the guard keeps each
 //! session to its own commands.
 
+use factorium_host::fork::Alone as _;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -55,7 +56,7 @@ fn the_owner_alone_marks_an_issue_urgent_by_an_edit_and_files_one_ahead() {
         let worker = bin(&dir)
             .args(["worker", "file", "web", "Now", "--body-file", "-", mark])
             .env("FACTORIUM_WORKER", "1")
-            .output()
+            .output_alone()
             .unwrap();
         let said = String::from_utf8_lossy(&worker.stderr);
         assert_eq!(worker.status.code(), Some(2), "{said}");
@@ -130,7 +131,7 @@ fn the_cli_records_in_the_xdg_database_and_answers_json() {
     assert_eq!(run(&dir, &["checkout", "list"]).1[0]["idle_off"], json!(true));
     let on = run(&dir, &["checkout", "edit", "web", "--idle", "--no-role"]).1;
     assert_eq!((on["idle_off"].clone(), on["role"].clone()), (json!(false), json!(null)), "{on}");
-    let bare = bin(&dir).args(["checkout", "edit", "web"]).output().unwrap();
+    let bare = bin(&dir).args(["checkout", "edit", "web"]).output_alone().unwrap();
     assert!(!bare.status.success(), "an edit names what it changes");
     let (ok, settings) = run(&dir, &["settings", "silent_bound"]);
     assert!(ok);
@@ -284,7 +285,7 @@ fn the_cli_records_in_the_xdg_database_and_answers_json() {
     assert_eq!((mixed["waits"][0]["why"].clone(), mixed["reason"].clone()), (json!("schema"), json!("ask")), "{mixed}");
     let alone = bin(&dir)
         .args(["issue", "add", "web", "x", "--body-file", "body", "--why", "nothing to wait for"])
-        .output()
+        .output_alone()
         .unwrap();
     assert!(!alone.status.success(), "a why names a wait");
     let blocked = issue(&["block", "web", "2", "--by", "1", "--why", "needs its schema", APART[0], APART[1]]);
@@ -356,7 +357,7 @@ fn issue_wait_exits_with_where_its_issues_ended() {
     assert!(run(&dir, &["issue", "close", "web", "2", "--reason", "not needed"]).0);
     assert!(run(&dir, &["issue", "add", "web", "Open", "--body-file", "body"]).0);
     let waited = |args: &[&str]| {
-        let out = bin(&dir).args(["issue", "wait", "web"]).args(args).output().unwrap();
+        let out = bin(&dir).args(["issue", "wait", "web"]).args(args).output_alone().unwrap();
         let answer: Value = serde_json::from_slice(&out.stdout).unwrap();
         (out.status.code(), answer["outcome"].as_str().unwrap_or_default().to_string())
     };
@@ -465,7 +466,7 @@ fn a_worker_runs_only_worker_commands_and_only_the_watch_runs_watch_commands() {
     assert_eq!(answer["error"]["code"], "no_text", "{answer}");
     let mut cmd = bin(&dir);
     cmd.args(["worker", "comment"]).env("FACTORIUM_WORKER", WORKER);
-    let mut child = cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+    let mut child = cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).spawn_alone().unwrap();
     child.stdin.take().unwrap().write_all(b"before 12.3s, after 4.1s").unwrap();
     let out = child.wait_with_output().unwrap();
     let answer: Value = serde_json::from_slice(&out.stdout).unwrap();
@@ -554,7 +555,7 @@ fn the_guard_hook_refuses_a_worker_an_owner_command_and_a_push() {
         if let Some((name, value)) = role {
             cmd.env(name, value);
         }
-        let mut child = cmd.spawn().unwrap();
+        let mut child = cmd.spawn_alone().unwrap();
         let payload = json!({ "tool_name": tool, "tool_input": { "command": line } });
         child.stdin.take().unwrap().write_all(payload.to_string().as_bytes()).unwrap();
         child.wait().unwrap().code()
@@ -677,7 +678,7 @@ fn guard_shell_in(dir: &Path, line: &str, role: Option<(&str, &str)>) -> (Option
         .stdout(Stdio::null())
         .stderr(Stdio::piped());
     cmd.env_remove("FACTORIUM_WORKER").env_remove("FACTORIUM_WATCH").envs(role);
-    let mut child = cmd.spawn().unwrap();
+    let mut child = cmd.spawn_alone().unwrap();
     let payload = json!({ "tool_name": "Bash", "tool_input": { "command": line } });
     child.stdin.take().unwrap().write_all(payload.to_string().as_bytes()).unwrap();
     let out = child.wait_with_output().unwrap();
@@ -841,7 +842,7 @@ fn the_guard_hook_refuses_a_tool_call_it_cannot_read() {
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
             .stderr(Stdio::piped())
-            .spawn()
+            .spawn_alone()
             .unwrap();
         child.stdin.take().unwrap().write_all(payload.as_bytes()).unwrap();
         let out = child.wait_with_output().unwrap();
@@ -901,7 +902,7 @@ fn a_body_from_a_file_or_stdin_comes_back_byte_for_byte() {
     let stdin_body = format!("{body}from stdin\n");
     let mut cmd = bin(&dir);
     cmd.args(["issue", "edit", "web", "1", "--body-file", "-"]);
-    let mut child = cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+    let mut child = cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).spawn_alone().unwrap();
     child.stdin.take().unwrap().write_all(stdin_body.as_bytes()).unwrap();
     assert!(child.wait_with_output().unwrap().status.success());
     let (_, shown) = run(&dir, &["issue", "show", "web", "1"]);
@@ -909,12 +910,15 @@ fn a_body_from_a_file_or_stdin_comes_back_byte_for_byte() {
 
     let both = bin(&dir)
         .args(["issue", "edit", "web", "1", "--body", "x", "--body-file", file.to_str().unwrap()])
-        .output()
+        .output_alone()
         .unwrap();
     assert!(!both.status.success());
     // A body empty or only whitespace is refused, from stdin as from --body.
-    let empty =
-        bin(&dir).args(["issue", "add", "web", "Empty", "--body-file", "-"]).stdin(Stdio::null()).output().unwrap();
+    let empty = bin(&dir)
+        .args(["issue", "add", "web", "Empty", "--body-file", "-"])
+        .stdin(Stdio::null())
+        .output_alone()
+        .unwrap();
     let answer: Value = serde_json::from_slice(&empty.stdout).unwrap();
     assert_eq!((empty.status.success(), answer["error"]["code"].clone()), (false, json!("no_body")), "{answer}");
     std::fs::write(dir.0.join("blank"), "  ").unwrap();
@@ -931,9 +935,9 @@ fn a_body_from_a_file_or_stdin_comes_back_byte_for_byte() {
 fn read_plist(dir: &Dir, xml: &str) -> Value {
     let file = dir.0.join("agent.plist");
     std::fs::write(&file, xml).unwrap();
-    let lint = Command::new("plutil").arg("-lint").arg(&file).output().unwrap();
+    let lint = Command::new("plutil").arg("-lint").arg(&file).output_alone().unwrap();
     assert!(lint.status.success(), "{}", String::from_utf8_lossy(&lint.stdout));
-    let out = Command::new("plutil").args(["-convert", "json", "-o", "-"]).arg(&file).output().unwrap();
+    let out = Command::new("plutil").args(["-convert", "json", "-o", "-"]).arg(&file).output_alone().unwrap();
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
     serde_json::from_slice(&out.stdout).unwrap()
 }
@@ -961,7 +965,7 @@ fn the_service_definition_is_a_launchd_agent_that_runs_the_daemon_with_its_path(
     for (key, _) in PROXIES {
         cmd.env_remove(key);
     }
-    let out = cmd.env("PATH", &path).env("HOME", home).args(["service", "show"]).output().unwrap();
+    let out = cmd.env("PATH", &path).env("HOME", home).args(["service", "show"]).output_alone().unwrap();
     let shown: Value = serde_json::from_slice(&out.stdout).unwrap();
     assert!(out.status.success(), "{shown}");
     assert_eq!(shown["file"], format!("{home}/Library/LaunchAgents/com.github.sunfmin.factorium.plist"));
@@ -985,7 +989,7 @@ fn the_service_definition_is_a_launchd_agent_that_runs_the_daemon_with_its_path(
     let agent = dir.0.join("home/Library/LaunchAgents/com.github.sunfmin.factorium.plist");
     assert!(agent.exists());
     // Installed, launchd not holding it: the next command tries to load it, and says how it went.
-    let out = self::bin(&dir).args(["checkout", "list"]).output().unwrap();
+    let out = self::bin(&dir).args(["checkout", "list"]).output_alone().unwrap();
     assert!(out.status.success(), "the command still answers");
     let said = String::from_utf8_lossy(&out.stderr);
     assert!(said.contains("loading it failed") && said.contains("bootstrap"), "{said}");
@@ -1058,7 +1062,7 @@ print encode_json({exit_code => $code, timed_out => JSON::PP::false, output => $
 #[test]
 fn a_program_runs_a_heavy_command_with_its_exit_code_and_reads_the_queues_depth() {
     let dir = program_dir();
-    let out = bin(&dir).args(["heavy", "run", "--", "sh", "-c", "echo $1; exit 3", "-", "a b"]).output().unwrap();
+    let out = bin(&dir).args(["heavy", "run", "--", "sh", "-c", "echo $1; exit 3", "-", "a b"]).output_alone().unwrap();
     let ran: Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(out.status.code(), Some(3), "{ran}");
     assert_eq!(ran["tail"], "a b", "its words as given: {ran}");
@@ -1076,7 +1080,7 @@ fn a_program_runs_a_heavy_command_with_its_exit_code_and_reads_the_queues_depth(
 #[test]
 fn a_command_ended_by_a_signal_exits_one() {
     let dir = program_dir();
-    let out = bin(&dir).args(["heavy", "run", "--", "exec", "sh", "-c", "kill -TERM $$"]).output().unwrap();
+    let out = bin(&dir).args(["heavy", "run", "--", "exec", "sh", "-c", "kill -TERM $$"]).output_alone().unwrap();
     let ran: Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(ran["ok"], false, "{ran}");
     assert_eq!(ran.get("code"), Some(&Value::Null), "{ran}");
@@ -1093,7 +1097,7 @@ async fn a_command_cut_short_exits_one_even_when_it_catches_term_and_exits_zero(
     let held = bin(&dir)
         .args(["worker", "exclusive", "--", "exec", "perl", "-e", line])
         .stdout(Stdio::piped())
-        .spawn()
+        .spawn_alone()
         .unwrap();
     crate::fixture::until_file(&dir.0.join("ready")).await;
     assert!(run(&dir, &["worker", "exclusive", "--", "true"]).0);
@@ -1132,7 +1136,7 @@ fn a_heavy_command_whose_process_died_holds_nothing_up() {
     // `running` once its last process is the one left waiting on the fifo.
     let line = "perl -e 'alarm 20; open my $f, \">\", \"running\"; print $f $$; close $f; exec @ARGV' cat go";
     held.args(["worker", "exclusive", "--", "sh", "-c", line]).current_dir(&dir.0);
-    let mut held = held.stdout(Stdio::null()).spawn().unwrap();
+    let mut held = held.stdout(Stdio::null()).spawn_alone().unwrap();
     let running = dir.0.join("running");
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
     // Killed once it noted its command's session, so the kill finds it at
@@ -1154,7 +1158,7 @@ fn a_heavy_command_whose_process_died_holds_nothing_up() {
     let pid = std::fs::read_to_string(&running).unwrap();
     let left = format!("case $(ps -o stat= -p {pid}) in ''|Z*) ;; *) exit 1 ;; esac");
     next.args(["worker", "exclusive", "--", "sh", "-c", &left]);
-    let mut next = next.stdout(Stdio::null()).spawn().unwrap();
+    let mut next = next.stdout(Stdio::null()).spawn_alone().unwrap();
     let ended = loop {
         if let Some(status) = next.try_wait().unwrap() {
             break Some(status);
@@ -1193,7 +1197,7 @@ fn a_waiter_that_gave_up_and_asks_again_starts_before_one_queued_after_it() {
     let ask = |line: &str| {
         let mut cmd = bin(&dir);
         cmd.args(["heavy", "run", "--", "sh", "-c", line]).current_dir(&dir.0).stdout(Stdio::null());
-        cmd.spawn().unwrap()
+        cmd.spawn_alone().unwrap()
     };
     // It holds the queue until the fifo is written.
     let mut held = ask("perl -e 'alarm 20; open my $f, \">\", \"running\"; exec @ARGV' cat go");
@@ -1250,10 +1254,10 @@ impl Daemon {
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
             .process_group(0)
-            .spawn()
+            .spawn_alone()
             .unwrap();
         let group = i32::try_from(watch.id()).unwrap();
-        let child = cmd.process_group(group).spawn();
+        let child = cmd.process_group(group).spawn_alone();
         Daemon { child: child.unwrap(), watch }
     }
 
@@ -1301,7 +1305,7 @@ impl Drop for Daemon {
 /// Whether a process `pid` lives, or (`-pgid`) any of group `pgid`, as
 /// `kill -0` sees it.
 fn alive(pid: &str) -> bool {
-    Command::new("kill").args(["-0", "--", pid]).stderr(Stdio::null()).status().unwrap().success()
+    Command::new("kill").args(["-0", "--", pid]).stderr(Stdio::null()).status_alone().unwrap().success()
 }
 
 /// Waits until none of `pids` (a group's as `-<group>`) is alive, each told to end already: one
@@ -1348,7 +1352,7 @@ fn counting_ps(dir: &Dir) {
 
 /// The children of process `parent` that are zombies, as `ps` lists them.
 fn zombies_of(parent: u32) -> Vec<u32> {
-    let out = Command::new("/bin/ps").args(["-ax", "-o", "pid=,ppid=,stat="]).output().unwrap();
+    let out = Command::new("/bin/ps").args(["-ax", "-o", "pid=,ppid=,stat="]).output_alone().unwrap();
     String::from_utf8_lossy(&out.stdout)
         .lines()
         .filter_map(|l| {
@@ -1398,7 +1402,7 @@ fn a_daemon_reaps_the_children_it_inherits_and_raises_its_soft_open_files_limit(
     let want = files(&std::fs::read_to_string(dir.0.join("hard")).unwrap());
     #[cfg(target_os = "macos")]
     let want = {
-        let cap = Command::new("/usr/sbin/sysctl").args(["-n", "kern.maxfilesperproc"]).output().unwrap();
+        let cap = Command::new("/usr/sbin/sysctl").args(["-n", "kern.maxfilesperproc"]).output_alone().unwrap();
         assert!(cap.status.success(), "{cap:?}");
         want.min(files(std::str::from_utf8(&cap.stdout).unwrap()))
     };
@@ -1452,7 +1456,7 @@ fn a_daemon_sent_sigint_between_ticks_ends_in_order() {
     // whichever a loaded host makes it, it ends after that one tick.
     let mut daemon = ticking(&dir);
     until_tick(&dir, &mut daemon, 1);
-    assert!(Command::new("kill").args(["-INT", &daemon.id().to_string()]).status().unwrap().success());
+    assert!(Command::new("kill").args(["-INT", &daemon.id().to_string()]).status_alone().unwrap().success());
     let out = ended_in_order(&dir, daemon);
     let said: Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(said["stopped"], true, "{said}");
@@ -1483,7 +1487,7 @@ fn the_daemon_looks_for_the_programs_of_stablehand_s_commands_on_its_path_at_its
     let script = format!("#!/bin/sh\ncase \"$1 $2\" in 'command show') echo '{commands}' ;; *) exit 1 ;; esac\n");
     std::fs::write(stubs.join("stablehand"), script).unwrap();
     // The kit keeps no commands: they are stablehand's.
-    let refused = bin(&dir).args(["kit", "set", "claude-code=claude"]).output().unwrap();
+    let refused = bin(&dir).args(["kit", "set", "claude-code=claude"]).output_alone().unwrap();
     let said = String::from_utf8_lossy(&refused.stderr);
     assert!(!refused.status.success() && said.contains("unrecognized subcommand 'set'"), "{said}");
     assert_eq!(run(&dir, &["kit", "show"]).1, serde_json::json!({ "pins": {} }));
@@ -1542,7 +1546,7 @@ fn installed(dir: &Dir, version: &str) -> PathBuf {
 
 /// The command a process runs, as `ps` says it.
 fn command_of(pid: u32) -> String {
-    let out = Command::new("ps").args(["-o", "command=", "-p", &pid.to_string()]).output().unwrap();
+    let out = Command::new("ps").args(["-o", "command=", "-p", &pid.to_string()]).output_alone().unwrap();
     String::from_utf8_lossy(&out.stdout).trim().to_string()
 }
 
@@ -1604,7 +1608,7 @@ fn a_daemon_that_runs_a_newly_installed_binary_keeps_its_lock_and_a_second_is_re
 
 /// What `issue add` says on stderr, its issue added.
 fn issue_add_says(dir: &Dir, title: &str) -> String {
-    let out = bin(dir).args(["issue", "add", "web", title, "--body-file", "body"]).output().unwrap();
+    let out = bin(dir).args(["issue", "add", "web", title, "--body-file", "body"]).output_alone().unwrap();
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stdout));
     String::from_utf8_lossy(&out.stderr).into_owned()
 }
@@ -1733,7 +1737,7 @@ fn a_test_killed_outright_leaves_no_daemon_behind() {
         .env(KILLED_DIR, &dir.0)
         .stdout(Stdio::null())
         .stderr(Stdio::null())
-        .spawn()
+        .spawn_alone()
         .unwrap();
     let started = dir.0.join("started");
     // No deadline for its start, as for `until_tick`: a loaded host is slow.
@@ -1793,7 +1797,7 @@ fn a_move_goes_through_a_pipe_of_the_three_commands_and_a_broken_pipe_closes_not
     }
     // One host is both ends of the pipe, so take files it here as web#3.
     let piped = |line: &str| {
-        let out = in_shell(&dir, line).output().unwrap();
+        let out = in_shell(&dir, line).output_alone().unwrap();
         let text = String::from_utf8(out.stdout).unwrap();
         (out.status.success(), serde_json::from_str::<Value>(&text).unwrap_or_else(|e| panic!("{e}: {text:?}")))
     };

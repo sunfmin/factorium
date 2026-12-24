@@ -2,6 +2,7 @@
 //! about. What holds of every harness is in `harnesses.rs`.
 
 use factorium_harness::Harness;
+use factorium_host::fork::Alone as _;
 
 use crate::fixture::{CLAUDE, SHELL, UP, World, id, quoted_word, refused, worker};
 use crate::fixture::{write_session, write_session_in};
@@ -48,7 +49,7 @@ fn run_guard(wk: &serde_json::Value, guard: &str, payload: serde_json::Value) ->
         .env("FACTORIUM_WORKER", id(wk).to_string())
         .stdin(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
-        .spawn()
+        .spawn_alone()
         .unwrap();
     child.stdin.take().unwrap().write_all(payload.to_string().as_bytes()).unwrap();
     let out = child.wait_with_output().unwrap();
@@ -193,7 +194,7 @@ async fn a_dsh_worker_starts_on_its_kept_files_with_its_brief_first_and_its_prog
     // The line runs: the program is started with the guard's patch, the
     // worktree as its workspace and the brief as its first prompt, which
     // answers its first run; `dsh` is found beside it.
-    let out = std::process::Command::new("sh").args(["-c", &term.line]).output().unwrap();
+    let out = std::process::Command::new("sh").args(["-c", &term.line]).output_alone().unwrap();
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
     let said = std::fs::read_to_string(&ran).unwrap();
     let said: Vec<&str> = said.lines().collect();
@@ -207,7 +208,7 @@ async fn a_dsh_worker_starts_on_its_kept_files_with_its_brief_first_and_its_prog
     // Without its guard plugin, no session.
     std::fs::remove_file(home.join("factorium.mjs")).unwrap();
     std::fs::remove_file(&ran).unwrap();
-    assert!(!std::process::Command::new("sh").args(["-c", &term.line]).status().unwrap().success());
+    assert!(!std::process::Command::new("sh").args(["-c", &term.line]).status_alone().unwrap().success());
     assert!(!ran.exists(), "no guard plugin, no session");
 }
 
@@ -673,7 +674,7 @@ async fn agy_keeps_its_own_unlocked_default_keychain_across_starts() {
     let key = home.canonicalize().unwrap().join("Library/Keychains/login.keychain-db");
     let key = key.to_str().unwrap();
     let security = |args: &[&str]| {
-        let out = std::process::Command::new("/usr/bin/security").env("HOME", &home).args(args).output().unwrap();
+        let out = std::process::Command::new("/usr/bin/security").env("HOME", &home).args(args).output_alone().unwrap();
         let said = String::from_utf8([out.stdout, out.stderr].concat()).unwrap();
         assert!(out.status.success(), "{args:?}: {said}");
         said.trim().to_string()
@@ -720,7 +721,7 @@ fn agy_hook(command: &str, home: &std::path::Path, env: &[(&str, String)], paylo
         .envs(env.iter().map(|(k, v)| (k, v)))
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
-        .spawn()
+        .spawn_alone()
         .unwrap();
     child.stdin.take().unwrap().write_all(payload.as_bytes()).unwrap();
     let out = child.wait_with_output().unwrap();
@@ -830,7 +831,7 @@ async fn an_agy_worker_s_kept_hooks_report_to_orca_with_the_host_user_s_home() {
         .args(["-c", &format!("{zshenv}\nprintf '%s\\n%s' \"$HOME\" \"$PATH\"")])
         .env("HOME", &home)
         .env("PATH", "/session/bin:/usr/bin:/bin")
-        .output()
+        .output_alone()
         .unwrap();
     let said = String::from_utf8_lossy(&shell.stdout);
     let (said_home, path) = said.split_once('\n').unwrap();

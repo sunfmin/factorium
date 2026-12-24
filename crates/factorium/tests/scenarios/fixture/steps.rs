@@ -2,6 +2,7 @@
 //! done, a worker lands, two workers keep a checkout busy, a picker is
 //! asked.
 
+use factorium_host::fork::Alone as _;
 use std::path::PathBuf;
 
 use factorium::{Answer, Tick};
@@ -106,7 +107,8 @@ impl World {
 
 /// This process's nice value: what a command run at its priority has.
 pub fn own_nice() -> i32 {
-    let out = std::process::Command::new("ps").args(["-o", "ni=", "-p", &std::process::id().to_string()]).output();
+    let out =
+        std::process::Command::new("ps").args(["-o", "ni=", "-p", &std::process::id().to_string()]).output_alone();
     String::from_utf8(out.unwrap().stdout).unwrap().trim().parse().unwrap()
 }
 

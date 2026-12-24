@@ -10,6 +10,7 @@ pub mod backend;
 pub mod brew;
 pub mod clock;
 pub mod follow;
+pub mod fork;
 pub mod git;
 pub mod lightbox;
 pub mod memguard;
@@ -28,6 +29,7 @@ pub use backend::{
 pub use brew::Brew;
 pub use clock::{Clock, ManualClock, SystemClock};
 pub use follow::{Followed, Printed};
+pub use fork::Lock;
 pub use git::{Git, Lag, NoMerge};
 pub use lightbox::Lightbox;
 pub use memguard::Memguard;
@@ -42,7 +44,9 @@ pub use tmp::{Scratch, TMPDIR};
 /// and let go at once, never taken over a holder; a file not there is not held.
 pub fn held(path: &std::path::Path) -> bool {
     let Ok(f) = std::fs::File::open(path) else { return false };
-    matches!(f.try_lock_shared(), Err(std::fs::TryLockError::WouldBlock))
+    let tried = f.try_lock_shared();
+    let _tried = Lock(f);
+    matches!(tried, Err(std::fs::TryLockError::WouldBlock))
 }
 
 /// What the app asks of the machine beyond git and the shell.

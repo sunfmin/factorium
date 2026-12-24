@@ -2,6 +2,7 @@
 //! change naming what it is of as the other answers do, and a read's
 //! cursor to follow on from, through the built binary.
 
+use factorium_host::fork::Alone as _;
 use std::io::{BufRead, BufReader};
 use std::process::Stdio;
 use std::time::Duration;
@@ -68,7 +69,7 @@ fn a_cursor_factorium_did_not_hand_out_is_refused_with_its_fix() {
     assert_eq!((ok, refused["error"]["code"].clone()), (false, json!("bad_cursor")), "{refused}");
     assert!(refused["error"]["message"].as_str().unwrap().contains("changes --limit 0"), "{refused}");
     // A stream's refusal is one line of it, as each of its events is.
-    let out = bin(&dir).args(["changes", "--follow", "--since", "garbage"]).output().unwrap();
+    let out = bin(&dir).args(["changes", "--follow", "--since", "garbage"]).output_alone().unwrap();
     let text = String::from_utf8(out.stdout).unwrap();
     assert_eq!((out.status.success(), text.lines().count()), (false, 1), "{text}");
     assert_eq!(serde_json::from_str::<Value>(&text).unwrap()["error"]["code"], json!("bad_cursor"), "{text}");
@@ -95,7 +96,7 @@ fn changes_follow_streams_a_change_as_it_commits_and_ends_quietly_when_its_reade
         .args(["changes", "--follow", "--kind", "issue"])
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
-        .spawn()
+        .spawn_alone()
         .unwrap();
     let (tx, rx) = std::sync::mpsc::channel();
     let mut lines = BufReader::new(follow.stdout.take().unwrap());

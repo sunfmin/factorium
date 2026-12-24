@@ -1,5 +1,6 @@
 //! The host's CPU ticks and shared temporary directory.
 
+use factorium_host::fork::Alone as _;
 use std::time::{Duration, Instant};
 
 use factorium_host::reading::Ticks;
@@ -43,7 +44,7 @@ fn the_shared_temporary_directory_is_the_hosts() {
 fn the_machine_looks_for_programs_where_path_does() {
     let dirs = factorium_host::Machine::new(std::env::temp_dir()).path();
     let found = dirs.iter().map(|d| d.join("sh")).find(|p| p.is_file()).expect("sh is on PATH");
-    let said = std::process::Command::new("which").arg("sh").output().unwrap();
+    let said = std::process::Command::new("which").arg("sh").output_alone().unwrap();
     assert_eq!(found.as_os_str().to_str(), Some(String::from_utf8_lossy(&said.stdout).trim()));
 }
 

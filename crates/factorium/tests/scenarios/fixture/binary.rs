@@ -1,5 +1,6 @@
 //! The built binary, run on a database and a home of its own.
 
+use factorium_host::fork::Alone as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -29,7 +30,7 @@ pub fn sh(dir: &Path, line: &str) {
         .env("GIT_AUTHOR_EMAIL", "t@t")
         .env("GIT_COMMITTER_NAME", "t")
         .env("GIT_COMMITTER_EMAIL", "t@t")
-        .status()
+        .status_alone()
         .unwrap();
     assert!(ok.success(), "{line}");
 }
@@ -73,7 +74,7 @@ pub fn run_with(dir: &Dir, env: &[(&str, &str)], args: &[&str]) -> (bool, Value)
     for (k, v) in env {
         cmd.env(k, v);
     }
-    let out = cmd.output().unwrap();
+    let out = cmd.output_alone().unwrap();
     let text = String::from_utf8(out.stdout).unwrap();
     let json = serde_json::from_str(&text).unwrap_or_else(|e| panic!("not JSON ({e}): {text:?}"));
     (out.status.success(), json)

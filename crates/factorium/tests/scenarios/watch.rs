@@ -3,6 +3,7 @@
 
 use factorium::host::Clock;
 use factorium_harness::RULES;
+use factorium_host::fork::Alone as _;
 use serde_json::json;
 
 use crate::fixture::{BackendCall, CLAUDE, World, id, worker};
@@ -205,7 +206,7 @@ async fn the_worker_and_the_watch_start_alike_each_as_its_role() {
         let parts: Vec<&str> = line.splitn(3, " && ").collect();
         let file = parts[0].strip_prefix(". ").unwrap().trim_matches('\'').to_string();
         let shell = format!("{} && {} && printenv CLAUDE_CODE_OAUTH_TOKEN", parts[0], parts[1]);
-        let out = std::process::Command::new("sh").args(["-c", &shell]).output().unwrap();
+        let out = std::process::Command::new("sh").args(["-c", &shell]).output_alone().unwrap();
         assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "sk-ant-very-secret", "{role}");
         assert!(!std::path::Path::new(&file).exists(), "{role}");
     }

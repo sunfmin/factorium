@@ -9,6 +9,8 @@ use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use crate::fork::Alone;
+
 /// What a followed program printed since last asked, a line each, by stream.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Printed {
@@ -39,7 +41,7 @@ pub fn start(program: &str, args: &[&str]) -> Box<dyn Followed> {
     let printed = Arc::new(Mutex::new(Printed::default()));
     let mut cmd = Command::new(program);
     cmd.args(args).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
-    let child = match cmd.spawn() {
+    let child = match cmd.spawn_alone() {
         Ok(mut child) => {
             read(child.stdout.take(), printed.clone(), |p| &mut p.out);
             read(child.stderr.take(), printed.clone(), |p| &mut p.err);

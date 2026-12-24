@@ -1,6 +1,7 @@
 //! The real programs, as the daemon looks for those of stablehand's commands at its start: a
 //! file that may be run, found by its path or by its name on `PATH`.
 
+use factorium_host::fork::Alone as _;
 use std::os::unix::fs::PermissionsExt;
 
 use factorium_host::shell::{Priority, Programs, System, run};
@@ -142,7 +143,7 @@ fn alive_answers_for_live_processes_and_another_user_s_and_not_for_a_reaped_one(
     use factorium_host::procs::alive;
     assert!(alive(std::process::id()), "this process");
     assert!(alive(1), "pid 1, not ours to signal");
-    let mut child = std::process::Command::new("true").spawn().unwrap();
+    let mut child = std::process::Command::new("true").spawn_alone().unwrap();
     let pid = child.id();
     child.wait().unwrap();
     assert!(!alive(pid), "a reaped child is gone");

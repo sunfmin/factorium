@@ -2,6 +2,7 @@
 //! while kept, and owned by the image after it only if the descriptor it is
 //! handed is open on that very file.
 
+use factorium_host::fork::Alone as _;
 use std::os::fd::IntoRawFd;
 
 use factorium_host::procs::{inherited, kept_across_exec};
@@ -12,7 +13,7 @@ fn open_in_a_child(fd: i32) -> bool {
     std::process::Command::new("sh")
         .args(["-c", &probe])
         .stderr(std::process::Stdio::null())
-        .status()
+        .status_alone()
         .unwrap()
         .success()
 }

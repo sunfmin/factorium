@@ -42,7 +42,7 @@ use std::sync::Mutex;
 use factorium_domain::checkout::Checkout;
 use factorium_domain::declared;
 use factorium_domain::watch::Found;
-use factorium_host::{Changes, Git, Listed};
+use factorium_host::{Changes, Git, Listed, Lock};
 use serde_json::{Value, json};
 
 use crate::beside::{Task, Work};
@@ -166,7 +166,7 @@ impl Dirs {
     /// The backend chooses the actual path, including any numbered suffix. Lock its placement
     /// file across processes for all slots of this checkout and kind. Removals share the lock
     /// so one slow removal never holds up another slot's end. Creation needs it exclusively.
-    fn placement(&self, kind: LineDir, checkout: &str, removing: bool) -> Answer<File> {
+    fn placement(&self, kind: LineDir, checkout: &str, removing: bool) -> Answer<Lock> {
         let path = self.data.made_in(kind, checkout);
         let failed = |e| Refusal::new("work_dir", format!("{}: {e}", path.display()));
         let file = std::fs::create_dir_all(self.data.line(kind))
@@ -183,7 +183,7 @@ impl Dirs {
                 TryLockError::Error(e) => failed(e),
             })?;
         }
-        Ok(file)
+        Ok(Lock(file))
     }
 
     /// The work dir of `c`'s job of `kind`, `label` naming it after the kind
@@ -306,7 +306,7 @@ impl Dirs {
         kind: LineDir,
         checkout: &str,
         dir: &Path,
-        placement: Answer<File>,
+        placement: Answer<Lock>,
         parts: Parts<'_>,
     ) -> Ending {
         HELD.lock().unwrap().remove(dir);
@@ -355,7 +355,7 @@ impl Dirs {
     /// through the backend now. A work dir's `placement` stays locked for a removal by path
     /// until the backend returns ([`Ending::finish`]). Its uncommitted `changes` go with it, or
     /// hold it, as the backend's removal is told.
-    fn aside(&self, dir: &Path, placement: Option<File>, changes: Changes) -> Ending {
+    fn aside(&self, dir: &Path, placement: Option<Lock>, changes: Changes) -> Ending {
         let backend = self.host.backend(&self.backend);
         let listed = backend.worktrees().map(|l| l.into_iter().find(|l| l.path == dir));
         let identity = listed.ok().flatten().map(|l| l.identity).filter(|i| !i.is_empty());
@@ -381,7 +381,7 @@ enum Ending {
     /// Renamed to `trash`, its files there; the backend lists it at its path, as `identity`, until it
     /// is removed, its uncommitted `changes` with it or holding it. No identity: only its files are
     /// left, a failed delete's.
-    Aside { backend: String, identity: Option<String>, placement: Option<File>, trash: PathBuf, changes: Changes },
+    Aside { backend: String, identity: Option<String>, placement: Option<Lock>, trash: PathBuf, changes: Changes },
 }
 
 impl Ending {

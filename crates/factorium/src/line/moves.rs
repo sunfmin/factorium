@@ -31,7 +31,7 @@ use crate::daemon::contained;
 use crate::data::Data;
 use crate::gate::At;
 use crate::heavy::{Done, Running, StepsRun, Took, Turn};
-use crate::lock::{self, Taken};
+use crate::lock::{self, Lock, Taken};
 use crate::workdir::Parts;
 use crate::{Answer, App, LineDir};
 
@@ -55,7 +55,7 @@ struct Ticket {
 
     holder: String,
     phase: Option<(Phase, i64)>,
-    lock: std::fs::File,
+    lock: Lock,
 }
 
 /// What a move's lock says past its holder's line: its phase and since when.
@@ -75,8 +75,9 @@ impl Ticket {
         let said = serde_json::to_string(&Locked { phase, since: now }).unwrap_or_default();
         let _ = self
             .lock
+            .0
             .set_len(0)
-            .and_then(|()| self.lock.write_all_at(format!("{}\n{said}", self.holder).as_bytes(), 0));
+            .and_then(|()| self.lock.0.write_all_at(format!("{}\n{said}", self.holder).as_bytes(), 0));
     }
 }
 

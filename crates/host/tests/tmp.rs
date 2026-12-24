@@ -1,6 +1,7 @@
 //! What a run left in a shared temporary directory, and who holds its entries, as the real
 //! `lsof` lists them.
 
+use factorium_host::fork::Alone as _;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::time::Duration;
@@ -22,7 +23,7 @@ fn an_entry_is_held_by_the_process_that_works_in_it_or_has_a_file_under_it_open(
         std::fs::create_dir(dir.join(name)).unwrap();
     }
     // It works in its entry until its stdin closes, as this test ends however it does.
-    let mut works = Command::new("cat").current_dir(dir.join("worked-in")).stdin(Stdio::piped()).spawn().unwrap();
+    let mut works = Command::new("cat").current_dir(dir.join("worked-in")).stdin(Stdio::piped()).spawn_alone().unwrap();
     let open = std::fs::File::create(dir.join("open-under/f")).unwrap();
 
     let mut held = Machine::new(dir.clone()).holders(&dir).expect("the real lsof's answer");

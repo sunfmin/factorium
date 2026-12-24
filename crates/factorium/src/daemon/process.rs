@@ -9,9 +9,10 @@ use factorium_domain::daemon::{self, Start, StartDaemon};
 use factorium_domain::heavy::NoteSwapDrain;
 use factorium_domain::settings::{Settings, Time};
 use factorium_domain::watch::Found;
+use factorium_host::fork::Alone;
 use serde_json::{Value, json};
 
-use crate::lock::{self, Taken};
+use crate::lock::{self, Lock, Taken};
 use crate::{Answer, App, Refusal};
 
 /// The descriptor a daemon hands the binary it runs in its place, open on
@@ -92,7 +93,8 @@ impl App {
         let me = std::process::id().to_string();
         // Held already if this process ran a newly installed binary as the
         // same pid: the lock came through the exec.
-        let inherited = handed.and_then(|fd| crate::host::procs::inherited(fd, &pid)).filter(|f| f.try_lock().is_ok());
+        let inherited =
+            handed.and_then(|fd| crate::host::procs::inherited(fd, &pid)).filter(|f| f.try_lock().is_ok()).map(Lock);
         let held = match inherited.map_or_else(|| lock::take(&pid, &me), Ok) {
             Ok(held) => held,
             Err(Taken::Held(said)) => {
@@ -121,7 +123,7 @@ impl App {
                 Err(e) => eprintln!("tick: {e}"),
             }
             if let Some(binary) = self.after(&ticked) {
-                self.exec(&binary, &held).await;
+                self.exec(&binary, &held.0).await;
             }
             ticks += 1;
             let every = self
@@ -258,7 +260,7 @@ impl App {
         let mut answer = if let Some(service) = self.service_loaded() {
             self.service_stop(&service)?
         } else if let Some(n) = self.daemon_pid() {
-            let _ = std::process::Command::new("kill").arg(n.to_string()).status();
+            let _ = std::process::Command::new("kill").arg(n.to_string()).status_alone();
             json!({ "stopped": true, "pid": n })
         } else {
             // Only once its lock is ours: a daemon that has it and has not

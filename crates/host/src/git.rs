@@ -13,6 +13,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use factorium_domain::mutants;
 
 use crate::Clock;
+use crate::fork::Alone;
 
 /// Origin's version tags, as [`Git::fetch_all`] fetches them into [`ORIGIN_TAGS`]: there, and
 /// not over this repo's own tags, so a fetch never drops a tag a cut has made and not yet pushed.
@@ -29,7 +30,7 @@ const TRACKING_LOCK: &str = "factorium-fetch.lock";
 fn binary() -> &'static Path {
     static BINARY: OnceLock<PathBuf> = OnceLock::new();
     BINARY.get_or_init(|| {
-        let out = Command::new("git").arg("--exec-path").stdin(Stdio::null()).output();
+        let out = Command::new("git").arg("--exec-path").stdin(Stdio::null()).output_alone();
         let dir =
             out.ok().filter(|o| o.status.success()).map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string());
         dir.map(|d| Path::new(&d).join("git")).filter(|p| p.is_file()).unwrap_or_else(|| PathBuf::from("git"))
@@ -155,8 +156,8 @@ impl Git {
                 }
             }
             git.args(args).current_dir(&self.dir).env("GIT_TERMINAL_PROMPT", "0");
-            let Some(input) = input else { return git.stdin(Stdio::null()).output() };
-            let mut child = git.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
+            let Some(input) = input else { return git.stdin(Stdio::null()).output_alone() };
+            let mut child = git.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn_alone()?;
             let mut stdin = child.stdin.take().expect("piped");
             // Fed beside the read, so a full stdout never stalls the feed.
             std::thread::scope(|s| {

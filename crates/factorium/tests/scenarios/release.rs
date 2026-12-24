@@ -3,6 +3,7 @@
 //! copy of the script, with `cargo` stubbed to answer Cargo.toml's version
 //! and to log what it was asked.
 
+use factorium_host::fork::Alone as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -35,7 +36,7 @@ fn build(dir: &Path, tag: &str) -> Output {
         .args(["packaging/release.sh", "build", tag, "out"])
         .current_dir(dir)
         .env("PATH", path)
-        .output()
+        .output_alone()
         .unwrap()
 }
 
@@ -59,7 +60,7 @@ fn build_at_a_tag_only_checks_cargo_toml_says_its_version() {
 /// `packaging/release-test.sh <case>`, which holds the fakes (gh, cargo, origin) and asserts it.
 fn release_test(case: &str) {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let out = Command::new("sh").args(["packaging/release-test.sh", case]).current_dir(&root).output().unwrap();
+    let out = Command::new("sh").args(["packaging/release-test.sh", case]).current_dir(&root).output_alone().unwrap();
     let said = String::from_utf8_lossy(&out.stderr);
     assert!(out.status.success(), "{said}");
     assert!(String::from_utf8_lossy(&out.stdout).contains(&format!("release-test {case}: ok")), "{said}");

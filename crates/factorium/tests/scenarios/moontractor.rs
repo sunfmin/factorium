@@ -1,5 +1,6 @@
 //! Owner submissions run in a fresh process each time, on the fake sender's store.
 
+use factorium_host::fork::Alone as _;
 use std::io::Write;
 use std::process::Stdio;
 
@@ -15,7 +16,7 @@ fn call(w: &World, args: &[&str], input: &str) -> Value {
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
-        .spawn()
+        .spawn_alone()
         .unwrap();
     let _ = child.stdin.take().unwrap().write_all(input.as_bytes());
     let out = child.wait_with_output().unwrap();
@@ -84,7 +85,7 @@ async fn a_lost_answer_leaves_one_plain_card_and_one_owner_reply() {
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
-        .spawn()
+        .spawn_alone()
         .unwrap();
     drop(child.stdout.take());
     child.stdin.take().unwrap().write_all(alert.to_string().as_bytes()).unwrap();
@@ -212,7 +213,8 @@ async fn invalid_input_never_reaches_the_queue() {
     assert_eq!(w.app.moontractor_submit(exact.as_bytes()).await.unwrap()["status"], "queued");
     for role in ["FACTORIUM_WATCH", "FACTORIUM_WORKER"] {
         let dir = Dir::new();
-        let out = bin(&dir).env("FACTORIUM_DB", &w.db).env(role, "1").args(["moontractor", "submit"]).output().unwrap();
+        let out =
+            bin(&dir).env("FACTORIUM_DB", &w.db).env(role, "1").args(["moontractor", "submit"]).output_alone().unwrap();
         assert_eq!(serde_json::from_slice::<Value>(&out.stdout).unwrap()["error"]["code"], "guarded");
     }
 }
