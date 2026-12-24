@@ -15,6 +15,7 @@ hour later; stopping its turn to give it loses the work of that turn.
   with who wrote it (`owner`, `worker <id>`, `watch`, `factorium`) and when.
   A worker's `escalate`, and the text of `watch tell` and `watch restart`,
   become comments when they are typed, delivered or not.
+- The owner's comment keeps the agent conversation its command ran in, read from its environment; `by` stays `owner`. None kept is read as a person's.
 - `issue comment` records the comment and reaches the live worker on the issue at once, through its outbox (ADR 0027), never stopping its running turn.
 - Each reaches the worker at most once: the line `tell` or `restart` types is its delivery, nothing types it again, and a worker's own escalation is typed back at no one. Comments factorium writes itself (start-over's) are typed at no one.
   One exception: a comment still queued when `worker done` is refused is shown in that refusal, and factorium never types it again; its harness, which holds it already, may still give it to the session once the turn ends.

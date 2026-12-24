@@ -60,6 +60,10 @@ pub fn bin(dir: &Dir) -> Command {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_factorium"));
     cmd.env("XDG_DATA_HOME", dir.0.join("data")).env_remove("FACTORIUM_DB").env("PATH", path);
     cmd.env("HOME", dir.0.join("home")).env_remove("FACTORIUM_WORKER").env_remove("FACTORIUM_WATCH");
+    // Nor in an agent's conversation, whichever the tests themselves run in.
+    for name in ["CODEX_THREAD_ID", "CLAUDE_CODE_SESSION_ID", "ANTIGRAVITY_CONVERSATION_ID"] {
+        cmd.env_remove(name);
+    }
     // In `dir`, beside a file `body` an issue's body is read from (`--body-file body`).
     std::fs::write(dir.0.join("body"), "body").unwrap();
     cmd.current_dir(&dir.0);

@@ -90,7 +90,10 @@ async fn a_worker_s_own_comment_is_kept_and_changes_nothing_else() {
     assert_eq!(said_back["commented"], true);
     let by = format!("worker {}", id(&wk));
     let at = 1_800_000_000_000_i64 + 60_000;
-    assert_eq!(w.comments("web", 1).await, [json!({ "text": "before 12.3s, after 4.1s", "by": by, "at": at })]);
+    assert_eq!(
+        w.comments("web", 1).await,
+        [json!({ "text": "before 12.3s, after 4.1s", "by": by, "at": at, "conversation": null })]
+    );
     assert_eq!(crate::fixture::worker(&w.app).await["status"], "working");
     assert!(w.app.worker_comment(id(&wk), "  ").await.is_err(), "an empty record is refused");
     w.advance(5);
@@ -131,7 +134,7 @@ async fn what_the_watch_restarts_a_worker_with_is_kept_on_its_issue_and_typed_on
     let at = 1_800_000_000_000_i64 + 60_000;
     assert_eq!(
         w.comments("web", 1).await,
-        [json!({ "text": "which API version?", "by": by, "at": at })],
+        [json!({ "text": "which API version?", "by": by, "at": at, "conversation": null })],
         "the escalation is recorded"
     );
     assert_eq!(w.terminal(handle).sent.len(), before, "not typed back at it");
@@ -172,7 +175,7 @@ async fn a_comment_kept_before_authors_were_kept_still_reads() {
     assert_eq!(shown["undelivered"], json!(null), "nothing failed: no one to tell");
     assert_eq!(
         shown["comments"],
-        json!([{ "text": "use the v2 API", "by": "owner", "at": 1_800_000_000_000_i64 }]),
+        json!([{ "text": "use the v2 API", "by": "owner", "at": 1_800_000_000_000_i64, "conversation": null }]),
         "new comment has author and time"
     );
 
@@ -182,8 +185,8 @@ async fn a_comment_kept_before_authors_were_kept_still_reads() {
     assert_eq!(
         shown["comments"],
         json!([
-            { "text": "use the v2 API", "by": "owner", "at": null },
-            { "text": "Started over: attempt 1's worktree was discarded", "by": "factorium", "at": null },
+            { "text": "use the v2 API", "by": "owner", "at": null, "conversation": null },
+            { "text": "Started over: attempt 1's worktree was discarded", "by": "factorium", "at": null, "conversation": null },
         ]),
         "old comments recover authors without inventing times"
     );

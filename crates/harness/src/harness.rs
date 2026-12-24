@@ -44,6 +44,9 @@ trait Kind {
     const ASKS_MIDWAY: &'static [Dialog];
     /// The variables that switch it, each set to 1.
     const ENVIRONMENT: &'static [&'static str];
+    /// The variable that gives its tools' processes their conversation's id;
+    /// `None`: none is known.
+    const CONVERSATION: Option<&'static str>;
     /// The hook exit code that refuses a call: it is not made, and the
     /// hook's stderr is shown to the session.
     const REFUSED: u8;
@@ -281,6 +284,17 @@ impl Harness {
     /// Every harness, in the order they are listed.
     pub fn all() -> &'static [Harness] {
         ALL
+    }
+
+    /// The conversation a process runs in, by its environment `env`: its
+    /// harness and id. Where one harness was started from another's tool it
+    /// holds both ids and does not say which is the inner: the last of the
+    /// list that names one is taken.
+    pub fn conversation(env: impl Fn(&str) -> Option<String>) -> Option<(Harness, String)> {
+        ALL.iter().rev().find_map(|&harness| {
+            let id = env(each!(harness, |K| K::CONVERSATION)?)?;
+            (!id.is_empty()).then_some((harness, id))
+        })
     }
 
     /// The launch command a `given` command (the one stablehand keeps for

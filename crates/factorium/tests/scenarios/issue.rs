@@ -51,7 +51,8 @@ fn the_last_wait_for_a_person_names_when_and_who() {
     assert_eq!(history.filed_at, 5);
     assert_eq!(history.closed_at(), None);
 
-    let commented = IssueEvent::IssueCommented { text: "x".into(), by: Author::Owner, at: None, decided: None };
+    let commented =
+        IssueEvent::IssueCommented { text: "x".into(), by: Author::Owner, at: None, conversation: None, decided: None };
     assert_eq!(asked([(opened(true), 1, owner), (commented, 2, watch)]), Some((1, Asker::Added)));
     assert_eq!(asked([(opened(true), 1, owner), (IssueEvent::IssueReadied, 2, owner)]), None);
 }

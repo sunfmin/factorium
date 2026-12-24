@@ -36,7 +36,7 @@ const BRIEF_TEXT: usize = 300;
 
 /// A comment as an issue's answer shows it.
 fn note(c: &Note) -> serde_json::Value {
-    let mut shown = json!({ "text": c.text, "by": c.by.to_string(), "at": c.at });
+    let mut shown = json!({ "text": c.text, "by": c.by.to_string(), "at": c.at, "conversation": c.conversation });
     if let Some(id) = c.decided {
         shown["decided"] = json!(decided::name(id));
     }
@@ -616,7 +616,8 @@ impl App {
     async fn note_to(&self, checkout: &str, number: u64, by: Author, text: &str, to: Option<To>) -> Answer<()> {
         let record = decided::in_comment(text).is_some();
         let decided = self.give_numbers(usize::from(record)).await?.first().copied();
-        let comment = Comment { checkout: checkout.into(), number, text: text.into(), by, decided, to };
+        let conversation = self.conversation.clone().filter(|_| by == Author::Owner);
+        let comment = Comment { checkout: checkout.into(), number, text: text.into(), by, conversation, decided, to };
         self.submit::<CommentIssue>(comment).await
     }
 
