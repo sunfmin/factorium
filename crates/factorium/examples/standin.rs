@@ -91,6 +91,14 @@ impl Programs for Side {
     ) -> SessionRan {
         match &self.0 {
             Some(fake) => fake.run_session(program, args, limit, started, stop),
+            None if program == "stablehand" => {
+                let path =
+                    format!("PATH={}:{}", self.1.join("bin").display(), std::env::var("PATH").unwrap_or_default());
+                let books = format!("STABLEHAND_CONFIG_DIR={}", self.1.join(".stablehand").display());
+                let full: Vec<&str> =
+                    [books.as_str(), path.as_str(), program].into_iter().chain(args.iter().copied()).collect();
+                System.run_session("env", &full, limit, started, stop)
+            }
             None => System.run_session(program, args, limit, started, stop),
         }
     }

@@ -12,10 +12,10 @@ use std::time::Duration;
 use factorium_domain::decided::{Labeled, chosen, labeled};
 use factorium_domain::goal::{Cause, News, Stuck, Told};
 use factorium_domain::issue::Status;
-use factorium_domain::notice::briefing::{Briefing, Reason};
 use factorium_domain::notice::{
     Act, Ask, Digest, Entry, Human, Inbox, Look, New, Notice, Outcome, Sent, Shown, Tell, Waiting,
 };
+use factorium_domain::notice::{Briefing, BriefingReason};
 use factorium_domain::settings::{Settings, Text};
 use factorium_domain::when;
 use factorium_host::{Followed, Programs};
@@ -286,9 +286,9 @@ impl Feishu<'_> {
             Notice::Moontractor(b) => {
                 let title = match b {
                     Briefing::Digest { .. } => "今日变化",
-                    Briefing::Alert { reason: Reason::Action, .. } => "需要你决定或处理",
-                    Briefing::Alert { reason: Reason::Imminent, .. } => "风险或期限临近",
-                    Briefing::Alert { reason: Reason::Requested, .. } => "你要求的提醒",
+                    Briefing::Alert { reason: BriefingReason::Action, .. } => "需要你决定或处理",
+                    Briefing::Alert { reason: BriefingReason::Imminent, .. } => "风险或期限临近",
+                    Briefing::Alert { reason: BriefingReason::Requested, .. } => "你要求的提醒",
                 };
                 let items = b.uncovered().map(|text| json!({"tag":"div","text":{"tag":"plain_text","content":text}}));
                 card(header(&format!("Moon Tractor · {title}"), &b.key(), "blue"), items.collect())

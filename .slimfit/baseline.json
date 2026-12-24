@@ -2358,6 +2358,84 @@
       "test": "factorium::scenarios_worker::kept::doctor_leaves_an_open_issue_s_worktrees_and_discard_refuses_them",
       "hash": "313814071239a4b7",
       "reason": "Asserts doctor ignores a live worker's worktree, discard refuses it as not_orphaned, and both older-attempt and unknown-issue orphans are named, discarded, and commented; the other test checks an undone start with unread tip."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::cut_no_room::a_cut_with_no_room_past_its_bound_is_a_finding_of_its_tries_and_since_and_is_tried_on",
+      "hash": "2c75626709293b91",
+      "reason": "Tests cut wait exiting 75 and cut_room_bound threshold (no finding at 120m, finding at 121m naming tries/since/output, clears on try 5); three_times tests steps exiting 75 succeeding on try 4 with no finding ever opened, conflicting setups."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::cut_no_room::a_cut_with_no_room_three_times_waits_longer_each_time_and_is_made_with_no_finding",
+      "hash": "cbd5ae7c91abb728",
+      "reason": "Tests exponential backoff (15/30/60m) for three consecutive exit-75 retries, cuts_waiting fields, empty heavy/moving/restart_held, promote refusal, and clean v0.1.0 cut with zero watch rounds; fails_otherwise exits 7 and never succeeds, conflicting setups."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::cut_no_room::a_cut_that_fails_otherwise_after_no_room_is_tried_once_more_and_is_then_a_finding",
+      "hash": "cd94dd8ebc58c45c",
+      "reason": "Tests interleaving exit-75 no-room retries with exit-7 step failures (clearing cuts_waiting, resetting no-room tries, failing permanently on second real failure with both errors); line's readback test never exits 75 and tags v0.1.1 externally, conflicting setups."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::beside::a_promotions_gate_red_on_a_program_another_brew_installed_as_it_ran_runs_again_and_promotes",
+      "hash": "b36c4a617cde4e72",
+      "reason": "Tests another brew holding the formula lock while unlinking tool (both ending before and after red judgement) causing retry and promotion with zero PromotionRed; other_test has no brew lock and asserts PromotionRed==1, conflicting setups."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::beside::a_newer_version_linked_while_the_daemon_drains_for_a_swap_does_not_start_its_hold_over",
+      "hash": "84cc02d51c0cf49f",
+      "reason": "Tests linking a newer 0.1.1 while draining for 0.1.0 (hold does not restart, proof holds swap, orphan worktree kept during drain, swaps to 0.1.1); other_test relinks 0.0.9 to cancel drain and resume stacking, conflicting setups."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::work_dirs::a_landing_whose_path_a_leftover_takes_is_stacked_in_the_same_tick_at_another_number",
+      "hash": "67c7090e8640c4b1",
+      "reason": "Tests non-ignored leftover notes.txt left intact at landing-web while #2 stacks and lands at landing-web-1-2 in the same tick; other_test plants only git-ignored files and asserts the sweep deletes them, conflicting setups."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::work_dirs::a_disk_short_over_several_ticks_has_each_cache_deleted_once_and_a_running_gate_s_left",
+      "hash": "67a924ca5eca1443",
+      "reason": "Tests short-disk reclamation across 3 ticks deleting each Promotion/Cut cache once while keeping the running gate's target/new; other_test checks work-dir naming and mid-job backend switching without short disk or extra caches, folding would mix unrelated behaviours."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::work_dirs::a_tick_leaves_a_promotion_whose_work_dir_the_backend_still_holds_to_a_later_one",
+      "hash": "577ec58a8ed01a95",
+      "reason": "Tests shared lock on Promotion made_in path causing a tick to defer promotion cleanly without failure until lock drops; finish's push test holds git push via pre-receive hook and never locks promotion work dirs, conflicting setups."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::stacked::the_gates_stacked_on_a_red_one_end_beside_the_ticks_their_work_dirs_let_be_until_then",
+      "hash": "4279504465712f0f",
+      "reason": "Tests #1 red with backend.hold_ends() verifying ticks do not wait for stopping gates, #2/#3 restack and land while old work dirs stay intact, then old work dirs are removed once ends finish; other_test makes #2 red with #1 landing and never holds backend ends, conflicting setups."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::stacked::an_urgent_landing_that_conflicts_with_a_running_one_leaves_the_waiting_gate_its_place",
+      "hash": "3034b579555c37cd",
+      "reason": "Tests urgent #3 conflicting with running #1 while #2 waits for MAC above #1, verifying #2 keeps its stack and heavy queue place without repeated restacking; other_test has two workers resolving a conflict by committing on #2's branch, conflicting setups."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::tmp_left::an_entry_a_live_process_outside_the_gate_holds_is_not_its_leftover_and_one_its_own_daemon_holds_is",
+      "hash": "aeaf691f9b51f4b4",
+      "reason": "Tests live external shell holding a tmp entry (not leftover) vs a background daemon spawned inside the gate holding it (leftover) using real processes and holders hook; other_test tests pid-in-name without holders, conflicting setups."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::tmp_left::an_entry_whose_maker_ends_while_the_holders_are_read_is_no_leftover_and_one_ended_before_is",
+      "hash": "e8099b5c523cce6a",
+      "reason": "Tests a pid-named entry whose maker is alive as the gate ends and exits mid-holders read (not leftover) vs dead before gate end (leftover); other_test never clears running inside holders or charges a dead pid-in-name entry, conflicting setups."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::tmp_left::an_entrys_maker_is_the_pid_its_name_carries",
+      "hash": "e8615e8f6e58b80a",
+      "reason": "Pure unit test (7ms) asserting maker() boundary cases (valid pid, non-numeric, empty segment, leading pid, u32 overflow) that other_test never exercises; merging into a 2s async scenario saves 7ms while hiding maker() parsing failures."
     }
   ],
   "kept_files": [
@@ -2664,6 +2742,30 @@
       "commits_90d": 51,
       "commits_total": 51,
       "reason": "Cohesive watch facade behind four entry points (look_if_due, look_failed, watch_next, watch_report) hiding session supervision, readiness checks, outbox delivery, reach persistence, and direct outage briefing. Churn reflects watch reliability rules landing in one home with no shallow pass-throughs."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/host/src/shell.rs",
+      "prod_lines": 350,
+      "commits_90d": 32,
+      "commits_total": 32,
+      "reason": "Deep module behind a narrow process-execution seam (run, end, end_left, rejoin, Programs/System, Launchctl) hiding POSIX setsid session isolation, nice priority, wait4/rusage CPU accounting, TERM->GRACE->KILL tree signalling with PID-reuse protection, kept-run file capture across exec swaps, and piped stdin/stdout/stderr draining. Its churn is process-execution features landing in one home; splitting would expose private session primitives. All tests use the public API."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/harness/src/harness/codex.rs",
+      "prod_lines": 311,
+      "commits_90d": 28,
+      "commits_total": 28,
+      "reason": "Single-harness implementation behind pub(super) struct Codex implementing Kind (the one seam in harness.rs), with zero other public items. Shared JSONL, cwd, brief, store, and turn logic already lives in session.rs, store.rs, brief.rs, and turn.rs; codex.rs encapsulates Codex-specific CLI flags, hook/trust config, stop screens, session parsing, headless codex exec parsing, and token accounting. Churn is Codex CLI/protocol updates landing in their one home."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/factorium/src/session/outbox.rs",
+      "prod_lines": 300,
+      "commits_90d": 31,
+      "commits_total": 31,
+      "reason": "Cohesive session-delivery module behind tell/give/hand_brief/retry_held/flush_beside/typed_beside/outbox_of and comment-visibility helpers, hiding message formatting, parallel scoped flushing, beside-the-ticks typing serialization, brief-file appending when held, engine-limit holds, queued-turn grace confirmation against session files, and lost-message escalation to Wait. Churn is delivery rules landing in one home with no tests reaching past App."
     }
   ],
   "kept_spans": [
@@ -2693,6 +2795,33 @@
       "function": "App::rejoin_release (closure)",
       "hash": "8b3429bb9fcbd08d",
       "reason": "In rejoin_release, exhausting all 50 retries of Taken::Held requires a 1-second real sleep while another process holds cut_lock across a daemon swap (too slow for a fast test), and Taken::Fails is an OS open/flock I/O failure on the lock file."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/factorium/src/lib.rs",
+      "start": 117,
+      "end": 118,
+      "function": "read_state (closure)",
+      "hash": "7b4beb51fd7cac4b",
+      "reason": "App::state goes through factum::Engine::state, which deserializes stored snapshots and events into A::State first and refuses unreadable state as store (scenarios/state.rs) before returning Value to read_state; bad_state is only a defensive fallback against a serde round-trip mismatch and cannot be triggered through App."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/factorium/src/main.rs",
+      "start": 84,
+      "end": 85,
+      "function": "main",
+      "hash": "d726f5a0e887415a",
+      "reason": "cli::manual() is a compiled-in manual already verified valid by agent_help::check in the test suite; cli::manual().clap() cannot fail on a valid build, so this JSON refusal fallback in main cannot be triggered by any test without breaking the manual."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/factorium/src/needs.rs",
+      "start": 119,
+      "end": 120,
+      "function": "App::roles_checked (closure)",
+      "hash": "baf15de697c84f46",
+      "reason": "The unwrap_or_else branch in roles_checked only runs if the spawn_blocking task running check_role panics or is cancelled; check_role catches errors without panicking and cannot be forced to panic through App without adding test-only hooks."
     }
   ],
   "kept_mutants": [

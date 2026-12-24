@@ -774,7 +774,7 @@ name = "heavy-starts"
 spec = "models/HeavyQueue.tla"
 config = "models/HeavyStarts.cfg"
 limit = 120
-commit = "c440567ec4281b3236d25a0427377cd916a358b6"
+commit = "bb72752110e1b95dc12a7575012c4c738e777535"
 covers = [
   { action = "Arrives", file = "crates/factorium/src/heavy.rs", function = "App::take_turn (EnqueueHeavy), Job::gate" },
   { action = "Arrives", file = "crates/domain/src/heavy.rs", function = "EnqueueHeavy" },
@@ -861,7 +861,7 @@ name = "heavy-urgent"
 spec = "models/HeavyQueue.tla"
 config = "models/HeavyUrgent.cfg"
 limit = 180
-commit = "d6c624805ed340a2c69a4397c2e670086d57bdc3"
+commit = "e7c87374888ed486685ab5ecc4d3f5baed9744f6"
 covers = [
   { action = "Arrives", file = "crates/factorium/src/heavy.rs", function = "App::take_turn (EnqueueHeavy urgent)" },
   { action = "Arrives", file = "crates/domain/src/heavy.rs", function = "EnqueueHeavy" },
@@ -903,7 +903,7 @@ name = "heavy-resources"
 spec = "models/HeavyQueue.tla"
 config = "models/HeavyResources.cfg"
 limit = 120
-commit = "c440567ec4281b3236d25a0427377cd916a358b6"
+commit = "81e173c67b1090c233477ac1ced5821e2826e8d7"
 covers = [
   { action = "Arrives", file = "crates/factorium/src/heavy.rs", function = "App::take_turn (EnqueueHeavy), App::worker_hold, App::exclusive" },
   { action = "Arrives", file = "crates/domain/src/heavy.rs", function = "EnqueueHeavy, Heavy::evolve (HeavyQueued)" },
@@ -925,7 +925,7 @@ name = "heavy-release"
 spec = "models/HeavyQueue.tla"
 config = "models/HeavyRelease.cfg"
 limit = 120
-commit = "c3d4b2b851d7ddf2a9e65c8a98b23b3d81768325"
+commit = "2c06401c1f54572d51e8edf9ca06e79a70d6d411"
 covers = [
   { action = "Release", file = "crates/factorium/src/heavy.rs", function = "App::worker_release, App::give_back" },
   { action = "Release", file = "crates/domain/src/heavy.rs", function = "EndHeavy, Queue::inside, Heavy::evolve (HeavyReleasing)" },
@@ -938,7 +938,7 @@ name = "heavy-ends"
 spec = "models/HeavyQueue.tla"
 config = "models/HeavyEnds.cfg"
 limit = 120
-commit = "c440567ec4281b3236d25a0427377cd916a358b6"
+commit = "18cb7a91ea7221ea758f4e0d436382efece3d46c"
 covers = [
   { action = "NoteRun", file = "crates/domain/src/heavy.rs", function = "NoteRun" },
   { action = "NoteRun", file = "crates/factorium/src/heavy.rs", function = "App::heavy (first session), App::run_held, App::look_at (NoteRun)" },
@@ -970,7 +970,7 @@ name = "heavy-rules"
 spec = "models/HeavyQueue.tla"
 config = "models/HeavyRules.cfg"
 limit = 60
-commit = "c440567ec4281b3236d25a0427377cd916a358b6"
+commit = "3a19eb8589b1fe62281ab023d882d11b9ae0f480"
 covers = [
   { action = "NoteRules", file = "crates/domain/src/heavy.rs", function = "NoteRules" },
   { action = "NoteRules", file = "crates/factorium/src/heavy.rs", function = "App::note_rules" },
@@ -1003,7 +1003,7 @@ name = "heavy-run"
 spec = "models/HeavyQueue.tla"
 config = "models/HeavyRun.cfg"
 limit = 60
-commit = "c3d4b2b851d7ddf2a9e65c8a98b23b3d81768325"
+commit = "42653f878b23a865c1d1951f7ca6cfcf37bd81bd"
 covers = [
   { action = "Next", file = "crates/domain/src/heavy.rs", function = "Heavy::evolve" },
 ]
@@ -1026,7 +1026,7 @@ name = "line"
 spec = "models/Line.tla"
 config = "models/Line.cfg"
 limit = 60
-commit = "35360c26f1a0511fa51a84fc86003e34fd26476e"
+commit = "e10acdd933682b684cfaf7fa75350d49039fcc46"
 covers = [
   { action = "Done", file = "crates/domain/src/worker.rs", function = "AskLanding" },
   { action = "StackOn", file = "crates/factorium/src/line/stack.rs", function = "App::advance_stack, App::stack_start, App::stack_merged, merge_each, merge_onto" },
@@ -1099,7 +1099,7 @@ name = "line-live"
 spec = "models/Line.tla"
 config = "models/LineLive.cfg"
 limit = 60
-commit = "d6c624805ed340a2c69a4397c2e670086d57bdc3"
+commit = "1d8d94b4bbfd5ed687b703c4ea540706bbfef835"
 covers = [
   { action = "LandingMoves", file = "crates/domain/src/line.rs", function = "Stalls::landing" },
   { action = "PromotionMoves", file = "crates/domain/src/line.rs", function = "Stalls::moves (unpromoted)" },
@@ -1127,7 +1127,7 @@ name = "line-cut"
 spec = "models/Line.tla"
 config = "models/LineCut.cfg"
 limit = 60
-commit = "35360c26f1a0511fa51a84fc86003e34fd26476e"
+commit = "0e5e2f2ef3ebb15e03866c208355b6b3b86ecbc5"
 covers = [
   { action = "PromotedCut", file = "crates/domain/src/line.rs", function = "Line::apply (CutMade)" },
 ]
@@ -1169,7 +1169,7 @@ name = "line-outside"
 spec = "models/Line.tla"
 config = "models/LineOutside.cfg"
 limit = 60
-commit = "35360c26f1a0511fa51a84fc86003e34fd26476e"
+commit = "6494d0d19f8dc13a886f3011ffda91c77683b8b9"
 covers = [
   { action = "MoveOutside", file = "crates/factorium/tests/scenarios/fixture/steps.rs", function = "World::push_by_hand" },
   { action = "PromMerge", file = "crates/factorium/src/line.rs", function = "App::prepare_promotion (Git::merge of the base)" },
@@ -1208,7 +1208,7 @@ name = "line-run"
 spec = "models/Line.tla"
 config = "models/LineRun.cfg"
 limit = 60
-commit = "d6c624805ed340a2c69a4397c2e670086d57bdc3"
+commit = "db3d4f159054bda22e4ab6f87b3bac8631a557be"
 covers = [
   # App::still_asked keeps heavy queue positions across a fetch. It leaves
   # the line's asks (workers requesting a landing) and every other trace field unchanged.
@@ -1237,7 +1237,7 @@ spec = "models/Worktrees.tla"
 config = "models/Worktrees.cfg"
 limit = 60
 next = "TraceNext"
-commit = "d6c624805ed340a2c69a4397c2e670086d57bdc3"
+commit = "f84a939269034355b9a7b55b0670939aa5dc1167"
 covers = [
   { action = "Take", file = "crates/factorium/src/life.rs", function = "App::start_worker (fetch, TakeIssue)" },
   { action = "Take", file = "crates/domain/src/issue.rs", function = "TakeIssue" },

@@ -6,27 +6,40 @@
 //! terminals, a failed close recorded. Doctor's orphans are read from that
 //! same list.
 
-mod health;
 mod launch;
 mod outbox;
 mod tell;
 
-use factorium_domain::health::Sight;
+use std::path::Path;
+
+use factorium_domain::health::{Observation, Observe, ReaderEnded, Sight, Verdict, reads_stdin};
+use factorium_domain::issue::Author;
+use factorium_domain::kit::{HarnessNote, LimitHarness};
+use factorium_domain::outbox::{HoldTaken, HoldTakenMessages, Message, Sender};
+use factorium_domain::settings::{Settings, Time};
 use factorium_domain::tracker;
 use factorium_domain::watch::{EndWatch, Found, Watch, Watches, watch_id};
-use factorium_domain::when::next_wall;
-use factorium_domain::worker::{self as w, Status};
+use factorium_domain::when::{minutes, next_wall, utc};
+use factorium_domain::worker::{self as w, Started, Status, Worker};
 use factorium_harness::{Handed, Harness, Home, Stop, Turn, Which};
 use factorium_host::Term;
-use factum::Uuid;
+use factum::{Uuid, Value};
+use serde_json::json;
 
-pub(crate) use health::unbooked_in;
 pub use launch::{Caller, DB_ENV, conversation};
 pub(crate) use launch::{Opened, Pick, Role, SessionEnv, cheap_steps};
 pub(crate) use outbox::{Typing, heard};
 
 use crate::kept::WorkerBranch;
-use crate::{Answer, App, Refusal};
+use crate::life::End;
+use crate::load::Share;
+use crate::work::Live;
+use crate::{Answer, App, Refusal, Want};
+
+/// How long before its limit is first seen a message its engine took may
+/// have met it instead of being read (agy ends that turn at once on its
+/// quota): one submitted since then is held again, ms.
+const TAKEN_MS: i64 = 10 * 60 * 1000;
 
 /// How many times a question a harness opened mid-session is dismissed
 /// before what is typed is given up.
@@ -380,4 +393,163 @@ fn hash(screen: &[String]) -> u64 {
     let mut h = std::collections::hash_map::DefaultHasher::new();
     screen.hash(&mut h);
     h.finish()
+}
+
+impl App {
+    /// Tries again what each live worker's session holds, beside the ticks.
+    pub(crate) async fn retry_workers(&self, workers: &[Uuid]) -> Answer<()> {
+        self.typed_beside().await?;
+        let mut sessions = Vec::new();
+        for &worker in workers {
+            let Some(live) = self.live_or_none(worker, Want::Any).await? else { continue };
+            if self.outbox(&live.session).await?.messages.iter().any(Message::pending) {
+                sessions.push(live.session);
+            }
+        }
+        self.flush_beside(&sessions)
+    }
+
+    /// Reads each live worker's screen in parallel, then evaluates health in order.
+    pub(crate) async fn workers_health<'a>(
+        &self,
+        workers: &[Uuid],
+        share: impl Fn(Uuid) -> Option<Share<'a>>,
+        s: &Settings,
+    ) -> Answer<Vec<Value>> {
+        let mut lives = Vec::new();
+        for &worker in workers {
+            lives.extend(self.live_or_none(worker, Want::Any).await?.map(|live| (worker, live)));
+        }
+        let sights: Vec<(Uuid, Live, Sight)> = std::thread::scope(|scope| {
+            let reading: Vec<_> = lives
+                .into_iter()
+                .map(|(worker, live)| {
+                    scope.spawn(move || {
+                        let sight = self.see(&live.session, live.limit.as_ref())?;
+                        Some((worker, live, sight))
+                    })
+                })
+                .collect();
+            reading.into_iter().filter_map(|r| r.join().expect("a screen read does not panic")).collect()
+        });
+        let mut seen = Vec::new();
+        for (worker, live, sight) in sights {
+            let share = share(worker);
+            if share.is_none() && matches!(sight, Sight::Open(_) | Sight::Closed(_)) {
+                continue;
+            }
+            seen.extend(self.worker_health(worker, live, sight, share.unwrap_or_default(), s).await?);
+        }
+        Ok(seen)
+    }
+
+    /// Records an observation for `worker` and acts on the domain's verdict.
+    async fn worker_health(
+        &self,
+        worker: Uuid,
+        live: Live,
+        sight: Sight,
+        share: Share<'_>,
+        s: &Settings,
+    ) -> Answer<Option<Value>> {
+        let evidence = self.data().evidence(worker, self.now()).to_string_lossy().into_owned();
+        let Share { procs, load, quiet, heavy, background } = share;
+        let window = match &sight {
+            Sight::Limit { window, .. } => window.clone(),
+            _ => None,
+        };
+        let resets = matches!(sight, Sight::Quota(_, Some(_)));
+        let issue = self.issue(&live.started.checkout, live.started.number).await?;
+        let blocked = self.blockers(&issue).await?.iter().any(|w| w.met.is_none());
+        let ran = matches!(sight, Sight::Down(_))
+            && (self.outbox(&live.session).await?.arrived(&Sender::Brief) || self.turn(&live.session).is_some());
+        let seen =
+            Observation { worker, sight, load, quiet, heavy, blocked, background, ran, evidence, settings: s.clone() };
+        match Verdict::of(&self.decide::<Observe>(seen).await?) {
+            Verdict::Fine => Ok(None),
+            Verdict::Waits { why, hot } => {
+                if let Some(path) = hot {
+                    Self::write_evidence(procs, worker, Path::new(&path));
+                }
+                Ok(Some(json!({ "worker": worker, "waits": why })))
+            }
+            Verdict::Fell { why } => {
+                let why = format!("its harness is no longer up in its session: {why}; started again");
+                self.end_worker(worker, End::because(why.clone(), true)).await?;
+                Ok(Some(json!({ "worker": worker, "ended": "fell", "said": why })))
+            }
+            Verdict::UsedUp { said, until } => {
+                let unbooked = self.rest(&live.started, until, resets, None).await?;
+                self.end_worker(worker, End::because(format!("its account is used up: {said}"), true)).await?;
+                Ok(Some(unbooked_in(json!({ "worker": worker, "ended": "quota", "said": said }), unbooked)))
+            }
+            Verdict::EndReader(reader) => self.end_reader(worker, &live, &reader, s.ms(Time::StallBound)).await,
+            Verdict::Limited { said, until } => {
+                let unbooked = self.rest(&live.started, until, true, window.as_deref()).await?;
+                let submitted = live.since.max(self.now() - TAKEN_MS);
+                let taken =
+                    HoldTaken { terminal: live.session.terminal().to_string(), submitted, queued: live.since, until };
+                self.submit::<HoldTakenMessages>(taken).await?;
+                Ok(Some(unbooked_in(json!({ "worker": worker, "limited": until, "said": said }), unbooked)))
+            }
+        }
+    }
+
+    async fn end_reader(&self, worker: Uuid, live: &Live, reader: &ReaderEnded, bound: i64) -> Answer<Option<Value>> {
+        let ReaderEnded { pid, command, shell, at } = reader;
+        let waits = |p: &factorium_host::Proc| {
+            p.pid == *pid && p.stdin_open && p.elapsed_s as i64 * 1000 >= bound && reads_stdin(&p.command)
+        };
+        if !self.host.processes().iter().any(waits) || !self.host.terminate(*pid) {
+            return Ok(None);
+        }
+        let (mins, st) = (minutes(bound), &live.started);
+        let note = format!(
+            "Ended `{command}` (pid {pid}) at {}: the background shell (pid {shell}) of worker {worker} waited on it, and it had read a stdin that never closes for {mins} min. The rest of the shell's command runs on.",
+            utc(*at)
+        );
+        self.note(&st.checkout, st.number, Author::Factorium, &note).await?;
+        let text = format!(
+            "ended `{command}` (pid {pid}) in your background shell (pid {shell}): it named no file, so it read a stdin that never closes, and for {mins} min nothing after it ran. The rest of that command runs on now: read its output when it ends. Give such a command a file, or `</dev/null`."
+        );
+        self.tell(&live.session, Sender::Factorium, &text, false).await?;
+        Ok(Some(json!({ "worker": worker, "ended_reader": pid, "command": command })))
+    }
+
+    async fn rest(&self, st: &Started, until: i64, resets: bool, window: Option<&str>) -> Answer<Option<String>> {
+        match &st.account {
+            Some(account) => Ok(self.report_limit(account, resets.then_some(until), window).err()),
+            None => {
+                self.submit::<LimitHarness>(HarnessNote { harness: st.harness.clone(), until }).await?;
+                Ok(None)
+            }
+        }
+    }
+
+    /// Lifts a parked limit early when the worker proves the account is free again.
+    pub(crate) fn lift(&self, wk: &Worker) -> Option<String> {
+        let now = self.now();
+        wk.parked_on().filter(|l| l.until > now)?;
+        let account = wk.started.as_ref()?.account.as_deref()?;
+        self.report_limit(account, Some(now + 1000), None).err()
+    }
+
+    fn write_evidence(procs: &[factorium_host::Proc], worker: Uuid, path: &Path) {
+        let tag = worker.to_string();
+        let procs: Vec<String> = procs
+            .iter()
+            .filter(|p| p.worker.as_ref() == Some(&tag))
+            .map(|p| format!("{:>7} {:>7} {:>6.1}% {:>9}KiB {}", p.pid, p.ppid, p.cpu, p.rss_kib, p.command))
+            .collect();
+        let _ = std::fs::create_dir_all(path.parent().expect("a parent"));
+        let _ = std::fs::write(path, format!("    pid    ppid    cpu       rss command\n{}\n", procs.join("\n")));
+    }
+}
+
+/// Attaches `unbooked` when stablehand could not be told of a limit change.
+pub(crate) fn unbooked_in(mut seen: Value, unbooked: Option<String>) -> Value {
+    if let Some(why) = unbooked {
+        seen["unbooked"] = json!(why);
+    }
+    seen
 }

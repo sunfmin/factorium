@@ -7,16 +7,14 @@
 //! record of each one sent, or failing, so that none is sent twice (ADRs 0040,
 //! 0046). How a notice is shown and sent is the effect crate's `feishu` module's alone.
 
-pub mod briefing;
-
 use std::collections::BTreeMap;
 
 use factum_core::{Aggregate, Uuid};
 use serde::{Deserialize, Serialize};
 
-use crate::command;
 use crate::issue::{Asker, IssueRef, Status};
 use crate::watch::Found;
+use crate::{command, no, when};
 
 /// An issue waiting for the owner, as it was when it started to.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -132,7 +130,7 @@ pub enum Notice {
     /// A goal done, or not moving (ADR 0069).
     Goal(crate::goal::Told),
     /// A changes-only digest or an exceptional alert.
-    Moontractor(briefing::Briefing),
+    Moontractor(Briefing),
     /// The watch not running past [`crate::watch::DOWN_TOLD_MS`].
     WatchDown(crate::watch::Down),
 }
@@ -870,3 +868,129 @@ impl Look {
             .flat_map(|w| w.awaited.iter().map(|a| Look { project: w.project.clone(), new: w.new, awaited: a.clone() }))
     }
 }
+
+/// Moon Tractor's two owner notices. Original items stay under their key even
+/// when covered; exact card references are checked once at acceptance.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "lowercase", deny_unknown_fields)]
+pub enum Briefing {
+    Digest { date: String, changes: Vec<BriefingChange> },
+    Alert { id: String, reason: BriefingReason, text: String, card: Option<String> },
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BriefingChange {
+    text: String,
+    card: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum BriefingReason {
+    Action,
+    Imminent,
+    Requested,
+}
+
+impl Briefing {
+    pub const INPUT_BYTES: usize = 16384;
+    pub const TEXT_BYTES: usize = 4096;
+    pub const ITEMS: usize = 20;
+    pub const ID_BYTES: usize = 64;
+
+    pub fn key(&self) -> String {
+        match self {
+            Self::Digest { date, .. } => format!("digest:{date}"),
+            Self::Alert { id, .. } => format!("alert:{id}"),
+        }
+    }
+
+    pub fn valid_key(name: &str) -> bool {
+        match name.split_once(':') {
+            Some(("digest", d)) => {
+                d.len() == 10 && d.parse::<jiff::civil::Date>().is_ok_and(|date| date.to_string() == d)
+            }
+            Some(("alert", id)) => {
+                (1..=Self::ID_BYTES).contains(&id.len())
+                    && id.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+            }
+            _ => false,
+        }
+    }
+
+    fn items(&self) -> impl Iterator<Item = (&str, Option<&str>)> {
+        let (items, alert) = match self {
+            Self::Digest { changes, .. } => (changes.as_slice(), None),
+            Self::Alert { text, card, .. } => (&[][..], Some((text.as_str(), card.as_deref()))),
+        };
+        items.iter().map(|c| (c.text.as_str(), c.card.as_deref())).chain(alert)
+    }
+
+    pub fn uncovered(&self) -> impl Iterator<Item = &str> {
+        self.items().filter_map(|(text, card)| card.is_none().then_some(text))
+    }
+
+    fn valid(&self, log: &Notices) -> bool {
+        (1..=Self::ITEMS).contains(&self.items().count())
+            && self.items().map(|(text, _)| text.len()).sum::<usize>() <= Self::TEXT_BYTES
+            && self.items().all(|(text, card)| {
+                !text.trim().is_empty()
+                    && !text.chars().any(|c| c.is_control() && c != '\n')
+                    && card.is_none_or(|name| {
+                        Key::original(name).is_some_and(|key| {
+                            matches!(key, Key::Ask { .. } | Key::GoalDone { .. } | Key::GoalStuck { .. })
+                                && key.to_string() == name
+                                && log.knows(&key)
+                        })
+                    })
+            })
+    }
+}
+
+impl Notices {
+    pub fn receipt(&self, name: &str) -> &'static str {
+        let key = Key::Moontractor(name.to_string());
+        if self.sent.contains_key(&key) {
+            return "delivered";
+        }
+        match self.queued.get(&key) {
+            Some(n) if n.covered() => "covered",
+            Some(_) => "queued",
+            None => "unknown",
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct SubmitBriefing {
+    pub briefing: Briefing,
+    pub offset: i64,
+}
+
+command!(QueueBriefing, "notice.moontractor", NoticeLog, SubmitBriefing, |_p| notices_id(), |s, p, now| {
+    let b = &p.briefing;
+    let name = b.key();
+    let key = Key::Moontractor(name.clone());
+    if let Some(Notice::Moontractor(first)) = s.queued.get(&key) {
+        if first != b {
+            return no(
+                "moontractor_conflict",
+                "key already used with different content; retry the original submission",
+            );
+        }
+        return Ok(vec![]);
+    }
+    if let Briefing::Digest { date, .. } = b
+        && date != &when::local(now.0, p.offset)[..10]
+    {
+        return no("bad_briefing", "a new digest needs today's local date as YYYY-MM-DD");
+    }
+    if !Briefing::valid_key(&name) || !b.valid(s) {
+        return no(
+            "bad_briefing",
+            "check the id, changes, plain text and existing card keys in moontractor submit --help",
+        );
+    }
+    Ok(vec![NoticeEvent::Queued { key, notice: Notice::Moontractor(b.clone()) }])
+});

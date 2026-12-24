@@ -765,3 +765,56 @@ async fn a_later_round_on_an_episode_says_its_finding_as_it_is_then() {
     let next = w.app.watch_next().await.unwrap();
     assert!(next["episode"]["what"].as_str().unwrap().contains("web#4"), "{next}");
 }
+
+/// If a newly opened watch session cannot be read by the backend before its status is checked,
+/// it is not marked down; if its terminal has already exited, doctor reports its terminal is gone.
+#[tokio::test]
+async fn a_new_watch_session_unreadable_is_not_marked_down_and_one_that_exited_is_reported_gone() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicU8, Ordering::SeqCst};
+
+    let mut w = World::new();
+    escalated_alone(&w).await;
+    let host = w.host.clone();
+    let phase = Arc::new(AtomicU8::new(0));
+    let p = phase.clone();
+    w.app.on_submit(move || {
+        let mode = p.load(SeqCst);
+        if mode == 0 {
+            return;
+        }
+        let mut terms = host.programs.backend.terminals.lock().unwrap();
+        let Some(t) = terms.values_mut().find(|t| t.title == "factorium watch" && t.alive) else {
+            return;
+        };
+        p.store(0, SeqCst);
+        if mode == 1 {
+            *host.programs.backend.down.lock().unwrap() = Some("backend unreachable".into());
+        } else if mode == 2 {
+            t.alive = false;
+        }
+    });
+
+    // Backend turns unreadable between opening the new watch session and checking its status.
+    w.kill_terminal(&watch_terminal(&w));
+    phase.store(1, SeqCst);
+    w.advance(5);
+    let t = w.tick().await.watch.unwrap();
+    *w.host.programs.backend.down.lock().unwrap() = None;
+    assert_eq!(t["round"], json!(null), "unreadable watch takes no round: {t}");
+    let d = w.app.doctor().await.unwrap();
+    assert_eq!(d["watch"]["not_running"], json!(null), "unreadable backend does not mark watch down: {d}");
+
+    // Terminal exits immediately after opening, before watch_status inspects it.
+    for t in w.host.programs.backend.terminals.lock().unwrap().values_mut() {
+        if t.title == "factorium watch" {
+            t.alive = false;
+        }
+    }
+    phase.store(2, SeqCst);
+    w.advance(5);
+    let t = w.tick().await.watch.unwrap();
+    assert_eq!(t["round"], json!(null), "exited watch takes no round: {t}");
+    let not_running = w.app.doctor().await.unwrap()["watch"]["not_running"].as_str().unwrap_or_default().to_string();
+    assert!(not_running.contains("its session's terminal is gone"), "{not_running}");
+}

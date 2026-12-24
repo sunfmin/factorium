@@ -15,7 +15,7 @@ use factorium_domain::heavy::GIVEN_BACK_SHOWN;
 use factorium_domain::issue::{Blocker, Edit, IssueRef, RoleEdit, Until, Wait};
 use factorium_domain::line::NO_ROOM;
 use factorium_domain::memguard::KILL_SHOWN;
-use factorium_domain::notice::briefing;
+use factorium_domain::notice::Briefing;
 use factorium_domain::settings::{Setting, Text, Time};
 use factorium_domain::when::{self, Since};
 use factum::Uuid;
@@ -53,10 +53,10 @@ pub fn manual() -> agent_help::Help {
         .constant("RECHECK_S", RECHECK_S)
         .constant("SAID_LINES", SAID_LINES)
         .constant("NO_ROOM", NO_ROOM)
-        .constant("BRIEF_INPUT", briefing::INPUT_BYTES)
-        .constant("BRIEF_TEXT", briefing::TEXT_BYTES)
-        .constant("BRIEF_ITEMS", briefing::ITEMS)
-        .constant("BRIEF_ID", briefing::ID_BYTES)
+        .constant("BRIEF_INPUT", Briefing::INPUT_BYTES)
+        .constant("BRIEF_TEXT", Briefing::TEXT_BYTES)
+        .constant("BRIEF_ITEMS", Briefing::ITEMS)
+        .constant("BRIEF_ID", Briefing::ID_BYTES)
         .constant("TEXT_SETTINGS", Text::all().map(|t| format!("`{}`", t.name())).collect::<Vec<_>>().join(", "))
         .constant("SETTINGS", settings())
 }
@@ -1116,7 +1116,7 @@ impl Top {
             Top::Moontractor(MoontractorCmd::Submit) => {
                 let mut bytes = Vec::new();
                 std::io::stdin()
-                    .take(briefing::INPUT_BYTES as u64 + 1)
+                    .take(Briefing::INPUT_BYTES as u64 + 1)
                     .read_to_end(&mut bytes)
                     .map_err(|_| Refusal::new("bad_briefing", "read one briefing from stdin"))?;
                 app.moontractor_submit(&bytes).await
