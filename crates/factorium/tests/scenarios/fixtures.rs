@@ -2,6 +2,7 @@
 //! the one loop [`World::holds`] gives, which ends once its dir is gone or
 //! after a time cap, not on its release file alone (factorium#70).
 
+use factorium_host::fork::Alone as _;
 use std::time::{Duration, Instant};
 
 use crate::fixture::World;
@@ -10,7 +11,7 @@ use crate::fixture::World;
 fn a_held_fixture_whose_world_is_dropped_unreleased_ends_within_two_seconds() {
     let w = World::new();
     let dir = w.dir.join("held");
-    let mut child = std::process::Command::new("sh").args(["-c", &w.holds(&dir)]).spawn().unwrap();
+    let mut child = std::process::Command::new("sh").args(["-c", &w.holds(&dir)]).spawn_alone().unwrap();
     while !dir.join("started").exists() {
         std::thread::sleep(crate::fixture::LOOK);
     }

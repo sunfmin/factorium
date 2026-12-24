@@ -4,6 +4,7 @@
 //! the harness's own stand-in where its reader looks — say whether its turn
 //! is open or closed, and whose it is. Adding a harness adds nothing here.
 
+use factorium_host::fork::Alone as _;
 use std::collections::HashMap;
 use std::path::PathBuf;
 
@@ -104,7 +105,7 @@ async fn started(w: &World, h: Harness) -> (serde_json::Value, String, PathBuf, 
     let wk = worker(&w.app).await;
     assert_eq!(wk["harness"], h.key());
     let line = w.terminal(wk["terminal"].as_str().unwrap()).line;
-    let out = std::process::Command::new("sh").args(["-c", &line]).output().unwrap();
+    let out = std::process::Command::new("sh").args(["-c", &line]).output_alone().unwrap();
     assert!(out.status.success(), "{}: {}\n{line}", h.key(), String::from_utf8_lossy(&out.stderr));
     let said = std::fs::read_to_string(&ran).unwrap();
     let (dir, env) = said.split_once('\n').unwrap();
@@ -352,7 +353,7 @@ async fn each_harness_starts_as_it_is_written() {
 /// `--config` key, in order. The program `given` prints its arguments.
 fn hooks_given(line: &str) -> Vec<String> {
     let line = format!("given() {{ printf '%s\\0' \"$@\"; }}; {line}");
-    let out = std::process::Command::new("sh").args(["-c", &line]).output().unwrap();
+    let out = std::process::Command::new("sh").args(["-c", &line]).output_alone().unwrap();
     let args: Vec<String> = String::from_utf8_lossy(&out.stdout).split('\0').map(String::from).collect();
     let mut found = Vec::new();
     for pair in args.windows(2) {

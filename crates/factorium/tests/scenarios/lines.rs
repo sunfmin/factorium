@@ -5,6 +5,7 @@
 //! `cargo`, `slimfit`, `truefit`, `docfit`, the release scripts and
 //! `models/margin.sh` and its test stubbed green.
 
+use factorium_host::fork::Alone as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -66,7 +67,7 @@ fn sh(dir: &Path, stubs: &Path, line: &str) -> Output {
         .env("GIT_AUTHOR_EMAIL", "t@t")
         .env("GIT_COMMITTER_NAME", "t")
         .env("GIT_COMMITTER_EMAIL", "t@t")
-        .output()
+        .output_alone()
         .unwrap();
     assert!(out.status.success(), "{line}: {}", String::from_utf8_lossy(&out.stderr));
     out

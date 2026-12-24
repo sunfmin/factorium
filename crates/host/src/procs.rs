@@ -6,6 +6,8 @@ use std::process::Command;
 
 use serde::{Deserialize, Serialize};
 
+use crate::fork::Alone;
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Proc {
     pub pid: u32,
@@ -53,7 +55,7 @@ pub fn list() -> Vec<Proc> {
     } else {
         ps.args(["-U", &user])
     };
-    let Ok(out) = ps.output() else { return Vec::new() };
+    let Ok(out) = ps.output_alone() else { return Vec::new() };
     let mut procs: Vec<Proc> = String::from_utf8_lossy(&out.stdout).lines().filter_map(parse).collect();
     let read = beneath(&procs, |p| p.worker.is_some());
     for p in procs.iter_mut().filter(|p| read.contains(&p.pid) && !p.zombie) {
@@ -204,7 +206,9 @@ fn per_process_most() -> Option<libc::rlim_t> {
 /// Every process on the host, any user's, with its parent.
 pub fn parents() -> HashMap<u32, u32> {
     // The system ps, not one first on PATH: a test counts the ticks by that one.
-    let Ok(out) = Command::new("/bin/ps").args(["-ax", "-o", "pid=,ppid="]).output() else { return HashMap::new() };
+    let Ok(out) = Command::new("/bin/ps").args(["-ax", "-o", "pid=,ppid="]).output_alone() else {
+        return HashMap::new();
+    };
     let row = |line: &str| {
         let mut words = line.split_whitespace();
         Some((words.next()?.parse().ok()?, words.next()?.parse().ok()?))
@@ -234,7 +238,8 @@ pub fn reap_inherited() {
 pub fn began(pid: u32) -> Option<i64> {
     let mut ps = Command::new("ps");
     ps.args(["-o", "lstart=", "-p", &pid.to_string()]).env("TZ", "UTC").env("LC_ALL", "C");
-    let said = String::from_utf8_lossy(&ps.output().ok()?.stdout).split_whitespace().collect::<Vec<_>>().join(" ");
+    let said =
+        String::from_utf8_lossy(&ps.output_alone().ok()?.stdout).split_whitespace().collect::<Vec<_>>().join(" ");
     let at = jiff::civil::DateTime::strptime("%a %b %d %H:%M:%S %Y", said).ok()?;
     Some(at.to_zoned(jiff::tz::TimeZone::UTC).ok()?.timestamp().as_second())
 }
@@ -246,7 +251,7 @@ pub fn began(pid: u32) -> Option<i64> {
 /// `sess` nor a process's environment is readable on macOS 27.
 pub fn in_session(session: u32) -> Vec<u32> {
     let me = std::process::id();
-    let Ok(out) = Command::new("ps").args(["-ax", "-o", "pid=,stat="]).output() else { return Vec::new() };
+    let Ok(out) = Command::new("ps").args(["-ax", "-o", "pid=,stat="]).output_alone() else { return Vec::new() };
     String::from_utf8_lossy(&out.stdout)
         .lines()
         .filter_map(|line| {

@@ -6,6 +6,7 @@
 //! `factorium accounts` answers `stablehand status`.
 
 use factorium_harness::Harness;
+use factorium_host::fork::Alone as _;
 use serde_json::json;
 
 use crate::fixture::{CLAUDE, World, installing, quoted_word, refused, unlinked, worker, write_session};
@@ -14,7 +15,7 @@ use factorium_domain::issue::On;
 
 /// This machine's name, as a bound login's machine names it.
 pub(crate) fn this_machine() -> String {
-    let out = std::process::Command::new("hostname").arg("-s").output().unwrap();
+    let out = std::process::Command::new("hostname").arg("-s").output_alone().unwrap();
     String::from_utf8(out.stdout).unwrap().trim().to_string()
 }
 
@@ -73,7 +74,7 @@ async fn a_worker_starts_on_stablehand_s_pick_its_secret_off_the_command_line_an
     use std::os::unix::fs::PermissionsExt;
     assert_eq!(std::fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o600);
     let shell = format!("{} && {} && printenv CLAUDE_CODE_OAUTH_TOKEN", parts[0], parts[1]);
-    let out = std::process::Command::new("sh").args(["-c", &shell]).output().unwrap();
+    let out = std::process::Command::new("sh").args(["-c", &shell]).output_alone().unwrap();
     assert_eq!(String::from_utf8_lossy(&out.stdout).trim_end_matches('\n'), secret);
     assert!(!std::path::Path::new(&file).exists());
 

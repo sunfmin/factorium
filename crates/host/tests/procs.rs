@@ -1,6 +1,7 @@
 //! The host's processes as `ps` lists them: a worker's process, and one
 //! beneath it, with what each has spent and what its standard input is.
 
+use factorium_host::fork::Alone as _;
 use std::io::Read;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
@@ -16,7 +17,7 @@ fn worker_process() {
     while cpu_ms() < 330 {
         std::hint::black_box(0);
     }
-    let mut cat = Command::new("cat").stdout(Stdio::null()).spawn().expect("cat starts");
+    let mut cat = Command::new("cat").stdout(Stdio::null()).spawn_alone().expect("cat starts");
     cat.wait().unwrap();
     let _ = std::io::stdin().read_to_end(&mut Vec::new());
 }
@@ -42,7 +43,7 @@ fn listed(tag: &str, stdin: Stdio, close: impl FnOnce()) -> (Proc, Proc, Vec<Pro
         .env("FACTORIUM_WORKER", tag)
         .stdin(stdin)
         .stdout(Stdio::null())
-        .spawn()
+        .spawn_alone()
         .expect("the worker's process starts");
     let pid = worker.id();
     let found = |all: &[Proc]| {
@@ -97,9 +98,9 @@ fn a_stdin_whose_writer_is_gone_is_not_open() {
     let machine = Machine::new(std::env::temp_dir());
     assert!(!machine.terminate(0), "0 names no process");
     let (ours, theirs) = std::os::unix::net::UnixStream::pair().unwrap();
-    let mut piped = Command::new("sleep").arg("60").stdin(Stdio::piped()).spawn().unwrap();
+    let mut piped = Command::new("sleep").arg("60").stdin(Stdio::piped()).spawn_alone().unwrap();
     let mut socket =
-        Command::new("sleep").arg("60").stdin(Stdio::from(std::os::fd::OwnedFd::from(theirs))).spawn().unwrap();
+        Command::new("sleep").arg("60").stdin(Stdio::from(std::os::fd::OwnedFd::from(theirs))).spawn_alone().unwrap();
     let writer = piped.stdin.take().unwrap();
     let open = || (procs::stdin_open(piped.id()), procs::stdin_open(socket.id()));
     let before = open();

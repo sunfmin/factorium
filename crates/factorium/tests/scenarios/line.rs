@@ -1,5 +1,6 @@
 //! Promotion and cut: when they run, and what a red one leaves.
 
+use factorium_host::fork::Alone as _;
 use serde_json::json;
 
 use factorium::host::{Clock, Host, Proc};
@@ -583,7 +584,7 @@ async fn a_cut_whose_install_finds_a_newer_cut_installed_is_superseded_not_faile
         brew.behind = 1;
         brew.during = Some(Box::new(move || {
             let tagged =
-                std::process::Command::new("git").arg("-C").arg(&remote).args(["tag", "v0.1.1", "main"]).status();
+                std::process::Command::new("git").arg("-C").arg(&remote).args(["tag", "v0.1.1", "main"]).status_alone();
             assert!(tagged.unwrap().success());
         }));
     }

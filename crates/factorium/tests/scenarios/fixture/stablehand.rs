@@ -1,5 +1,6 @@
 //! The engine accounts and limits kept by stablehand.
 
+use factorium_host::fork::Alone as _;
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::process::Command;
@@ -123,7 +124,7 @@ fn stablehand_machine() -> String {
     MACHINE
         .get_or_init(|| {
             std::env::var("STABLEHAND_MACHINE").unwrap_or_else(|_| {
-                let out = Command::new("hostname").arg("-s").output().unwrap();
+                let out = Command::new("hostname").arg("-s").output_alone().unwrap();
                 String::from_utf8(out.stdout).unwrap().trim().to_string()
             })
         })

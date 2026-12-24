@@ -1,5 +1,6 @@
 //! Homebrew's tap, cellar and links in the scenario's directory.
 
+use factorium_host::fork::Alone as _;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -161,7 +162,7 @@ fn link(root: &Path, formula: &str, v: &str, before: Keg, fresh: Option<&PathBuf
     let was = opt.canonicalize().ok();
     let Some(bin) = was.as_ref().map(|w| w.join("bin")).or(fresh.cloned()) else { return };
     std::fs::create_dir_all(cellar.join(v)).unwrap();
-    Command::new("cp").args(["-R", &bin.to_string_lossy(), &cellar.join(v).to_string_lossy()]).status().unwrap();
+    Command::new("cp").args(["-R", &bin.to_string_lossy(), &cellar.join(v).to_string_lossy()]).status_alone().unwrap();
     let _ = std::fs::remove_file(&opt);
     std::fs::create_dir_all(opt.parent().unwrap()).unwrap();
     std::os::unix::fs::symlink(cellar.join(v), &opt).unwrap();
@@ -212,7 +213,7 @@ pub fn installing(root: &Path, formula: &str) -> std::fs::File {
 /// Dates the link at `link` itself, not what it names, `at` (ms since the epoch).
 fn made_at(link: &Path, at: i64) {
     let at = format!("{}.{:03}Z", factorium_domain::when::utc(at).trim_end_matches('Z'), at % 1000);
-    let dated = Command::new("touch").args(["-h", "-d", &at]).arg(link).status().unwrap();
+    let dated = Command::new("touch").args(["-h", "-d", &at]).arg(link).status_alone().unwrap();
     assert!(dated.success(), "dating {} {at}", link.display());
 }
 

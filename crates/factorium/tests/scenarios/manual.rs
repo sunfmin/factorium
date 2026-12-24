@@ -2,6 +2,7 @@
 //! line's doc comments, and nothing in it names what is not there.
 
 use clap::CommandFactory;
+use factorium_host::fork::Alone as _;
 
 use crate::cli;
 
@@ -334,7 +335,7 @@ fn the_help_says_what_agents_read_the_source_for() {
 fn help_answers_topics_and_commands_from_the_binary() {
     let dir = crate::fixture::Dir::new();
     let said = |args: &[&str]| {
-        let out = crate::fixture::bin(&dir).args(args).output().unwrap();
+        let out = crate::fixture::bin(&dir).args(args).output_alone().unwrap();
         (out.status.code(), String::from_utf8(out.stdout).unwrap())
     };
     let (code, topic) = said(&["help", "factorium-toml"]);

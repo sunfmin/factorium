@@ -40,6 +40,8 @@ impl Harness {
         for path in [&dir, &prefs] {
             fs::DirBuilder::new().recursive(true).mode(0o700).create(path)?;
         }
+        // Not `output_alone`, which is factorium-host's: harness does not depend on host (docs/adr/0066).
+        #[allow(clippy::disallowed_methods)]
         let security = |verb: &str, args: &[&str]| {
             let out = Command::new("/usr/bin/security").env("HOME", &home).arg(verb).args(args).arg(&key).output()?;
             if out.status.success() || (verb == "unlock-keychain" && out.status.code() == Some(51) && unlocked(&key)) {

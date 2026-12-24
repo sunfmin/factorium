@@ -5,6 +5,7 @@
 //! land while its promotion's gate or its cut runs, no second promotion or cut starts beside the
 //! first, and its landings stack (docs/adr/0019-stacked-landing-gates.md).
 
+use factorium_host::fork::Alone as _;
 use std::path::{Path, PathBuf};
 
 use serde_json::Value;
@@ -181,7 +182,7 @@ fn push_ends_within_its_tick(w: &mut World, gates: &Path) {
 /// busy host may give another once the push exited.
 fn pushes(named: &str) -> bool {
     let Some((pid, new)) = named.trim().split_once(' ') else { return false };
-    let ps = std::process::Command::new("ps").args(["-p", pid, "-o", "args="]).output().unwrap();
+    let ps = std::process::Command::new("ps").args(["-p", pid, "-o", "args="]).output_alone().unwrap();
     String::from_utf8_lossy(&ps.stdout).contains(&format!("{new}:refs/heads/main"))
 }
 

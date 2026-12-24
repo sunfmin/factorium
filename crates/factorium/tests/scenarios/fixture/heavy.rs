@@ -2,6 +2,7 @@
 //! whose asker went away, moving the clock a poll on, and a command whose
 //! processes escape its tree.
 
+use factorium_host::fork::Alone as _;
 use std::future::Future;
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -205,7 +206,8 @@ pub fn escaping(w: &World, dir: &Path) -> String {
 
 /// What `ps` says of `pid`: its `field`, empty once it is gone.
 fn ps(pid: u32, field: &str) -> String {
-    let out = std::process::Command::new("ps").args(["-o", &format!("{field}="), "-p", &pid.to_string()]).output();
+    let out =
+        std::process::Command::new("ps").args(["-o", &format!("{field}="), "-p", &pid.to_string()]).output_alone();
     String::from_utf8_lossy(&out.unwrap().stdout).trim().to_string()
 }
 
@@ -237,8 +239,11 @@ impl Escaped {
 impl Drop for Escaped {
     fn drop(&mut self) {
         let pids: Vec<String> = self.0.iter().map(u32::to_string).collect();
-        let _ =
-            std::process::Command::new("kill").arg("-KILL").args(&pids).stderr(std::process::Stdio::null()).status();
+        let _ = std::process::Command::new("kill")
+            .arg("-KILL")
+            .args(&pids)
+            .stderr(std::process::Stdio::null())
+            .status_alone();
     }
 }
 

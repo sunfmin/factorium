@@ -2,6 +2,7 @@
 //! entries read as it starts and as it ends; the new ones left are a finding and an issue of
 //! its checkout naming their prefix, and doctor's disk line names the largest growth measured.
 
+use factorium_host::fork::Alone as _;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 use std::time::{Duration, Instant};
@@ -189,7 +190,7 @@ async fn an_entry_a_live_process_outside_the_gate_holds_is_not_its_leftover_and_
                 gate.display(),
                 w.holds(&other)
             );
-            let mut command = std::process::Command::new("sh").args(["-c", &script]).spawn().unwrap();
+            let mut command = std::process::Command::new("sh").args(["-c", &script]).spawn_alone().unwrap();
             let pid = command.id();
             holding(&w, move || pid);
             landed(&w, &format!("touch {}/release; {}", runs.display(), w.holds(&gate))).await;

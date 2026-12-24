@@ -8,6 +8,8 @@ use std::path::Path;
 use std::process::{Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
+use crate::fork::Alone;
+
 /// How a command ran.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Ran {
@@ -106,7 +108,7 @@ pub fn run(
     for (k, v) in env {
         cmd.env(k, v);
     }
-    let child = match cmd.spawn() {
+    let child = match cmd.spawn_alone() {
         Ok(c) => c,
         Err(e) => {
             let _ = std::fs::remove_file(&log);
@@ -349,7 +351,7 @@ pub trait Programs: Send + Sync {
         cmd.args(["-c", KEEPS, "sh"]).arg(kept).arg(program).args(args).env_remove(PLACE);
         cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
         in_own_session(&mut cmd);
-        match cmd.spawn() {
+        match cmd.spawn_alone() {
             Ok(child) => {
                 started(child.id());
                 rejoin(kept, child.id(), limit, stop)
@@ -385,7 +387,7 @@ impl Programs for System {
     }
 
     fn run_env(&self, program: &str, args: &[&str], env: &[(&str, &str)]) -> Said {
-        match Command::new(program).args(args).envs(env.iter().copied()).stdin(Stdio::null()).output() {
+        match Command::new(program).args(args).envs(env.iter().copied()).stdin(Stdio::null()).output_alone() {
             Ok(out) => Said {
                 ok: out.status.success(),
                 out: String::from_utf8_lossy(&out.stdout).into_owned(),
@@ -459,7 +461,7 @@ fn spawn_piped(program: &str, args: &[&str], own_session: bool, input: String) -
         cmd.env_remove(PLACE);
         in_own_session(&mut cmd);
     }
-    let mut child = cmd.spawn().map_err(|e| format!("{program}: {e}"))?;
+    let mut child = cmd.spawn_alone().map_err(|e| format!("{program}: {e}"))?;
     if let Some(mut pipe) = child.stdin.take() {
         // A program that never reads must still be ended at its limit.
         std::thread::spawn(move || {

@@ -1,16 +1,15 @@
 //! A lock held on a file for as long as its holder needs it: an exclusive
-//! `flock`, held by the file it is taken through and released when that
-//! closes or its process ends, however it ends.
+//! `flock`, let go as it drops ([`Lock`]) or as its process ends, however it ends.
 
 use std::path::Path;
 
-pub(crate) use factorium_host::held;
+pub(crate) use factorium_host::{Lock, held};
 
 /// Takes the lock on `path` and writes `text` in it, unless it is held:
 /// then answers what the file says (empty if it says nothing). A file
 /// removed while it was being taken is taken again at its path, so two
 /// holders never hold two files at one path.
-pub(crate) fn take(path: &Path, text: &str) -> Result<std::fs::File, Taken> {
+pub(crate) fn take(path: &Path, text: &str) -> Result<Lock, Taken> {
     use std::io::{Read, Seek, Write};
     use std::os::unix::fs::MetadataExt;
     loop {
@@ -21,12 +20,13 @@ pub(crate) fn take(path: &Path, text: &str) -> Result<std::fs::File, Taken> {
         let mut f = opened.map_err(|e| Taken::Fails(format!("its lock {} does not open: {e}", path.display())))?;
         match f.try_lock() {
             Ok(()) => {
-                let ours = f.metadata().map(|m| (m.dev(), m.ino())).ok();
+                let mut f = Lock(f);
+                let ours = f.0.metadata().map(|m| (m.dev(), m.ino())).ok();
                 if ours != std::fs::metadata(path).map(|m| (m.dev(), m.ino())).ok() {
                     continue;
                 }
-                let _ = f.set_len(0).and_then(|()| f.rewind());
-                let _ = write!(f, "{text}");
+                let _ = f.0.set_len(0).and_then(|()| f.0.rewind());
+                let _ = write!(f.0, "{text}");
                 return Ok(f);
             }
             Err(std::fs::TryLockError::WouldBlock) => {

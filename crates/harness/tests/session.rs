@@ -84,6 +84,7 @@ fn a_keychain_that_stays_locked_stops_the_start() {
     let dir = home.join("Library/Keychains");
     std::fs::create_dir_all(&dir).unwrap();
     for args in [&["create-keychain", "-p", "test"][..], &["lock-keychain"]] {
+        #[allow(clippy::disallowed_methods)] // harness does not depend on host (docs/adr/0066)
         let out = std::process::Command::new("/usr/bin/security")
             .env("HOME", &home)
             .args(args)
