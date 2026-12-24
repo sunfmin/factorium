@@ -1,0 +1,59 @@
+{
+  "tip": "af64470a1f68f4c8585dadfb9603d95a7c7ee899",
+  "from": "185a3b4aa5f3ce2f9832c6fed8314c0c66c9ef22",
+  "pool": 21,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/issues.rs:617:9: replace App::note_to -> Answer<()> with Answer::new(())",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/harness/src/harness.rs:294:9: replace Harness::conversation -> Option<(Harness, String)> with Some((Default::default(), \"xyzzy\".into()))",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/main.rs:25:5: replace run -> Answer with Default::default()",
+        "outcome": "unviable",
+        "at": "2:5"
+      },
+      {
+        "name": "crates/factorium/src/lib.rs:369:9: replace App::open -> Answer<App> with Answer::from_iter([Default::default()])",
+        "outcome": "unviable",
+        "at": "3:9"
+      },
+      {
+        "name": "crates/factorium/src/lib.rs:369:9: replace App::open -> Answer<App> with Answer::new(Default::default())",
+        "outcome": "unviable",
+        "at": "3:9"
+      },
+      {
+        "name": "crates/factorium/src/lib.rs:394:9: replace App::in_conversation -> App with Default::default()",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/lib.rs:401:9: replace App::alike -> Answer<App> with Answer::from(Default::default())",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/session/launch.rs:65:5: replace conversation -> Option<Conversation> with None",
+        "outcome": "killed",
+        "at": "2:5"
+      },
+      {
+        "name": "crates/factorium/src/lib.rs:401:9: replace App::alike -> Answer<App> with Answer::from_iter([Default::default()])",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/session/launch.rs:65:5: replace conversation -> Option<Conversation> with Some(Default::default())",
+        "outcome": "unviable",
+        "at": "2:5"
+      }
+    ]
+  }
+}

@@ -1,12 +1,12 @@
 {
   "suites": {
     "rust": {
-      "prod_lines": 31195,
-      "test_lines": 36978,
-      "tests": 1140,
+      "prod_lines": 31237,
+      "test_lines": 37025,
+      "tests": 1141,
       "failures": 0,
       "test_seconds": 186.755,
-      "covered_lines": 19781,
+      "covered_lines": 19799,
       "uncovered_lines": 107
     }
   },
@@ -87,6 +87,13 @@
       "from": 0.0,
       "to": 1.0,
       "reason": "On macOS, std::fs::Metadata::created() always reads stat.st_birthtime and returns Ok, so made()'s ctime fallback (needed only on Linux filesystems without birth time) is unreachable through the real-file edge tests (ADR 0032)."
+    },
+    {
+      "suite": "rust",
+      "metric": "survived_mutants",
+      "from": 0.0,
+      "to": 1.0,
+      "reason": "App::alike is private and only called by send_beside and flush_beside, neither of which touches the heavy queue or reads App.rules, so deleting rules from App::alike is unobservable through the outermost scenarios (ADR 0032; factorium#127)."
     }
   ],
   "kept": [
@@ -2132,12 +2139,6 @@
     },
     {
       "suite": "rust",
-      "test": "factorium::scenarios_owner::comment::a_worker_s_own_comment_is_kept_and_changes_nothing_else",
-      "hash": "90c7fe7d308e59e0",
-      "reason": "A worker's own measurement must leave it working through a tick with no round or episode, and blank input is refused. An escalation instead creates a waiting worker and an episode and must be the sole recorded comment."
-    },
-    {
-      "suite": "rust",
       "test": "factorium::scenarios_owner::comment::what_the_watch_tells_a_worker_is_kept_on_its_issue_and_typed_once",
       "hash": "b6e3907406d32359",
       "reason": "Watch tell checks exact watch authorship and a single delivery, then persistence after refusal. The body edit needs an owner comment first, successful delivery and no subsequent send for a title edit, changing both the comment order and the delivery history."
@@ -2668,24 +2669,6 @@
   "kept_spans": [
     {
       "suite": "rust",
-      "file": "crates/factorium/src/main.rs",
-      "start": 33,
-      "end": 34,
-      "function": "run (closure)",
-      "hash": "bd267b6bdf6ec0ac",
-      "reason": "main::run calls app.service_revive() against Machine::new (real host launchd), and binary tests spawn the binary without llvm-cov; App::service_revive itself is tested through FakeHost, and these lines only print the revival notice to stderr."
-    },
-    {
-      "suite": "rust",
-      "file": "crates/factorium/src/main.rs",
-      "start": 81,
-      "end": 82,
-      "function": "main",
-      "hash": "d726f5a0e887415a",
-      "reason": "cli::manual() is a compiled-in static manual verified by agent_help::check in the test suite; cli::manual().clap() cannot fail in a valid binary, and these lines only print a structured JSON refusal at the process edge."
-    },
-    {
-      "suite": "rust",
       "file": "crates/factorium/src/kept.rs",
       "start": 498,
       "end": 499,
@@ -2738,7 +2721,7 @@
   "measured": {
     "rust": {
       "uncovered_lines": 279,
-      "test_seconds": 951.097
+      "test_seconds": 918.399
     }
   }
 }
