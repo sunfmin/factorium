@@ -1,0 +1,33 @@
+{
+  "tree": "dbb815e58a3b33ffdc03d859a1e23d130d7f4cb9+d1fba762150c532c",
+  "picker": "agy:b001e5b1-6625-48df-960f-24f90d039748:gemini-4-neon-high",
+  "author": "claude-code:ca049112-93bb-5937-b0bc-94f817f6d0cd:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/domain/src/heavy.rs:600:9: replace Queue::change with ()",
+        "why": "HeavyStarted no longer calls Queue::change, so this checks whether remaining callers are still asserted after removing the old scenario test.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/heavy.rs:140:15: delete field costs_as from struct Job expression in Job<'a>::costs_as",
+        "why": "Executed via worker_exclusive_as in the removed test; dropping costs_as silently leaves the default key and may survive if no test asserts cost aliasing.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/heavy.rs:241:5: replace used -> Option<Used> with None",
+        "why": "Executed by completed runs in the removed test; dropping recorded resource usage may survive if remaining tests only assert command status and findings.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "removed_tests": {
+    "rust": [
+      "crates/factorium/tests/scenarios/resource.rs:248: a_give_back_is_no_finding_once_its_worker_ran_on_the_resource_again"
+    ]
+  },
+  "added_lines": 12
+}
