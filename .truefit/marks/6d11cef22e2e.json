@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "On 2.1.358 the same command, run by a subagent, stood at the prompt without the hook; with it the subagent was refused within seconds and the turn went on.",
+  "source": "docs/adr/0086-a-permission-prompt-in-a-session-is-refused-by-its-hook.md:13",
+  "why": "what was measured on Claude Code 2.1.358, not what factorium keeps"
+}
