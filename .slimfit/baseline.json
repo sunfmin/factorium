@@ -2711,6 +2711,15 @@
       "function": "main",
       "hash": "d726f5a0e887415a",
       "reason": "cli::manual() is a compiled-in manual already verified valid by agent_help::check in the test suite; cli::manual().clap() cannot fail on a valid build, so this JSON refusal fallback in main cannot be triggered by any test without breaking the manual."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/factorium/src/needs.rs",
+      "start": 119,
+      "end": 120,
+      "function": "App::roles_checked (closure)",
+      "hash": "baf15de697c84f46",
+      "reason": "The unwrap_or_else branch in roles_checked only runs if the spawn_blocking task running check_role panics or is cancelled; check_role catches errors without panicking and cannot be forced to panic through App without adding test-only hooks."
     }
   ],
   "kept_mutants": [
