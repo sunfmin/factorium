@@ -1,12 +1,12 @@
 {
   "suites": {
     "rust": {
-      "prod_lines": 30992,
-      "test_lines": 36526,
-      "tests": 1129,
+      "prod_lines": 31048,
+      "test_lines": 36650,
+      "tests": 1132,
       "failures": 0,
       "test_seconds": 186.755,
-      "covered_lines": 19636,
+      "covered_lines": 19661,
       "uncovered_lines": 107
     }
   },
@@ -974,12 +974,6 @@
     },
     {
       "suite": "rust",
-      "test": "factorium::scenarios::daemon::a_second_daemon_is_refused_while_the_first_holds_the_lock_whatever_its_file_says",
-      "hash": "3df9a61d2f9f5105",
-      "reason": "the run refused by a held lock whatever its file says, then run once freed: the two-daemons test asserts the live pid's message"
-    },
-    {
-      "suite": "rust",
       "test": "factorium::scenarios::daemon::a_daemon_is_down_without_a_live_pid_its_lock_or_a_tick_within_the_bound",
       "hash": "8230cb18f75cc352",
       "reason": "down's pure rule at each bound: the binary scenario asserts only that no daemon runs"
@@ -1025,12 +1019,6 @@
       "test": "factorium::scenarios::queue::beside_what_runs_asks_in_one_second_start_while_their_costs_fit",
       "hash": "b0ade8b964ab952d",
       "reason": "Three simultaneous asks must start two then three as the reading advances. Removing the live waiter, as unqueue does, would prevent observing that third start."
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::stacked::the_second_of_three_red_the_first_lands_and_the_third_is_gated_again_without_it",
-      "hash": "23f6b017ec0c32e4",
-      "reason": "The middle layer must fail while the top gate runs, tell only worker 2, end the old gate and re-gate 3 on 1. A single push of three green layers requires the opposite result and ancestry."
     },
     {
       "suite": "rust",
@@ -1304,12 +1292,6 @@
     },
     {
       "suite": "rust",
-      "test": "factorium::scenarios_worker::watch::the_worker_and_the_watch_start_alike_each_as_its_role",
-      "hash": "eca0249c33981043",
-      "reason": "Each session's start line: database, PATH, the claude-code guard, the secret read from a self-deleting file and never inlined, the role-only env var, and the written rules; no other test asserts these"
-    },
-    {
-      "suite": "rust",
       "test": "factorium::scenarios_worker::watch::workers_answers_the_directory_the_watch_s_sessions_run_in",
       "hash": "409da162ad5c55b6",
       "reason": "workers reports the watch's directory before any watch exists, the same as the started terminal's worktree, in both modes; the overlap with the admission test is fixture code only"
@@ -1412,12 +1394,6 @@
     },
     {
       "suite": "rust",
-      "test": "factorium::scenarios_host::tmp_left::an_entry_a_live_process_outside_the_gate_holds_is_not_its_leftover_and_one_its_own_daemon_holds_is",
-      "hash": "f9acd66eb52c0928",
-      "reason": "Tells another run's entry from this run's by who holds it. The other has holders that cannot be read, so it judges nobody."
-    },
-    {
-      "suite": "rust",
       "test": "factorium::scenarios_host::tmp_left::a_run_whose_entries_holders_cannot_be_read_is_charged_with_nothing_and_said_once_not_judged",
       "hash": "ed535187561f1429",
       "reason": "lsof gives no answer: no run is charged and it is said once. The other test promotes a library and never leaves an entry."
@@ -1445,36 +1421,6 @@
       "test": "factorium::scenarios_host::binary::run_ticks_quietly_until_stop_ends_it",
       "hash": "4178dbd3002672db",
       "reason": "`stop` ends a running daemon and its quiet ticks log nothing. The other checks the open files limit and never stops it by command."
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios_host::binary::a_daemon_sent_sigint_between_ticks_ends_in_order",
-      "hash": "3e6f90f8a8ac17c0",
-      "reason": "The only check of an orderly end on SIGINT. The other checks that inherited children are reaped."
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios_host::binary::a_body_from_a_file_or_stdin_comes_back_byte_for_byte",
-      "hash": "eae501171d9aa60f",
-      "reason": "Bodies through files and stdin, byte for byte, and empty ones refused. The other checks only the urgent mark."
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios_host::binary::a_command_cut_short_exits_one_even_when_it_catches_term_and_exits_zero",
-      "hash": "f651a20184a9e67f",
-      "reason": "A command ended past its hold exits 1 though it answers 0. In the other the asking process dies, so there is no exit code to read."
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios_host::binary::a_waiter_that_gave_up_and_asks_again_starts_before_one_queued_after_it",
-      "hash": "e654185ecffb7dbf",
-      "reason": "A waiter that asks again keeps its place in the queue. The other runs commands with nothing waiting."
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios_host::binary::a_program_runs_a_heavy_command_with_its_exit_code_and_reads_the_queues_depth",
-      "hash": "6ece23bbd55ba42f",
-      "reason": "`heavy run` passes on an ordinary exit code, its words and priority, and `heavy depth` answers. The other is a command killed by a signal, with no code."
     },
     {
       "suite": "rust",
@@ -1613,12 +1559,6 @@
       "test": "factorium::scenarios::line::a_cut_failed_in_a_step_that_a_newer_cut_tagged_past_is_read_back_as_that_one",
       "hash": "c8b06f3c7eda71ee",
       "reason": "A cut failed in its step (exit 7) is read back as the newer v0.1.1 another cut tagged, with no retry and no finding; the other's cut fails at brew's install after its tag and is read back as its own version. Different failures and read-backs: folding one changes the other's setup."
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::line::a_cut_whose_install_finds_a_newer_cut_installed_is_superseded_not_failed",
-      "hash": "8025036d2e465826",
-      "reason": "Brew's update tags v0.1.1 during the install, so the cut is superseded and its binary never run; the other has the tap behind twice and installs its own version. The two setups of brew conflict."
     },
     {
       "suite": "rust",
@@ -1928,12 +1868,6 @@
     },
     {
       "suite": "rust",
-      "test": "factorium::scenarios_host::admission::a_stdin_reader_stuck_in_a_worker_s_shell_is_ended_and_its_worker_told_with_no_watch_round",
-      "hash": "566e8cd2747b8d0e",
-      "reason": "It ends a real stdin reader and checks the shell runs on, the worker told, the issue and doctor record it; the other checks a still reader is stuck: no assertion maps."
-    },
-    {
-      "suite": "rust",
       "test": "factorium::scenarios_host::admission::a_worker_whose_heavy_entry_runs_past_the_hold_bound_is_silent_the_bound_after",
       "hash": "f6b062986e80cb7e",
       "reason": "It checks silence counts from the hold bound of a still-running entry; the other checks a heavy slot's load is not the worker's share: different outcomes."
@@ -1991,12 +1925,6 @@
       "test": "factorium::scenarios_worker::one_harness::a_codex_worker_is_told_the_repos_rules_and_runs_on_the_host_s_model_settings_only",
       "hash": "c5d9bb8123855598",
       "reason": "It checks codex's line carries the repo's rules and only the host's model settings; the other checks a pinned checkout starts on its harness: no assertion maps."
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios_worker::one_harness::agy_keeps_its_own_unlocked_default_keychain_across_starts",
-      "hash": "9332360cc0ec1d41",
-      "reason": "It checks agy's kept home keeps its own unlocked default keychain across starts, on macOS alone; the other checks agy's quota parks it: no assertion maps."
     },
     {
       "suite": "rust",
@@ -2770,15 +2698,6 @@
     },
     {
       "suite": "rust",
-      "file": "crates/host/src/follow.rs",
-      "start": 92,
-      "end": 93,
-      "function": "Running::drop",
-      "hash": "abd63721bc1edeb6",
-      "reason": "Ending a Feishu listener must kill and reap a child that outlives the two-second grace after stdin closes. Only a real spawned child still running after that wait can show either effect through Programs::follow."
-    },
-    {
-      "suite": "rust",
       "file": "crates/factorium/src/kept.rs",
       "start": 498,
       "end": 499,
@@ -2831,7 +2750,7 @@
   "measured": {
     "rust": {
       "uncovered_lines": 279,
-      "test_seconds": 912.376
+      "test_seconds": 909.916
     }
   }
 }
