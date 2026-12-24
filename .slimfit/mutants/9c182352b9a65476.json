@@ -1,0 +1,40 @@
+{
+  "tree": "19d6a5f1df93d1dc736a5ca525001213902c9394+e9524025e3b840d6",
+  "picker": "agy:f84c8f94-4341-4e79-902b-42125d636e39:default",
+  "author": "agy:fdaafbbf-1155-52ab-be78-80050dc2f260:default",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/cli.rs:1119:56: replace + with * in Top::answer",
+        "why": "Truncating stdin at INPUT_BYTES instead of INPUT_BYTES + 1 still fails JSON parsing as bad_briefing unless a CLI test pads valid JSON past INPUT_BYTES with trailing bytes.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/notice.rs:912:31: replace && with || in Briefing::valid_key",
+        "why": "QueueBriefing rejects non-today digest dates before valid_key, so || survives unless a receipt test passes an invalid 10-character date string.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/issue.rs:1258:17: delete match arm IssueEvent::IssueReleased in History::read",
+        "why": "Dropping IssueReleased leaves held stale in History and survives unless a test checks course().taken for a follow starting after a release without a re-take.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/factorium/src/session/mod.rs:501:81: replace && with || in App::end_reader",
+        "why": "end_reader runs after the domain already matched the reader, so turning && reads_stdin into || survives unless the target pid is gone while another stdin-reading process exists.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/host/src/tools.rs:208:84: replace - with + in parse_kill",
+        "why": "Memguard scenarios pass offset_min = 0 where - 0 equals + 0, so flipping the UTC offset sign survives unless Memguard::kills is tested at a non-zero timezone offset.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      }
+    ]
+  },
+  "added_lines": 572
+}

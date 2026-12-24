@@ -1,0 +1,59 @@
+{
+  "tip": "19d6a5f1df93d1dc736a5ca525001213902c9394",
+  "from": "b4be8c83f7cdc4731d0cbebf43ec4371f92aacf3",
+  "pool": 207,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/host/src/tools.rs:178:9: replace Memguard<'_>::kills -> Result<Vec<Kill>, String> with Ok(vec![])",
+        "outcome": "killed",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/session/mod.rs:42:31: replace * with /",
+        "outcome": "killed",
+        "at": "42:31"
+      },
+      {
+        "name": "crates/domain/src/notice.rs:953:9: replace Notices::receipt -> &'static str with \"\"",
+        "outcome": "killed",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/needs.rs:101:9: replace App::role_ready -> Answer<bool> with Answer::from(true)",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/domain/src/issue.rs:1273:27: replace == with != in History::asked",
+        "outcome": "killed",
+        "at": "2:27"
+      },
+      {
+        "name": "crates/domain/src/issue.rs:1273:9: replace History::asked -> Option<(i64, Asker)> with Some((0, Default::default()))",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/session/mod.rs:458:13: delete match arm Sight::Limit{window, ..} in App::worker_health",
+        "outcome": "unviable",
+        "at": "12:13"
+      },
+      {
+        "name": "crates/factorium/src/needs.rs:101:9: replace App::role_ready -> Answer<bool> with Answer::new(true)",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/domain/src/issue.rs:1278:9: replace History::outcome -> Option<&notice::Outcome> with Some(Box::leak(Box::new(Default::default())))",
+        "outcome": "killed",
+        "at": "2:9"
+      }
+    ]
+  },
+  "failing_unmutated": {
+    "rust": [
+      "factorium::scenarios::work_dirs::a_step_that_reads_target_release_after_cargo_build_release_passes_in_a_landings_work_dir"
+    ]
+  }
+}
