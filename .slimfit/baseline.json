@@ -2418,6 +2418,24 @@
       "test": "factorium::scenarios::stacked::an_urgent_landing_that_conflicts_with_a_running_one_leaves_the_waiting_gate_its_place",
       "hash": "3034b579555c37cd",
       "reason": "Tests urgent #3 conflicting with running #1 while #2 waits for MAC above #1, verifying #2 keeps its stack and heavy queue place without repeated restacking; other_test has two workers resolving a conflict by committing on #2's branch, conflicting setups."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::tmp_left::an_entry_a_live_process_outside_the_gate_holds_is_not_its_leftover_and_one_its_own_daemon_holds_is",
+      "hash": "aeaf691f9b51f4b4",
+      "reason": "Tests live external shell holding a tmp entry (not leftover) vs a background daemon spawned inside the gate holding it (leftover) using real processes and holders hook; other_test tests pid-in-name without holders, conflicting setups."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::tmp_left::an_entry_whose_maker_ends_while_the_holders_are_read_is_no_leftover_and_one_ended_before_is",
+      "hash": "e8099b5c523cce6a",
+      "reason": "Tests a pid-named entry whose maker is alive as the gate ends and exits mid-holders read (not leftover) vs dead before gate end (leftover); other_test never clears running inside holders or charges a dead pid-in-name entry, conflicting setups."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::tmp_left::an_entrys_maker_is_the_pid_its_name_carries",
+      "hash": "e8615e8f6e58b80a",
+      "reason": "Pure unit test (7ms) asserting maker() boundary cases (valid pid, non-numeric, empty segment, leading pid, u32 overflow) that other_test never exercises; merging into a 2s async scenario saves 7ms while hiding maker() parsing failures."
     }
   ],
   "kept_files": [
