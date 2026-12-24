@@ -518,8 +518,9 @@ async fn a_gate_waiting_its_turn_keeps_its_place_while_the_landing_above_it_has_
     assert_eq!(issues(&landed), ["web#1", "web#2", "web#3"]);
 }
 
-/// A stacking that failed is doctor's finding while its next try runs, and no longer once that
-/// worked, though the gate below runs on, and the checkout's next fetch with it.
+/// A stacking that failed is doctor's finding while its next try runs, and no longer once no try
+/// runs or once that next try worked, though the gate below runs on, and the checkout's next fetch
+/// with it.
 #[tokio::test]
 async fn a_failed_stacking_is_no_finding_once_the_next_one_worked_though_a_gate_still_runs() {
     let w = World::new();
@@ -528,6 +529,19 @@ async fn a_failed_stacking_is_no_finding_once_the_next_one_worked_though_a_gate_
     let log = all_done(&w, &dir, &[None, None]).await;
     let taken = w.names_taken("landing-web-2");
     until_started(&w, &log, 1).await;
+    w.until(async || {
+        w.tick_stacked().await;
+        w.finding("failing:web").await.is_some()
+    })
+    .await;
+    // Holding landings stops retrying #2: with no stacking or push running and no stacking
+    // finishing, #1's running gate alone does not keep the finding standing.
+    w.app.hold("web", Some("pause"), false, None).await.unwrap();
+    let t = w.tick_fetched().await;
+    assert!(t.failed.is_empty(), "{:?}", t.failed);
+    assert!(!logged(&log).iter().any(|l| l == "end f1 "), "#1's gate runs still: {:?}", logged(&log));
+    assert_eq!(w.finding("failing:web").await, None, "a running gate alone keeps no landing failure");
+    w.app.hold("web", None, false, None).await.unwrap();
     w.until(async || {
         w.tick_stacked().await;
         w.finding("failing:web").await.is_some()
