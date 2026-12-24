@@ -6,13 +6,14 @@
 //! issue the window does not hold waits for, and any issue without tasks.
 //! The overdue tasks line waits for the window too.
 
-use factorium_domain::heavy::Window;
+use factorium_domain::heavy::{Queue, Window};
+use factorium_domain::idle::{Idle, Late, Run};
 use factorium_domain::issue::Blocker;
 use factorium_domain::start::{self, Live, Ready, Until};
 use serde_json::{Value, json};
 
 use crate::fixture::{World, worker};
-use crate::idle::{ended, finds_tasks, next};
+use crate::idle::{ended, finds_tasks, finds_tasks_every, next};
 use crate::next::{ready, unheld};
 
 /// The world's clock opens at 08:00 UTC, the host's local time: this many
@@ -152,7 +153,51 @@ async fn the_overdue_tasks_line_waits_for_the_window() {
     w.host.reading.lock().unwrap().cpu_busy = 99;
     w.advance(TO_NOON);
     assert_eq!(w.tick().await.idle, Vec::<Value>::new(), "overdue at noon, the window closed");
+    let overdue = w.app.doctor().await.unwrap()["idle"][0]["overdue"].clone();
+    let held = "starts only within `tasks_window` 00:00-08:00: it opens at 2027-01-16 00:00 +00:00";
+    assert_eq!(overdue, json!({ "since": null, "utc": null, "held": held }), "never run, and held by the window");
     w.advance(12 * 60);
     let run = ended(&w).await;
     assert_eq!(run["filed"], json!([1]), "at midnight it runs: {run}");
+}
+
+/// A run that falls due minutes after the window closes starts in that window, not a day later.
+#[tokio::test]
+async fn a_tasks_line_due_while_the_window_is_closed_starts_in_the_window_before() {
+    let w = World::new();
+    let answer = finds_tasks_every(&w, 4 * 3600).await;
+    std::fs::write(&answer, next(&[("deepen", "a.rs")])).unwrap();
+    // 04:36: it runs, and falls due at 08:36 the day after, `every` and `tasks_bound` (a day) on.
+    w.advance(20 * 60 + 36);
+    assert_eq!(ended(&w).await["green"], true);
+    // No room on the host, ever: it is never idle.
+    w.host.reading.lock().unwrap().cpu_busy = 99;
+    w.advance(3 * 60 + 23);
+    assert_eq!(w.tick().await.idle, Vec::<Value>::new(), "07:59, within `every`");
+    w.advance(16 * 60);
+    assert_eq!(w.tick().await.idle, Vec::<Value>::new(), "23:59, the window closed");
+    assert_eq!(w.app.doctor().await.unwrap()["idle"][0]["overdue"], json!(null), "not due yet");
+    w.advance(1);
+    assert_eq!(ended(&w).await["green"], true, "it starts as the next night's window opens");
+}
+
+/// Due within an open window, the tasks line waits until then for an idle host; and one missed (the
+/// daemon stopped) is overdue in doctor, since when and held by what.
+#[test]
+fn a_tasks_line_due_while_the_window_is_open_starts_then_and_a_missed_one_is_overdue() {
+    let hour = |h: i64| h * 3_600_000;
+    let ran = |at: i64| Idle { last: Some(Run { at: hour(at), ..Run::default() }) };
+    let late = Late { every: hour(4), bound: hour(24), window: Some(Window { from: 0, to: 8 * 60, offset: 0 }) };
+    let starts = |at: i64, now: i64| ran(at).starts_late(&late, hour(now));
+    // Hours since a midnight: last at 00:00, due at 04:00 the day after.
+    assert_eq!([24, 27, 28].map(|now| starts(0, now)), [false, false, true], "due within the window");
+    assert_eq!([23, 24, 31, 32].map(|now| starts(4, now)), [false, true, true, false], "due as it closes");
+    assert_eq!([24, 31, 47, 48].map(|now| starts(20, now)), [false, false, false, true], "due as it opens");
+    let short = Late { bound: hour(1), ..late };
+    let within = |now: i64| ran(3).starts_late(&short, hour(now));
+    assert_eq!([6, 7].map(within), [false, true], "due at 08:00, as it closes, but never within `every`");
+    let missed = ran(0).overdue("web", &late, &Queue::default(), hour(33)).unwrap();
+    assert_eq!(missed.since, Some(hour(28)));
+    assert!(missed.held.contains("00:00-08:00") && missed.held.contains("1970-01-03 00:00"), "{}", missed.held);
+    assert_eq!(ran(0).overdue("web", &late, &Queue::default(), hour(28) - 1), None);
 }

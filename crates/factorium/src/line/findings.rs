@@ -152,6 +152,8 @@ impl App {
             let git = self.host.git(&c.path);
             let declared = crate::declared_at(&git, &c.fetched_base());
             let cuts = declared.as_ref().is_ok_and(|d| d.cut.is_some());
+            let tasks = declared.as_ref().ok().and_then(|d| d.idle.as_ref());
+            let late = tasks.filter(|i| i.tasks.is_some() && !c.idle_off).map(|i| self.late(i, s));
             if let Ok(d) = declared {
                 f.extend(declared::fit_findings(checkout, &self.fits(&git, &c.fetched_base(), &d)));
             }
@@ -172,7 +174,8 @@ impl App {
             let waits = wait.is_some() || !lacks(checkout).is_empty();
             stalls.moves(checkout, &line, cuts, waits, &flight, &mut moves);
             if view.is_some() {
-                idle.push(json!({ "checkout": checkout, "last": work.last }));
+                let overdue = late.and_then(|late| work.overdue(checkout, &late, queue, now));
+                idle.push(json!({ "checkout": checkout, "last": work.last, "overdue": overdue }));
                 if let Some(why) = &line.held {
                     holds.push((checkout, why.clone()));
                 }

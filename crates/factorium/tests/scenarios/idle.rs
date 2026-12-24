@@ -423,10 +423,15 @@ pub(crate) fn next(tasks: &[(&str, &str)]) -> String {
 /// what the file it answers holds, at most once a minute. No kit: no worker
 /// takes what is filed, so the host stays idle.
 pub(crate) async fn finds_tasks(w: &World) -> PathBuf {
+    finds_tasks_every(w, 60).await
+}
+
+/// [`finds_tasks`], `every` seconds apart.
+pub(crate) async fn finds_tasks_every(w: &World, every: u64) -> PathBuf {
     let web = w.checkout("web").await;
     let answer = w.dir.join("next.json");
     let line = format!("echo slimfit 0.1.16 && cat '{}'", answer.display());
-    let toml = format!("[idle]\ntasks = {line:?}\nevery = 60\nlimit = 60\n");
+    let toml = format!("[idle]\ntasks = {line:?}\nevery = {every}\nlimit = 60\n");
     let clone = w.dir.join("edit");
     let remote = w.dir.join("remotes/web.git");
     w.git(&w.dir, &["clone", "-q", &remote.to_string_lossy(), &clone.to_string_lossy()]).unwrap();

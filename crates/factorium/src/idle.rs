@@ -17,7 +17,7 @@
 use factorium_domain::checkout::Checkout;
 use factorium_domain::daemon::Failed;
 use factorium_domain::heavy::{self, Heavy, queue_id};
-use factorium_domain::idle::{self, Idles, List, Plan, RecordIdle, Run, idle_id};
+use factorium_domain::idle::{self, Idles, Late, List, Plan, RecordIdle, Run, idle_id};
 use factorium_domain::issue::{Claimant, Edit, Open};
 use factorium_domain::settings::{Settings, Time};
 use factorium_domain::tracker::{self, WorkerRow};
@@ -202,7 +202,7 @@ impl App {
     /// on here (`checkout edit --no-idle` turns it off), if none runs: due
     /// `every` after the last run while the host is idle, or sooner once the
     /// base moved past a red last run's tip, or its tasks alone
-    /// once overdue by `tasks_bound`, idle or not, while the tasks window is open. Its base is
+    /// late by `tasks_bound`, idle or not ([`idle::Idle::starts_late`]). Its base is
     /// fetched and its work dir made beside the ticks; the tick that finds it made asks for its
     /// turn. Refused, an overdue one waits in its work dir and at its place in the queue while it
     /// is due; any other ends. One whose base or work dir fails is kept in `failed`, and the next
@@ -229,9 +229,6 @@ impl App {
         let workers: Vec<_> = live.iter().map(|w| w.state.status).collect();
         let at = heavy::Reading { host: load.reading(), at: self.now(), settings: settings.clone() };
         let idle = load.queue.idle(&workers, &at).is_ok();
-        // Overdue tasks run only while the tasks window is open: their issues start only then.
-        let night =
-            (settings.tasks_window(self.host.offset_min(self.now()))).is_none_or(|w| w.open_for(self.now()).is_some());
         // Due by what the base declared as last fetched: no fetch while none is due.
         let mut due = Vec::new();
         for c in checkouts.iter().filter(|c| !c.idle_off) {
@@ -243,13 +240,12 @@ impl App {
             if settings.slots(&work.holds()).is_ok_and(|slots| !load.queue.free(&slots)) {
                 continue;
             }
-            let (state, every) = (self.state::<Idles>(idle_id(&c.name)).await?, work.every as i64 * 1000);
-            let overdue =
-                work.tasks.is_some() && state.passed(every + settings.ms(Time::TasksBound), self.now()) && night;
+            let (state, late) = (self.state::<Idles>(idle_id(&c.name)).await?, self.late(&work, settings));
+            let overdue = work.tasks.is_some() && state.starts_late(&late, self.now());
             // A base that cannot be read has not moved.
             let last_tip = state.last.as_ref().map(|r| r.tip.clone()).unwrap_or_default();
             let tip = git.sha(&c.fetched_base()).unwrap_or(last_tip);
-            if overdue || (idle && state.due(every, self.now(), &tip)) {
+            if overdue || (idle && state.due(late.every, self.now(), &tip)) {
                 due.push((state.last.map_or(i64::MIN, |r| r.at), c, overdue && !idle));
             }
         }
@@ -267,6 +263,15 @@ impl App {
             self.beside_add(Work::Idle(Preparing { checkout: c.name.clone(), dir: None, run }));
         }
         Ok(None)
+    }
+
+    /// What bounds how late the tasks line of `work` runs here.
+    pub(crate) fn late(&self, work: &factorium_domain::declared::Idle, settings: &Settings) -> Late {
+        Late {
+            every: work.every as i64 * 1000,
+            bound: settings.ms(Time::TasksBound),
+            window: settings.tasks_window(self.host.offset_min(self.now())),
+        }
     }
 
     /// Asks for the turn of `idle`, made ready: started, it runs beside the ticks; refused, it
