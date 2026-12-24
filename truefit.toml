@@ -1099,7 +1099,7 @@ name = "line-live"
 spec = "models/Line.tla"
 config = "models/LineLive.cfg"
 limit = 60
-commit = "d6c624805ed340a2c69a4397c2e670086d57bdc3"
+commit = "1d8d94b4bbfd5ed687b703c4ea540706bbfef835"
 covers = [
   { action = "LandingMoves", file = "crates/domain/src/line.rs", function = "Stalls::landing" },
   { action = "PromotionMoves", file = "crates/domain/src/line.rs", function = "Stalls::moves (unpromoted)" },
