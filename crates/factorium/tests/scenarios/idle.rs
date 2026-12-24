@@ -620,6 +620,8 @@ async fn unqueue_ends_running_idle_work_and_its_whole_process_tree() {
     let unqueued = w.run().unqueue(id).await.unwrap();
     assert_eq!(unqueued["ended"], true, "{unqueued}");
     pids.assert_ended();
+    // Its processes gone, its run ends beside the ticks: once it ended, the next tick collects it.
+    w.app.beside_ended().await;
     let t = w.tick().await;
     assert!(t.idle.iter().any(|v| v["idle"] == "web" && v["yielded"] == "unqueued"), "{:?}", t.idle);
     assert_ne!(
