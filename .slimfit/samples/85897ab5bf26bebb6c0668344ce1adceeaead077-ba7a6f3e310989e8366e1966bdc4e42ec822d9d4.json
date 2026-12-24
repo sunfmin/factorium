@@ -1,0 +1,29 @@
+{
+  "tip": "85897ab5bf26bebb6c0668344ce1adceeaead077",
+  "from": "ba7a6f3e310989e8366e1966bdc4e42ec822d9d4",
+  "pool": 3,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/harness/src/harness/claude_code.rs:226:5: replace added_settings -> String with String::new()",
+        "outcome": "killed",
+        "at": "2:5"
+      },
+      {
+        "name": "crates/harness/src/harness/claude_code.rs:226:5: replace added_settings -> String with \"xyzzy\".into()",
+        "outcome": "killed",
+        "at": "2:5"
+      },
+      {
+        "name": "crates/harness/src/harness/claude_code.rs:231:30: replace == with != in added_settings",
+        "outcome": "killed",
+        "at": "7:30"
+      }
+    ]
+  },
+  "failing_unmutated": {
+    "rust": [
+      "factorium::scenarios::work_dirs::a_step_that_reads_target_release_after_cargo_build_release_passes_in_a_landings_work_dir"
+    ]
+  }
+}
