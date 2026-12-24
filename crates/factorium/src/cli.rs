@@ -494,10 +494,17 @@ pub enum GoalCmd {
     /// Answers how a goal stands, worked out now from its issues and never kept: `goal`, `name`, `words`, `at` (ms, made), `state` (`open`, `done`, `dropped`), `dropped` (`why`, `at`) and `of`, how many issues it has; and each of them in one of:
     /// - `asks`: it waits for the owner, and `why`. Answer it as doctor's `asks`.
     /// - `done`: closed, and, landed in a checkout with a `[cut]`, in a cut installed here; what the owner `sees` of it, its `reason` (`landed as <commit>`, or why it closed without landing) and whether its work was `finished`.
-    /// - `under_way`: `at` what (`working`; `queued`: its heavy command waits in the queue; `watch`: its worker waits for the watch; `landing`; `cut`: landed, its checkout's cut not made yet) and `since` when (ms, `utc`): its worker's start, or its landing; null while its worker is not yet recorded started.
+    /// - `under_way`: `at` what (`working`; `queued`: its heavy command waits in the queue; `watch`: its worker waits for the watch; `landing`; `cut`: landed, its checkout's cut not made yet) and `since` when (ms, `utc`): its worker's start, while it lands too; its landing only at `cut`; null while its worker is not yet recorded started.
     /// - `waiting`: what it waits `for` that is not met (none: only its start, see doctor's `ready`), and how many issues must land one after another before it starts (`ahead`).
     ///
-    /// `stuck` names each of those that does not move as things are, its `cause` and, said, `why`: it waits, however far down the line, for an issue closed without its work done, or for one that waits for a person; it waits for a cut its checkout does not make (cause `uncut`, or `cut_held` where its cuts are held `on` an issue that waits for a person); or it is under way longer than any of its checkout's last 40 landings took.
+    /// `stuck` names each of those that does not move as things are, its `cause` and, said, `why`. A `cause` is an object of one key, its kind, which holds its fields; what it waits for may be however far down the line:
+    /// - `unlanded`: it waits for an issue (`on`) closed without its work done, and the `reason` it closed with.
+    /// - `person`: it waits for an issue (`on`) that waits for a person, and `why` (null: not said).
+    /// - `circle`: it waits for an issue (`on`) that waits for it.
+    /// - `circled`: it waits, outside it, for an issue in a circle of waits (`on`), which waits for `through`.
+    /// - `uncut`: it waits for a cut its `checkout` does not make, and `why`.
+    /// - `cut_held`: as `uncut`, the cuts of its `checkout` being held for an issue (`on`) that waits for a person, `why`, and `since` when they are held (ms).
+    /// - `long`: it is under way (`ms`, from its worker's start) longer than the `longest` (ms) any of its checkout's last `landings` (40 at most) took. Its `ms` and the minutes under way in the `why` beside `cause` both grow at each read: tell one stuck from the next by its issue and kind, not by these.
     ///
     /// `when` is when it will probably be done: `from` and `to` (UTC; `from_ms`, `to_ms` from now), and what that rests on: `line`, the longest line of waits left, its own and its issues' that are not the goal's, cuts among them; and `pace`, of each checkout in it: how many recent `landings` it is read from, and the range one takes from its worker's start (`landing_ms`) and from its landing to its cut (`cut_ms`). The range runs from the pace's lower quartile to its ninth tenth. It knows nothing of what each issue asks, nor of issues filed later: tried on lines of waits that had landed, about half ended within it and a third later. `why`, in place of a time: something is stuck or waits for a person, or a checkout has fewer than 5 landings (or cuts) to go by.
     #[command(verbatim_doc_comment)]
@@ -622,7 +629,7 @@ pub enum IssueCmd {
         number: u64,
         #[arg(long)]
         steps: bool,
-        /// Answers only where it stands: `checkout`, `number`, `title`, `status`, `urgent`, `ahead`, `reason`, `worker`, as the full answer has them; `doing`, its live worker's `status` (`working`, `landing`, `waiting`…), `why` and `since` (ms), or null; `waits`, only those not met, each `on` and `why`; `comments`, only the last, its `text` cut to its first 300 characters (then `cut`: true); and `spent`, its `ms` alone. No body, no steps. `issue list` answers each row with these fields too.
+        /// Answers only where it stands: `checkout`, `number`, `title`, `status`, `urgent`, `ahead`, `reason`, `worker`, as the full answer has them; `doing`, its live worker's `status` (`working`, `landing`, `waiting`…), `why` and `since` (ms: when that status last changed, not the worker's start), or null; `waits`, only those not met, each `on` and `why`; `comments`, only the last, its `text` cut to its first 300 characters (then `cut`: true); and `spent`, its `ms` alone. No body, no steps. `issue list` answers each row with these fields too.
         #[arg(long, conflicts_with = "steps", verbatim_doc_comment)]
         brief: bool,
     },
