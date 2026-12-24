@@ -1,0 +1,40 @@
+{
+  "tree": "f64f9da14215f4c93688d61bb9c06f4dfec45e51+a894c8e98a58ecdf",
+  "picker": "agy:a3e0155d-3adf-4fbc-8f6b-7d6fa52ef767:default",
+  "author": "agy:54924549-b82b-5156-b6f9-6ff9e64b4f5f:default",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/domain/src/worker.rs:195:52: replace && with || in Limit::lingers",
+        "why": "The footer test only checks the same undated reset time one day on, never a different undated limit within an hour of reset.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/domain/src/worker.rs:195:27: replace == with != in Limit::lingers",
+        "why": "No test exercises a dated limit whose reset matches self.until or a distinct limit time appearing within the lingering window.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/factorium/src/daemon.rs:488:81: replace > with >= in App::resume_parked",
+        "why": "Only goes_on workers are tested at exact reset, so a goes_on: false worker resuming untyped at l.until == now may go unnoticed.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/session/outbox.rs:276:65: replace > with >= in App::held",
+        "why": "No test flushes a message to a still-parked worker at the exact millisecond of its limit reset before a tick unparks it.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/factorium/src/session/health.rs:203:45: replace + with - in App::lift",
+        "why": "Tests only assert booked <= now + 2_000 and never check that the replacement timestamp is still in the future.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "added_lines": 73
+}

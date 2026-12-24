@@ -1,0 +1,54 @@
+{
+  "tip": "f64f9da14215f4c93688d61bb9c06f4dfec45e51",
+  "from": "0dd32fb5d8a4b1da799ddabdcc5dcccea7755d66",
+  "pool": 89,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/daemon.rs:482:9: replace App::resume_parked -> Answer<Vec<Value>> with Answer::from(vec![])",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/daemon.rs:482:9: replace App::resume_parked -> Answer<Vec<Value>> with Answer::new()",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/domain/src/worker.rs:195:45: delete ! in Limit::lingers",
+        "outcome": "killed",
+        "at": "2:45"
+      },
+      {
+        "name": "crates/factorium/src/daemon.rs:482:9: replace App::resume_parked -> Answer<Vec<Value>> with Answer::from_iter([vec![Default::default()]])",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/session/mod.rs:200:9: replace App::ran_since -> bool with false",
+        "outcome": "killed",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/session/mod.rs:206:9: delete ! in App::at_limit",
+        "outcome": "killed",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/session/mod.rs:183:71: replace != with == in App::new_limit",
+        "outcome": "killed",
+        "at": "5:71"
+      },
+      {
+        "name": "crates/factorium/src/session/mod.rs:206:9: replace App::at_limit -> bool with false",
+        "outcome": "killed",
+        "at": "2:9"
+      }
+    ]
+  },
+  "failing_unmutated": {
+    "rust": [
+      "factorium::scenarios::work_dirs::a_step_that_reads_target_release_after_cargo_build_release_passes_in_a_landings_work_dir"
+    ]
+  }
+}

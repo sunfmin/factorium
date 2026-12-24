@@ -434,6 +434,25 @@ fn booked(w: &World) -> Option<i64> {
     w.host.programs.stablehand.lock().unwrap().limits["one"]
 }
 
+/// Within an hour of a limit's reset, only the same reset time lingers
+/// (dated or undated, or an undated reset reading as tomorrow's); another
+/// reset time in that window is a new limit, and a dated one a day later is
+/// too.
+#[test]
+fn a_lingering_limit_matches_only_its_own_reset_within_the_hour() {
+    use factorium_domain::when::{DAY, HOUR};
+    use factorium_domain::worker::Limit;
+
+    let limit = Limit { said: "old".into(), until: 10 * DAY, at: 10 * DAY - HOUR, goes_on: true };
+    let now = limit.until + 15_000;
+    assert!(limit.lingers(limit.until, true, now), "same dated reset lingers");
+    assert!(limit.lingers(limit.until, false, now), "same undated reset lingers");
+    assert!(limit.lingers(limit.until + DAY, false, now), "undated reset reading as tomorrow lingers");
+    assert!(!limit.lingers(limit.until + DAY, true, now), "dated reset a day later is a new limit");
+    assert!(!limit.lingers(limit.until + HOUR, false, now), "another undated reset in the window is new");
+    assert!(!limit.lingers(limit.until + HOUR, true, now), "another dated reset in the window is new");
+}
+
 /// The footer, its status row scrolled away, seen 15 s after its reset
 /// names the reset just past, not tomorrow's: it parks nobody, stablehand
 /// hears of none, and a word is typed. The same words a day on are a limit.
@@ -443,6 +462,11 @@ async fn a_limit_s_footer_still_shown_just_after_its_reset_is_no_new_limit() {
     let (wk, until) = limited_on_one(&w).await;
     let terminal = wk["terminal"].as_str().unwrap();
     w.clock.advance(until - w.app_now());
+    assert_eq!(
+        w.app.issue_comment("web", 1, "at reset").await.unwrap()["delivery"],
+        "submitted",
+        "a message at the exact ms of the reset is no longer held"
+    );
     assert_eq!(w.tick().await.resumed.len(), 1);
     w.clock.advance(15_000);
     w.set_screen(terminal, &[FOOTER, ""]);
