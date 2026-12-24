@@ -265,7 +265,9 @@ impl App {
                 conflicting.insert(worker, on);
             }
         }
-        Ok(Seen { layers, held: l.held.is_some(), asks, urgent, conflicts: conflicting })
+        let slots =
+            self.beside_find::<Beside, _>(|b| b.of::<Landing>().filter(|m| m.checkout == c.name).map(|m| m.layer.slot));
+        Ok(Seen { layers, slots, held: l.held.is_some(), asks, urgent, conflicts: conflicting })
     }
 
     /// Whether the gate of `layer` of `checkout` runs beside the ticks.
