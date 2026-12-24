@@ -2376,6 +2376,18 @@
       "test": "factorium::scenarios::cut_no_room::a_cut_that_fails_otherwise_after_no_room_is_tried_once_more_and_is_then_a_finding",
       "hash": "cd94dd8ebc58c45c",
       "reason": "Tests interleaving exit-75 no-room retries with exit-7 step failures (clearing cuts_waiting, resetting no-room tries, failing permanently on second real failure with both errors); line's readback test never exits 75 and tags v0.1.1 externally, conflicting setups."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::beside::a_promotions_gate_red_on_a_program_another_brew_installed_as_it_ran_runs_again_and_promotes",
+      "hash": "b36c4a617cde4e72",
+      "reason": "Tests another brew holding the formula lock while unlinking tool (both ending before and after red judgement) causing retry and promotion with zero PromotionRed; other_test has no brew lock and asserts PromotionRed==1, conflicting setups."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::beside::a_newer_version_linked_while_the_daemon_drains_for_a_swap_does_not_start_its_hold_over",
+      "hash": "84cc02d51c0cf49f",
+      "reason": "Tests linking a newer 0.1.1 while draining for 0.1.0 (hold does not restart, proof holds swap, orphan worktree kept during drain, swaps to 0.1.1); other_test relinks 0.0.9 to cancel drain and resume stacking, conflicting setups."
     }
   ],
   "kept_files": [
