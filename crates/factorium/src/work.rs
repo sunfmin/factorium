@@ -17,7 +17,7 @@ use crate::gate::At;
 use crate::goals::Share;
 use crate::heavy::Exclusive;
 use crate::issues::FollowUp;
-use crate::session::Session;
+use crate::session::{Session, unbooked_in};
 use crate::{Answer, App, Refusal, fail};
 use factorium_domain::heavy::Asker;
 
@@ -120,9 +120,9 @@ impl App {
                 return Err(Refusal::new("has_commits", why));
             }
             let ask = w::Because { worker, why: evidence.into() };
-            self.hand_in::<w::AskFinish>(worker, &session, ask).await?;
+            let unbooked = self.hand_in::<w::AskFinish>(worker, &session, ask).await?;
             let said = "Finishing is queued: your issue closes with your evidence, and your session ends. Stop here.";
-            return Ok(json!({ "finishing": true, "evidence": evidence, "said": said }));
+            return Ok(unbooked_in(json!({ "finishing": true, "evidence": evidence, "said": said }), unbooked));
         }
         if git.ahead(&[&st.base], "HEAD").map_err(fail("git"))? == 0 {
             let why = "your branch has no commits to land. If your issue's work changes no code (a publish, an \
@@ -135,9 +135,9 @@ impl App {
             return Err(Refusal::new("off_branch", why));
         }
         let unchecked = self.growth_owed(&st).await?;
-        self.hand_in::<w::AskLanding>(worker, &session, w::Of { worker }).await?;
+        let unbooked = self.hand_in::<w::AskLanding>(worker, &session, w::Of { worker }).await?;
         let said = "Landing is queued. Stop here: if it is red you will be told why in this terminal; if it is green your session ends.";
-        let mut answer = json!({ "landing": true, "said": said });
+        let mut answer = unbooked_in(json!({ "landing": true, "said": said }), unbooked);
         if let Some(why) = unchecked {
             answer["growth_unchecked"] = why.into();
         }
@@ -163,9 +163,12 @@ impl App {
     }
 
     /// Submits `C`, by which the worker hands in: refused while a comment
-    /// for it is one it has not seen, the refusal showing each.
-    async fn hand_in<C: Command>(&self, worker: Uuid, session: &Session, ask: C::Params) -> Answer<()> {
+    /// for it is one it has not seen, the refusal showing each. It ends a
+    /// limit the worker is parked on; answers why stablehand could not be
+    /// told so, if it could not ([`App::lift`]).
+    async fn hand_in<C: Command>(&self, worker: Uuid, session: &Session, ask: C::Params) -> Answer<Option<String>> {
         self.see_read(worker, session).await?;
+        let was = self.state::<Workers>(worker).await?;
         match self.submit::<C>(ask).await {
             Err(r) if r.code == "unseen_comments" => {
                 let texts = self.show_owed(worker, session).await?;
@@ -177,7 +180,7 @@ impl App {
                 );
                 Err(Refusal::new(&r.code, why))
             }
-            asked => asked,
+            asked => asked.map(|()| self.lift(&was)),
         }
     }
 

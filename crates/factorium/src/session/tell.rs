@@ -7,6 +7,7 @@ use factum::Uuid;
 use serde_json::json;
 
 use crate::life::{End, brief_head};
+use crate::session::unbooked_in;
 use crate::{Answer, App, Live, Refusal, Want};
 
 impl App {
@@ -31,8 +32,8 @@ impl App {
         } else {
             Vec::new()
         };
-        let owed = self.state::<w::Workers>(worker).await?.owed;
-        let mut carried: Vec<Uuid> = owed.into_iter().filter(|o| heard.contains(&o.text)).map(|o| o.id).collect();
+        let wk = self.state::<w::Workers>(worker).await?;
+        let mut carried: Vec<Uuid> = wk.owed.iter().filter(|o| heard.contains(&o.text)).map(|o| o.id).collect();
         let Live { started: st, session, .. } = live;
         let from = if by == Author::Watch { Sender::Watch } else { Sender::Factorium };
         // Kept on its issue as it is typed: this line is its delivery.
@@ -54,7 +55,11 @@ impl App {
         };
         let line = format!("{text}{heard} Then go on, and run `factorium worker done` when the work is committed.");
         // Set working before its line is typed, so it is when it acts on it; one
-        // parked on its engine's limit reads nothing before the reset.
+        // parked on its engine's limit reads nothing before the reset, unless
+        // it is at that limit no more.
+        let over = wk.parked_on().is_some_and(|l| !self.at_limit(&session, l));
+        let unbooked = if over { self.lift(&wk) } else { None };
+        let resume_first = resume_first || over;
         if resume_first {
             self.submit::<w::Resume>(w::Of { worker }).await?;
         }
@@ -69,15 +74,16 @@ impl App {
         if let Outcome::Missed { why } = &delivery {
             return Ok(json!({ "worker": worker, "resumed": false, "delivery": delivery.word(), "missed": why }));
         }
-        // Its engine is at its limit: parked on it, it stays so and the reset
-        // sends it back; set working, the next look sees the limit and parks it.
+        // Its engine is at its limit, and nothing was typed: parked on it, it
+        // stays so and the reset sends it back; set working, the next look sees
+        // the limit and parks it.
         if let Outcome::Held { until, .. } = &delivery {
             return Ok(
-                json!({ "worker": worker, "resumed": resume_first, "delivery": delivery.word(), "until": until, "missed": delivery.why() }),
+                json!({ "worker": worker, "resumed": false, "delivery": delivery.word(), "until": until, "missed": delivery.why() }),
             );
         }
         self.submit::<w::Resume>(w::Of { worker }).await?;
-        Ok(json!({ "worker": worker, "resumed": true, "delivery": delivery.word() }))
+        Ok(unbooked_in(json!({ "worker": worker, "resumed": true, "delivery": delivery.word() }), unbooked))
     }
 
     /// `factorium watch tell`: types a line at a worker's session; answers

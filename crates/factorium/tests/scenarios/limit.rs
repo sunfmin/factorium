@@ -408,3 +408,109 @@ async fn a_worker_on_the_host_s_own_login_at_its_limit_rests_that_login_until_th
     let ready = w.doctor().await["ready"].clone();
     assert!(ready.to_string().contains(&format!("at its limit until {until}")), "{ready}");
 }
+
+/// What Claude Code draws at its limit, and the footer it leaves a moment
+/// after the reset, both naming 6:50am.
+const REACHED: &str = "∷ Usage limit reached · set to continue automatically at 6:50am";
+const FOOTER: &str = "⚠ Usage limit reached · limit resets 6:50am";
+
+/// A Claude Code worker on stablehand's account `one`, parked at 04:56 on
+/// its limit until 06:50: the worker and that time.
+async fn limited_on_one(w: &World) -> (Value, i64) {
+    w.advance(11 * 60 + 56);
+    w.host.programs.stablehand.lock().unwrap().portable("one", "claude-code", "sk-one");
+    let wk = w.working(CLAUDE, "t").await;
+    assert_eq!(wk["account"], "one");
+    w.set_busy(wk["terminal"].as_str().unwrap(), false, false);
+    w.set_screen(wk["terminal"].as_str().unwrap(), &[REACHED, ""]);
+    let until = w.app_now() + (60 + 54) * 60_000;
+    assert_eq!(w.tick().await.seen[0]["limited"], json!(until));
+    assert_eq!(booked(w), Some(until));
+    (wk, until)
+}
+
+/// Until when stablehand has account `one` at its limit.
+fn booked(w: &World) -> Option<i64> {
+    w.host.programs.stablehand.lock().unwrap().limits["one"]
+}
+
+/// The footer, its status row scrolled away, seen 15 s after its reset
+/// names the reset just past, not tomorrow's: it parks nobody, stablehand
+/// hears of none, and a word is typed. The same words a day on are a limit.
+#[tokio::test]
+async fn a_limit_s_footer_still_shown_just_after_its_reset_is_no_new_limit() {
+    let w = World::tokyo();
+    let (wk, until) = limited_on_one(&w).await;
+    let terminal = wk["terminal"].as_str().unwrap();
+    w.clock.advance(until - w.app_now());
+    assert_eq!(w.tick().await.resumed.len(), 1);
+    w.clock.advance(15_000);
+    w.set_screen(terminal, &[FOOTER, ""]);
+    let t = w.tick().await;
+    assert!(t.seen.is_empty(), "{t:?}");
+    assert_eq!(crate::fixture::worker(&w.app).await["status"], "working");
+    assert_eq!(booked(&w), Some(until), "stablehand is told no new limit");
+    assert_eq!(w.app.watch_tell(id(&wk), "go on", false).await.unwrap()["delivery"], "submitted");
+
+    w.set_busy(terminal, false, false);
+    w.advance(2 * 60);
+    let t = w.tick().await;
+    assert_eq!(t.seen[0]["limited"], json!(until + 24 * 3_600_000), "long after the reset it is one: {t:?}");
+}
+
+/// A worker that ran a turn since its limit was seen is at none, whatever
+/// its screen still shows: a word for it is typed, and the next tick has it
+/// working and stablehand told that the limit is over.
+#[tokio::test]
+async fn a_message_to_a_worker_that_ran_a_turn_since_its_limit_is_typed() {
+    let w = World::tokyo();
+    let (wk, _) = limited_on_one(&w).await;
+    assert_eq!(w.app.issue_comment("web", 1, "use v1").await.unwrap()["delivery"], "held");
+    w.advance(5);
+    w.set_busy(wk["terminal"].as_str().unwrap(), false, false);
+    assert_eq!(w.app.issue_comment("web", 1, "use v2").await.unwrap()["delivery"], "submitted");
+    let typed = sent(&w, &wk);
+    assert!(typed[typed.len() - 2].ends_with("use v1") && typed[typed.len() - 1].ends_with("use v2"), "{typed:?}");
+    let t = w.tick().await;
+    assert_eq!(t.resumed, [json!({ "worker": wk["worker"], "resumed": true, "typed": false })], "{t:?}");
+    assert_eq!(crate::fixture::worker(&w.app).await["status"], "working");
+    assert!(booked(&w).unwrap() <= w.app_now() + 2_000, "the account is free again");
+}
+
+/// Its own `worker done` ends its limit: stablehand is told so, and its red
+/// landing is typed at it, not held until the reset.
+#[tokio::test]
+async fn a_worker_s_done_ends_its_limit_for_its_messages_and_its_account() {
+    let w = World::tokyo();
+    let (wk, _) = limited_on_one(&w).await;
+    w.commit(&worktree(&wk), "RED", "x");
+    w.app.worker_done(id(&wk), None).await.unwrap();
+    assert!(booked(&w).unwrap() <= w.app_now() + 2_000, "the account is free again");
+    let t = w.tick().await;
+    assert!(t.landed[0]["red"].is_string(), "{t:?}");
+    let outbox = w.app.outbox_of(Some(id(&wk))).await.unwrap();
+    let red = outbox["messages"].as_array().unwrap().last().unwrap().clone();
+    assert!(red["text"].as_str().unwrap().contains("landing was red"), "{red}");
+    assert_eq!(red["outcome"]["outcome"], "submitted", "{red}");
+}
+
+/// `watch restart` of a worker parked on a limit: its screen showing it,
+/// nothing is typed and the answer says it is not resumed; showing none, the
+/// limit is over, for its session and its account.
+#[tokio::test]
+async fn a_restart_ends_a_limit_the_screen_no_longer_shows_and_else_says_it_is_held() {
+    let w = World::new();
+    let wk = w.working("agy=agy", "t").await;
+    spent(&w, &wk, 1);
+    w.tick().await;
+    let typed = sent(&w, &wk).len();
+    let held = w.app.watch_restart(id(&wk), "go on", false).await.unwrap();
+    assert_eq!((&held["resumed"], &held["delivery"]), (&json!(false), &json!("held")), "{held}");
+    assert_eq!(sent(&w, &wk).len(), typed);
+
+    w.set_screen(wk["terminal"].as_str().unwrap(), &["> ", "? for shortcuts"]);
+    let said = w.app.watch_restart(id(&wk), "go on now", false).await.unwrap();
+    assert_eq!((&said["resumed"], &said["delivery"]), (&json!(true), &json!("submitted")), "{said}");
+    assert!(sent(&w, &wk).last().unwrap().contains("go on now"));
+    assert_eq!(crate::fixture::worker(&w.app).await["status"], "working");
+}

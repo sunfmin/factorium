@@ -203,12 +203,12 @@ impl App {
         self.after_typing(|h| asked.iter().any(|(s, _)| s.terminal == h)).await;
         let mut each = Vec::new();
         for (s, now) in asked {
-            let limit = match s.worker {
-                Some(id) => self.state::<w::Workers>(id).await?.limit,
+            let worker = match s.worker {
+                Some(id) => Some(self.state::<w::Workers>(id).await?),
                 None => None,
             };
             let pending = self.outbox(s).await?.messages.into_iter().filter(Message::pending).collect();
-            each.push(Flushing { s, now: *now, limit, pending, blocked: None, told: None });
+            each.push(Flushing { s, now: *now, worker, pending, blocked: None, told: None });
         }
         loop {
             let next: Vec<(usize, Message)> =
@@ -260,7 +260,7 @@ impl App {
             // Its brief already holds the body as it is now.
             (Some((Sender::Brief, _)), Sender::Body) => Outcome::Brief,
             (Some((_, held)), _) => held.clone(),
-            (None, _) => match self.held(s, f.limit.as_ref()) {
+            (None, _) => match self.held(s, f.worker.as_ref()) {
                 Some(held) => held,
                 None => self.deliver(s, m, f.now == Some((m.n, true))),
             },
@@ -268,17 +268,17 @@ impl App {
     }
 
     /// Whether what is for session `s` is held, not typed: its engine is at
-    /// its limit, as its worker's `limit` recorded it or its screen says
-    /// now in other words; typed there, a message would start no turn. A
-    /// worker's only: its reset is what sends it back.
-    fn held(&self, s: &Session, limit: Option<&w::Limit>) -> Option<Outcome> {
-        s.worker?;
-        let until = match limit.filter(|l| l.until > self.now()) {
+    /// its limit, the one its `worker` is parked on and ran no turn since, or
+    /// a new one its screen says now; typed there, a message would start no
+    /// turn. A worker's only: its reset is what sends it back.
+    fn held(&self, s: &Session, worker: Option<&w::Worker>) -> Option<Outcome> {
+        let worker = worker?;
+        let until = match worker.parked_on().filter(|l| l.until > self.now() && !self.ran_since(s, l)) {
             Some(l) => l.until,
             None => {
                 let Term::Running(screen) = self.host.backend(&s.backend).screen(&s.terminal) else { return None };
-                let past = limit.map(|l| l.said.as_str());
-                let Sight::Limit { until, .. } = self.new_limit(s.harness.stopped(&screen), past)? else { return None };
+                let stop = s.harness.stopped(&screen);
+                let Sight::Limit { until, .. } = self.new_limit(stop, worker.limit.as_ref())? else { return None };
                 until
             }
         };
@@ -361,7 +361,7 @@ pub(crate) struct Typing {
 struct Flushing<'a> {
     s: &'a Session,
     now: Option<(u64, bool)>,
-    limit: Option<w::Limit>,
+    worker: Option<w::Worker>,
     pending: std::collections::VecDeque<Message>,
     blocked: Option<(Sender, Outcome)>,
     told: Option<Outcome>,
