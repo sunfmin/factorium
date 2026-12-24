@@ -5,10 +5,10 @@
 # The step commits the version and builds, and touches neither origin nor GitHub.
 # The wait dispatches the tap's workflow, waits for that run through failing
 # `gh` calls, dispatches it again when GitHub never gave a job of it a runner, and fails
-# with its annotations and log when it fails otherwise; a tag it pushed is gone
-# from origin when it ends by itself, after a run it left without a runner, or
-# one GitHub made though its dispatch failed, is
-# cancelled, and a tag origin already had on HEAD stays. Ended by TERM, it
+# with its annotations and log when it fails otherwise. It exits 75 when all it
+# lacked was a runner, else 1. A tag it pushed is gone from origin when it ends by
+# itself, after a run it left without a runner, or one GitHub made though its
+# dispatch failed, is cancelled, and a tag origin already had on HEAD stays. Ended by TERM, it
 # leaves the tag and its run, or neither.
 # `release-test.sh lost` checks only the lost run's dispatch again, `term` only
 # TERM, and `building` only a run being built as the limit passes (cargo's tests
@@ -73,6 +73,7 @@ printf '#!/bin/sh\ncat "$FAKE_GH.clock"\n' >"$t/bin/date"
 #   nojobs   it fails at once, with no job
 #   slow     it has a runner, and ends green 1200s after
 #   queued   it never has a runner, nor ends
+#   approval it waits for someone to approve it, and never has a runner
 #   unanswered  as queued, and `workflow run` fails, its answer lost
 # The first $VIEW_FAILS reads of a run's state, and the first $JOBS_FAILS of
 # its jobs, fail with the error's body on stdout, as `gh api` does. `run cancel`
@@ -94,10 +95,13 @@ of() {
     lost | partly | mixed | skipped) takes=1024 conclusion=failure ;;
     stopped) takes=60 conclusion=cancelled ;;
     nojobs) takes=0 conclusion=failure ;;
-    queued | unanswered) takes=999999 ;;
+    queued | approval | unanswered) takes=999999 ;;
     esac
     status=completed
-    [ $(($(cat "$s.clock") - at)) -ge "$takes" ] || status=queued conclusion=
+    [ $(($(cat "$s.clock") - at)) -ge "$takes" ] || {
+        status=queued conclusion=
+        [ "$kind" != approval ] || status=waiting
+    }
 }
 # fails <what> <times>: this read of <what> is one of its first <times>.
 fails() {
@@ -157,7 +161,7 @@ case "$1 $2" in
     of "$r"
     case $kind in
     nojobs) echo '{"jobs": []}' ;;
-    lost | stopped | queued) job 90 cancelled 0 ;;
+    lost | stopped | queued | approval) job 90 cancelled 0 ;;
     partly) job 80 success 7 81 skipped null 90 cancelled 0 ;;
     mixed) job 80 failure 7 81 skipped null 90 cancelled 0 ;;
     skipped) job 81 skipped null ;;
@@ -209,6 +213,13 @@ run_cut() {
     run_as_declared steps || fail "the step fails"
     [ "$(sort -u "$t/gh.calls")" = build ] || fail "the step did more than build: '$(cat "$t/gh.calls")'"
     run_as_declared wait
+}
+# exits <code> <how its runs go>: the cut ends with that code: 75 has factorium
+# cut again by itself, telling nobody for a day; 1 says something is wrong.
+exits() {
+    got=0
+    run_cut "$2" || got=$?
+    [ "$got" -eq "$1" ] || fail "a cut whose runs go '$2' exits $got, not $1"
 }
 # called <n> <pattern> <what>: the cut made <n> calls that match.
 called() {
@@ -306,7 +317,7 @@ printf '%s\n' "$caveats" | grep -q 'rex server install' \
 # A run whose step failed, whatever another job lacked, one someone cancelled in
 # the queue, and one with no job, or none but a skipped one, fail the cut at once.
 for kind in red mixed stopped nojobs skipped; do
-    if run_cut "$kind ok"; then fail "a run that is $kind passes the cut"; fi
+    exits 1 "$kind ok"
     called 1 '^workflow run' "dispatches after a run that is $kind"
     called 0 '^cancel' "cancels of a run that had ended"
     case "$kind" in nojobs | skipped) ;; *) false ;; esac || grep -q "why it was $kind" "$t/out" || fail "the annotations of a run that is $kind are not printed"
@@ -320,7 +331,7 @@ building
 
 # Runs never given a runner: the cut gives up inside [cut]'s limit, names the
 # lost ones, and cancels the one still queued before the tag goes.
-if run_cut lost; then fail "a cut whose every run is lost passes"; fi
+exits 75 lost
 limit=$(sed -n '/^\[cut\]/,/^\[idle\]/s/^limit = //p' "$here/../factorium.toml")
 [ $(($(cat "$t/gh.clock") - 1000)) -lt "$limit" ] || fail "the cut gave up after [cut]'s limit, ${limit}s"
 n=$(cat "$t/gh.n")
@@ -335,16 +346,31 @@ run_cut ok 2 || fail "two HTTP 500s from gh run view fail the cut"
 
 # A run still queued at the limit is cancelled while its tag is there, then
 # the tag goes.
-if run_cut queued; then fail "a run queued past the limit passes the cut"; fi
+exits 75 queued
 grep -q "still 'queued '" "$t/out" || fail "the cut does not say the run is still queued"
 grep -Eq "^cancel [0-9]+ tag=[0-9a-f]{40}$" "$t/gh.calls" \
     || fail "the run was not cancelled before the tag went: '$(cat "$t/gh.calls")'"
 [ -z "$(tagged)" ] || fail "the tag of a cut past its limit is still on origin"
 
+# So does one that lacked a runner and ends past the limit, a job of it green.
+exits 75 "lost lost partly"
+called 0 '^cancel' "cancels of a run that had ended"
+[ -z "$(tagged)" ] || fail "the tag of a cut with no runner is still on origin"
+
+# The last run decides: one that ran and failed, before the limit or past it, or
+# that someone cancelled, is no want of a runner, whatever the runs before lacked.
+for goes in "lost red" "lost mixed" "lost stopped" "lost lost mixed"; do
+    exits 1 "$goes"
+    called "$(echo "$goes" | wc -w)" '^workflow run' "dispatches up to the last ($goes)"
+done
+# Nor is one that waits for a person as the limit passes.
+exits 1 approval
+cancelled_first "the run that waits for approval"
+
 # A dispatch that fails though GitHub made its run, the first or one after a
 # lost run, fails the cut, which cancels that run before the tag goes.
 for goes in unanswered "lost unanswered"; do
-    if run_cut "$goes"; then fail "a dispatch that fails ($goes) passes the cut"; fi
+    exits 1 "$goes"
     called "$(echo "$goes" | wc -w)" '^workflow run' "dispatches up to the one that failed ($goes)"
     cancelled_first "the run of a dispatch that failed ($goes)"
 done
