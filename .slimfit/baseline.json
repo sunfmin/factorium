@@ -2758,6 +2758,14 @@
       "commits_90d": 28,
       "commits_total": 28,
       "reason": "Single-harness implementation behind pub(super) struct Codex implementing Kind (the one seam in harness.rs), with zero other public items. Shared JSONL, cwd, brief, store, and turn logic already lives in session.rs, store.rs, brief.rs, and turn.rs; codex.rs encapsulates Codex-specific CLI flags, hook/trust config, stop screens, session parsing, headless codex exec parsing, and token accounting. Churn is Codex CLI/protocol updates landing in their one home."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/factorium/src/session/outbox.rs",
+      "prod_lines": 300,
+      "commits_90d": 31,
+      "commits_total": 31,
+      "reason": "Cohesive session-delivery module behind tell/give/hand_brief/retry_held/flush_beside/typed_beside/outbox_of and comment-visibility helpers, hiding message formatting, parallel scoped flushing, beside-the-ticks typing serialization, brief-file appending when held, engine-limit holds, queued-turn grace confirmation against session files, and lost-message escalation to Wait. Churn is delivery rules landing in one home with no tests reaching past App."
     }
   ],
   "kept_spans": [
