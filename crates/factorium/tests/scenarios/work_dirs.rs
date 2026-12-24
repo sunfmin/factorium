@@ -646,6 +646,25 @@ async fn a_leftover_that_holds_a_file_not_ignored_is_named_and_a_live_worktree_o
     assert!(found["what"].as_str().unwrap().contains(".slimfit/notes.txt"), "{found}");
 }
 
+/// What a process its gate left running wrote at the next landing's path, no `.git` in it, holds up
+/// no landing: another number is taken in the same tick, and what is there is left as it is.
+#[tokio::test]
+async fn a_landing_whose_path_a_leftover_takes_is_stacked_in_the_same_tick_at_another_number() {
+    let w = World::new();
+    let at = landed_once(&w).await;
+    w.app.issue_add("web", "b", "body", false, &[]).await.unwrap();
+    w.tick_alone().await;
+    w.done(&w.worker_on("web", 2).await, "b", "x").await;
+    // One git does not ignore: the sweep leaves it too.
+    comes_back(&at, "notes.txt");
+    let t = w.tick().await;
+    assert!(t.failed.is_empty(), "{:?}", t.failed);
+    assert_eq!(t.landed[0]["landed"], "web#2", "{:?}", t.landed);
+    assert!(at.join("notes.txt").exists(), "left whole");
+    let removed = w.host.programs.backend.removed.lock().unwrap().clone();
+    assert!(removed.contains(&at.with_file_name("landing-web-1-2")), "{removed:?}");
+}
+
 /// What is in the data directory's trash now: ended work dirs whose files wait to be deleted.
 fn trash(w: &World) -> Vec<PathBuf> {
     let entries = std::fs::read_dir(w.data().trash()).into_iter().flatten().flatten();

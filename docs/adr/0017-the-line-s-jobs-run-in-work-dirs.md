@@ -42,9 +42,9 @@ unnamed "Detached HEAD" workspaces.
   holding commits no ref holds (a landing's merge aside) is kept, its
   comment saying so, and doctor names it.
 - A removed work dir's path may come back, no worktree: a process its job
-  left running wrote there. Orca tries 100 paths for a name, so the sweep
-  also removes such a directory, beside where Orca last placed one, when the
-  checkout's git ignores all it holds; doctor names any other.
+  left running wrote there. The sweep also removes such a directory, beside
+  where Orca last placed one, when the checkout's git ignores all it holds;
+  doctor names any other. A job whose path it takes gets the next free number.
 - A worker's worktree is commented with its issue. Any other tree a
   worker wants it makes with `orca worktree create --comment` and removes
   with `orca worktree rm`, never `git worktree add` or `git clone`.

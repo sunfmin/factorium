@@ -24,7 +24,7 @@ pub mod stablehand;
 pub mod tmp;
 
 pub use backend::{
-    Backend, Changes, DEFAULT_BACKEND, Delivery, Listed, READ_WAIT, TITLE_MAX, Term, TerminalRun, opened_on,
+    Backend, Changes, DEFAULT_BACKEND, Delivery, Listed, READ_WAIT, TITLE_MAX, Term, TerminalRun, end_kept, opened_on,
 };
 pub use brew::Brew;
 pub use clock::{Clock, ManualClock, SystemClock};

@@ -19,6 +19,11 @@ another's by the time its waiter is found dead.
   another time is another's: that session is left alone.
 - Its leader gone, what is left in the session is the run's: the system gives
   no process a number a live session has. Unless the host started since.
+- A line job runs in the session of the backend's terminal (ADR 0070), whose
+  closing spares a process that ignores SIGHUP in a group of its own. The
+  terminal's shell writes its pid to a file, that session is the one noted,
+  and whatever a run that did not end green left there is ended before its
+  work dir goes.
 - A hold has no command: it is given back as it is.
 
 ## Consequences

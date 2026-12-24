@@ -65,12 +65,12 @@ impl World {
         clone
     }
 
-    /// A directory that is no worktree at the path the backend makes for the name `slug`,
-    /// holding a file: no work dir of that name can be made there.
+    /// A directory the backend does not list, holding a `.git`, at the path it makes for the name
+    /// `slug`: no leftover, so no other path is taken, and no work dir can be made there.
     pub fn names_taken(&self, slug: &str) -> PathBuf {
         let taken = self.dir.join("worktrees").join(slug);
         std::fs::create_dir_all(&taken).unwrap();
-        std::fs::write(taken.join("notes.txt"), "x").unwrap();
+        std::fs::write(taken.join(".git"), "x").unwrap();
         taken
     }
 

@@ -39,11 +39,13 @@ mod readers;
 
 use std::collections::BTreeMap;
 use std::io::BufRead;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
 use factorium::host::{
-    Backend, Changes, Clock, DEFAULT_BACKEND, ManualClock, Programs, Reading, Said, System, SystemClock, Term,
+    Backend, Changes, Clock, DEFAULT_BACKEND, ManualClock, Priority, Programs, Reading, Said, SessionRan, System,
+    SystemClock, Term, TerminalRun,
 };
 use fakes::FakeHost;
 use serde_json::{Value, json};
@@ -78,6 +80,48 @@ impl Programs for Side {
             _ => System.run(program, args),
         }
     }
+
+    fn run_session(
+        &self,
+        program: &str,
+        args: &[&str],
+        limit: Duration,
+        started: &dyn Fn(u32),
+        stop: &dyn Fn() -> bool,
+    ) -> SessionRan {
+        match &self.0 {
+            Some(fake) => fake.run_session(program, args, limit, started, stop),
+            None => System.run_session(program, args, limit, started, stop),
+        }
+    }
+}
+
+/// Whether the directory `dir` is made again once a run in it is ended and it is removed: the run
+/// starts, in a process group of its own, a program that ignores SIGHUP and writes a file under
+/// `dir` every 100 ms (10 s at most).
+fn made_again(backend: &Backend, dir: &Path) -> Value {
+    let up = dir.join("out/up");
+    let command = format!(
+        "set -m; (trap '' HUP; for i in $(seq 100); do mkdir -p {0}/out; echo x > {0}/out/up; sleep 0.1; done) & wait",
+        dir.display()
+    );
+    std::fs::create_dir_all(dir).expect("the run's directory");
+    let spec = TerminalRun {
+        dir,
+        title: "truefit",
+        group: "factorium:truefit",
+        command: &command,
+        env: &[],
+        limit: Duration::from_secs(30),
+        timeout_secs: 30,
+        priority: Priority::Normal,
+        kept: None,
+    };
+    let ran = backend.terminal_run(spec, &|_| (), &|| up.exists());
+    // A write under way as it goes fails the removal: it is made again then too.
+    let removed = std::fs::remove_dir_all(dir);
+    std::thread::sleep(Duration::from_millis(500));
+    json!({ "ok": ran.ok, "made_again": removed.is_err() || dir.exists() })
 }
 
 /// Sets what a scenario sets of the fake's world.
@@ -124,6 +168,7 @@ fn backend(backend: &Backend, method: &str, a: &[String]) -> Value {
         }
         "remove" => unit(backend.remove(arg(0).as_ref(), Changes::Keep)),
         "discard" => unit(backend.remove(arg(0).as_ref(), Changes::Discard)),
+        "run_ended" => made_again(backend, arg(0).as_ref()),
         "open" => made(backend.open(arg(0).as_ref(), arg(1), arg(2), None)),
         "ready" => unit(backend.ready(arg(0))),
         "send" => unit(backend.send(arg(0), arg(1))),
