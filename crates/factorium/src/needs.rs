@@ -20,7 +20,7 @@ use factorium_domain::daemon::{
     CHECK_LIMIT_S, Daemons, GateLack, GateLacks, Lacking, NoteGateLacks, NoteGlobalSync, NoteRole, RECHECK_S,
     RoleChecked, SAID_LINES, daemon_id,
 };
-use factorium_host::rolesmith::{RECORD, Rolesmith};
+use factorium_host::tools::Rolesmith;
 use factorium_host::{Host, Priority, Ran};
 use serde_json::{Value, json};
 
@@ -98,7 +98,7 @@ impl App {
     /// started beside the ticks, never run here; a role found ready still starts while it runs.
     /// A directory without `rolesmith.toml` needs nothing.
     pub(crate) async fn role_ready(&self, dir: &str) -> Answer<bool> {
-        let Some(record) = changed(&Path::new(dir).join(RECORD)) else { return Ok(true) };
+        let Some(record) = changed(&Path::new(dir).join(Rolesmith::RECORD)) else { return Ok(true) };
         let stamp: Stamp = std::iter::once(Some(record)).chain(self.host.path().iter().map(|p| changed(p))).collect();
         let ready_at = self.memory.lock().unwrap().needs.roles.get(dir).filter(|(_, s)| *s == stamp).map(|(at, _)| *at);
         let due = ready_at.is_none_or(|at| self.now() - at >= RECHECK_MS);

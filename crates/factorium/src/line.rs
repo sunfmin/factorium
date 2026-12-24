@@ -39,7 +39,7 @@ use factorium_domain::settings::Settings;
 use factorium_domain::tracker::WorkerRow;
 use factorium_domain::worker as w;
 use factorium_domain::{line_id, mutants};
-use factorium_host::{Git, Lag, rolesmith};
+use factorium_host::{Git, Lag, Rolesmith};
 use serde_json::{Value, json};
 
 use crate::beside::Task;
@@ -254,7 +254,7 @@ impl App {
         }
         each.push((tip.clone(), c.base.clone(), promotion.base.clone()));
         let (git, host) = (self.host.git(&c.path), self.host.clone());
-        let library = here.dir.join(rolesmith::LIBRARY).is_file();
+        let library = here.dir.join(Rolesmith::LIBRARY).is_file();
         let end = Task::blocking(move || {
             each.into_iter()
                 .try_for_each(|(sha, branch, requiring)| git.push_requiring(&sha, &branch, Some(&requiring)))?;

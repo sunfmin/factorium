@@ -12,16 +12,13 @@ pub mod clock;
 pub mod follow;
 pub mod fork;
 pub mod git;
-pub mod lightbox;
-pub mod memguard;
 pub mod procs;
 pub mod proof;
 pub mod reading;
-pub mod rolesmith;
 pub mod shell;
-pub mod slimfit;
 pub mod stablehand;
 pub mod tmp;
+pub mod tools;
 
 pub use backend::{
     Backend, Changes, DEFAULT_BACKEND, Delivery, Listed, READ_WAIT, TITLE_MAX, Term, TerminalRun, end_kept, opened_on,
@@ -31,14 +28,11 @@ pub use clock::{Clock, ManualClock, SystemClock};
 pub use follow::{Followed, Printed};
 pub use fork::Lock;
 pub use git::{Git, Lag, NoMerge};
-pub use lightbox::Lightbox;
-pub use memguard::Memguard;
 pub use procs::Proc;
 pub use reading::Reading;
-pub use rolesmith::Rolesmith;
 pub use shell::{Launchctl, MERGED_ONTO, PLACE, Priority, Programs, Ran, Said, SessionRan, System, end, end_left, run};
-pub use slimfit::Slimfit;
 pub use tmp::{Scratch, TMPDIR};
+pub use tools::{Lightbox, Memguard, Rolesmith, Slimfit, Unread};
 
 /// Whether another holds an exclusive `flock` on `path`. A shared lock is tried
 /// and let go at once, never taken over a holder; a file not there is not held.

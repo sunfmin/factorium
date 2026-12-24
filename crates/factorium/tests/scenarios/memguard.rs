@@ -5,7 +5,7 @@
 //! while the host's memory used is past it.
 
 use crate::fixture::WorkerCommands;
-use factorium::host::{Clock, memguard};
+use factorium::host::{Clock, Memguard};
 use serde_json::json;
 
 use crate::fixture::{CLAUDE, STUCK, World, until_file, worker};
@@ -16,7 +16,7 @@ const SWIFT: &str = "/Applications/Xcode.app/Contents/Developer/Toolchains/Xcode
 /// The guard's line for a kill at `at` (ms, the host in UTC) of `pid`, `mib` large, running `command`, as `log show
 /// --style compact` prints it.
 fn kill_line(at: i64, pid: u32, mib: u64, command: &str) -> String {
-    let t = memguard::local(at, 0);
+    let t = Memguard::local(at, 0);
     format!(
         "{t}.240 Df logger[70848:7f75647] {t} 总占用 63540 MB > 61440 MB，杀掉最大的员工进程 PID {pid}（felix，{mib} MB）：{command}"
     )
@@ -42,7 +42,7 @@ async fn a_red_run_names_each_kill_the_guard_made_as_it_ran_and_none_from_before
     let tail = ran["tail"].as_str().unwrap();
     let said = format!(
         "the host's memory guard killed, as this ran: {} pid 63919 swift-frontend (3750 MB; the host 63540 MB used)",
-        &memguard::local(now, 0)[11..]
+        &Memguard::local(now, 0)[11..]
     );
     assert!(tail.contains(&said), "{tail}");
     assert!(!tail.contains("pid 111"), "a kill before the run is not its: {tail}");
@@ -140,7 +140,7 @@ async fn a_process_the_guard_names_again_is_one_line_whose_kill_did_not_take_and
     assert_eq!(found[0]["key"], "memguard:kills:XProtectRemediatorPirrit");
     assert_eq!(found[0]["quiet"], true, "it touches nothing of factorium's: {:?}", found[0]);
     let what = found[0]["what"].as_str().unwrap();
-    let (first, last) = (&memguard::local(w.clock.now() - 490_000, 0)[11..], &memguard::local(w.clock.now(), 0)[11..]);
+    let (first, last) = (&Memguard::local(w.clock.now() - 490_000, 0)[11..], &Memguard::local(w.clock.now(), 0)[11..]);
     assert!(what.contains(&format!("{first} pid 68717 XProtectRemediatorPirrit (2151 MB;")), "its first kill: {what}");
     assert!(
         what.contains(&format!("named 50 times until {last}, to 5287 MB: the guard's kill did not take")),
@@ -227,7 +227,7 @@ async fn a_run_of_kills_is_one_finding_and_one_round_until_something_changes() {
         .as_str()
         .unwrap()
         .to_string();
-    let first = &memguard::local(start + 60_000, 0)[11..];
+    let first = &Memguard::local(start + 60_000, 0)[11..];
     assert!(what.contains(&format!("killed 11 times since {first} (6 in the last hour)")), "{what}");
     assert!(what.contains(&format!("{first} pid 5001 swiftc")) && what.contains("pid 5011 swiftc"), "{what}");
 

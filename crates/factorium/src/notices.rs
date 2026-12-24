@@ -18,7 +18,7 @@ use factorium_domain::notice::{Briefing, QueueBriefing, SubmitBriefing};
 use factorium_domain::settings::{Settings, Text, Time};
 use factorium_domain::when::{self, DAY};
 use factorium_domain::{tracker, watch, worker::Workers};
-use factorium_host::lightbox::{Lightbox, Unread};
+use factorium_host::{Lightbox, Unread};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
 

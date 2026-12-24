@@ -192,23 +192,21 @@ impl<'a> Backend<'a> {
     /// Creates a worktree of `repo` named `name` on branch `branch` at `sha`.
     pub fn worktree(&self, repo: &Path, name: &str, branch: &str, sha: &str, comment: &str) -> Result<PathBuf, String> {
         let repo_s = repo.to_string_lossy();
-        let answer = self.call(
-            &[
-                "worktree",
-                "create",
-                "--repo",
-                &repo_s,
-                "--name",
-                name,
-                "--branch",
-                branch,
-                "--rev",
-                sha,
-                "--comment",
-                comment,
-            ],
-            false,
-        )?;
+        let args = [
+            "worktree",
+            "create",
+            "--repo",
+            &repo_s,
+            "--name",
+            name,
+            "--branch",
+            branch,
+            "--rev",
+            sha,
+            "--comment",
+            comment,
+        ];
+        let answer = self.call(&args, false)?;
         answer["path"]
             .as_str()
             .map(PathBuf::from)
@@ -216,10 +214,16 @@ impl<'a> Backend<'a> {
             .ok_or_else(|| format!("{} worktree create returned no usable path: {answer}", self.bin))
     }
 
+    fn worktree_op(&self, sub: &str, worktree: &Path, extra: &[&str]) -> Result<(), String> {
+        let path_s = worktree.to_string_lossy();
+        let mut args = vec!["worktree", sub, "--path", &path_s];
+        args.extend_from_slice(extra);
+        self.call(&args, false).map(drop)
+    }
+
     /// Closes every terminal in `worktree`.
     pub fn clear(&self, worktree: &Path) -> Result<(), String> {
-        let path_s = worktree.to_string_lossy();
-        self.call(&["worktree", "clear", "--path", &path_s], false).map(|_| ())
+        self.worktree_op("clear", worktree, &[])
     }
 
     /// Every worktree managed by this backend.
@@ -246,14 +250,12 @@ impl<'a> Backend<'a> {
 
     /// Updates the display name of `worktree`.
     pub fn show_as(&self, worktree: &Path, name: &str) -> Result<(), String> {
-        let path_s = worktree.to_string_lossy();
-        self.call(&["worktree", "set", "--path", &path_s, "--name", name], false).map(|_| ())
+        self.worktree_op("set", worktree, &["--name", name])
     }
 
     /// Updates the comment of `worktree`.
     pub fn comment(&self, worktree: &Path, comment: &str) -> Result<(), String> {
-        let path_s = worktree.to_string_lossy();
-        self.call(&["worktree", "set", "--path", &path_s, "--comment", comment], false).map(|_| ())
+        self.worktree_op("set", worktree, &["--comment", comment])
     }
 
     /// Removes `worktree` and its terminals. With [`Changes::Keep`] a worktree
