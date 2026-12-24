@@ -10,11 +10,11 @@
 //! How a notice looks and goes is [`crate::feishu`]'s.
 
 use factorium_domain::issue::{self, History, IssueRef, Status};
-use factorium_domain::notice::briefing::{self, Briefing};
 use factorium_domain::notice::{
     self, Ask, Course, Cut, Digest, End, Follow, Human, Inbox, Key, Look, Notice, NoticeLog, Notices, Part, Reply,
     Shown, Waiting, follow_due,
 };
+use factorium_domain::notice::{Briefing, QueueBriefing, SubmitBriefing};
 use factorium_domain::settings::{Settings, Text, Time};
 use factorium_domain::when::{self, DAY};
 use factorium_domain::{tracker, watch, worker::Workers};
@@ -63,20 +63,20 @@ impl App {
             return Err(Refusal::new("moontractor_off", "set feishu_owner and opt in with settings moontractor on"));
         }
         let bad = || Refusal::new("bad_briefing", "give one bounded JSON object as moontractor submit --help shows");
-        if bytes.len() > briefing::INPUT_BYTES {
+        if bytes.len() > Briefing::INPUT_BYTES {
             return Err(bad());
         }
         let briefing: Briefing = serde_json::from_slice(bytes).map_err(|_| bad())?;
         let key = briefing.key();
         let offset = self.host.utc_offset(self.now());
-        let events = self.decide::<briefing::QueueBriefing>(briefing::Submit { briefing, offset }).await?;
+        let events = self.decide::<QueueBriefing>(SubmitBriefing { briefing, offset }).await?;
         let mut receipt = self.moontractor_receipt(&key).await?;
         receipt["duplicate"] = json!(events.is_empty());
         Ok(receipt)
     }
 
     pub async fn moontractor_receipt(&self, key: &str) -> Answer {
-        if !briefing::valid_key(key) {
+        if !Briefing::valid_key(key) {
             return Err(Refusal::new("bad_briefing", "give digest:YYYY-MM-DD or alert:ID"));
         }
         let log = self.state::<NoticeLog>(notice::notices_id()).await?;
