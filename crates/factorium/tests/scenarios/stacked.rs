@@ -274,6 +274,73 @@ async fn the_second_of_three_red_the_first_lands_and_the_third_is_gated_again_wi
     assert!(!logged(&log).contains(&"end f1 f2 f3 ".to_string()), "{:?}", logged(&log));
 }
 
+/// Seen 2026-12-24: a red landing's stacked gates took 82 s to end, and the tick that ended them
+/// waited for them. Told to stop in one tick, they end beside the ticks: meanwhile the landings are
+/// stacked again elsewhere and land, and the tick after they ended removes their work dirs.
+#[tokio::test]
+async fn the_gates_stacked_on_a_red_one_end_beside_the_ticks_their_work_dirs_let_be_until_then() {
+    let w = World::new();
+    let dir = w.dir.join("gates");
+    (1..=3).for_each(|k| hold(&dir, k, true));
+    let log = all_done(&w, &dir, &[Some("RED"), None, None]).await;
+    stacked_and_started(&w, &log, 3).await;
+    let ends = w.host.programs.backend.hold_ends();
+    hold(&dir, 1, false);
+    until_running(&w, 2).await;
+    // This tick tells #1 red and takes the gates above it off the queue; the next ends them.
+    w.advance(1);
+    assert!(w.tick_alone().await.landed.iter().any(|l| l["red"].is_string()), "#1 is red");
+    w.advance(1);
+    bounded("the tick that ends them", w.tick_alone()).await;
+    w.until(async || ends.told().len() == 2).await;
+    let old = ends.told();
+    (2..=3).for_each(|k| hold(&dir, k, false));
+    let landed = ticks_until(&w, 2).await.concat();
+    assert_eq!(issues(&landed), ["web#2", "web#3"], "stacked again without #1");
+    for at in &old {
+        assert!(at.join(".git").exists() && at.join("RED").exists(), "{} is as its gate left it", at.display());
+    }
+    drop(ends);
+    bounded("the gates ending", w.app.landing_motion(Some("web")).ended()).await;
+    w.advance(1);
+    w.tick_alone().await;
+    assert!(!w.app.landing_motion(Some("web")).active(), "collected");
+    assert!(old.iter().all(|at| !at.exists()), "their work dirs are removed: {old:?}");
+}
+
+/// A landing whose branch moved by an empty commit merges to the tree its gate, told to stop, still
+/// runs on: it is stacked in another work dir, and that tree gated again once the first gate ended.
+#[tokio::test]
+async fn a_tree_whose_gate_is_still_ending_is_gated_again_once_it_ended() {
+    let w = World::new();
+    let dir = w.dir.join("gates");
+    hold(&dir, 1, true);
+    let log = all_done(&w, &dir, &[None]).await;
+    stacked_and_started(&w, &log, 1).await;
+    let merge = stack_of(&w, "web#1").await["merge"].as_str().unwrap().to_string();
+    let ends = w.host.programs.backend.hold_ends();
+    let tree = crate::fixture::worktree(&w.worker_on("web", 1).await);
+    w.git(&tree, &["commit", "--allow-empty", "-m", "again"]).unwrap();
+    w.until(async || {
+        w.advance(1);
+        bounded("a tick", w.tick_alone()).await;
+        !ends.told().is_empty()
+    })
+    .await;
+    for _ in 0..3 {
+        w.advance(1);
+        w.tick_stacked().await;
+    }
+    assert_eq!(stack_of(&w, "web#1").await["depth"], 1, "stacked again");
+    let head = w.git(&ends.told()[0], &["rev-parse", "HEAD"]).unwrap();
+    assert!(head.starts_with(&merge), "the first gate's work dir is not given to the new merge: {head}, {merge}");
+    assert_eq!(logged(&log), ["start f1 "], "its gate waits for the first to end");
+    drop(ends);
+    hold(&dir, 1, false);
+    assert_eq!(issues(&ticks_until(&w, 1).await.concat()), ["web#1"]);
+    assert_eq!(logged(&log), ["start f1 ", "start f1 ", "end f1 "]);
+}
+
 /// Two stacked, each gate writing what it is told it was merged onto: the first the proving tip,
 /// the second the first's merge. The first lands as an amended commit, its record regenerated, so
 /// the second is merged again and its gate told that commit. A promotion's gate is told none,

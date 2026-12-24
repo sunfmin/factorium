@@ -172,6 +172,9 @@ async fn idle_work_yields_to_a_heavy_command_queued_beside_it_and_runs_next_idle
     let wants = cli.worker_exclusive(None, &w.dir, "echo after");
     let ticks = async {
         w.until_queued("echo after").await;
+        // This tick tells the idle work to stop; once it ended, the next collects it.
+        assert_eq!(w.tick().await.idle, Vec::<Value>::new(), "it is not waited for");
+        w.app.beside_ended().await;
         let t = w.tick().await;
         // The idle work yielded: the worker's command asks again.
         w.gone("idle work of web").await;

@@ -143,6 +143,10 @@ pub struct FakeBackend {
     /// the window held open for as long as a test needs, however slow the host.
     typing_held: Mutex<bool>,
     typing_released: Condvar,
+    /// While set, a `terminal run` told to stop does not end until it is cleared
+    /// ([`FakeBackend::hold_ends`]): the directories of those told.
+    ends_held: Mutex<Option<Vec<PathBuf>>>,
+    ends_released: Condvar,
     /// How many times it was asked to list its worktrees (`worktree list`).
     pub lists: std::sync::atomic::AtomicUsize,
 }
@@ -154,6 +158,23 @@ impl Drop for TypingHeld<'_> {
     fn drop(&mut self) {
         *self.0.typing_held.lock().unwrap() = false;
         self.0.typing_released.notify_all();
+    }
+}
+
+/// Ends of runs held by [`FakeBackend::hold_ends`], until this is dropped.
+pub struct EndsHeld<'a>(&'a FakeBackend);
+
+impl EndsHeld<'_> {
+    /// Where each run told to stop runs.
+    pub fn told(&self) -> Vec<PathBuf> {
+        self.0.ends_held.lock().unwrap().clone().unwrap_or_default()
+    }
+}
+
+impl Drop for EndsHeld<'_> {
+    fn drop(&mut self) {
+        *self.0.ends_held.lock().unwrap() = None;
+        self.0.ends_released.notify_all();
     }
 }
 
@@ -206,6 +227,13 @@ impl FakeBackend {
     pub fn hold_typing(&self) -> TypingHeld<'_> {
         *self.typing_held.lock().unwrap() = true;
         TypingHeld(self)
+    }
+
+    /// Holds the end of every `terminal run` told to stop, as processes slow to exit do, until the
+    /// guard it answers is dropped.
+    pub fn hold_ends(&self) -> EndsHeld<'_> {
+        *self.ends_held.lock().unwrap() = Some(Vec::new());
+        EndsHeld(self)
     }
 
     /// How long `<backend> <args>` takes, if it is a slow screen read.
@@ -496,6 +524,13 @@ impl StandIn for FakeBackend {
             limit
         };
         let ran = factorium::host::run(dir, command, &[], run_limit, factorium::host::Priority::Normal, started, stop);
+        if stop() {
+            let mut held = self.ends_held.lock().unwrap();
+            if let Some(told) = &mut *held {
+                told.push(dir.to_path_buf());
+            }
+            drop(self.ends_released.wait_while(held, |h| h.is_some()).unwrap());
+        }
         let ended = !ran.ok && !ran.timed_out && ran.code == Some(0);
         let answer = json!({
             "exit_code": ran.code,

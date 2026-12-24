@@ -158,9 +158,9 @@ impl Stack {
         let kept = if push.as_ref().is_some_and(|p| p.then.is_some()) { lands } else { cut };
         let gate = (lands..kept).filter(|i| waits(*i)).map(|i| ls[i].clone()).collect();
         // A layer that left once its gate ran (its red told among them) is stacked again on the
-        // next tick, its gate ended by then; the cache slot of one whose gate runs is held till then.
-        let busy = |i: &usize| (*i < kept && !ls[*i].gated()) || (*i >= kept && at(*i).gate_runs);
-        let mut taken: Vec<usize> = (lands..ls.len()).filter(busy).map(|i| ls[i].slot).collect();
+        // next tick; its cache slot, and the work dir there, is its gate's until that ended.
+        let waiting = (lands..kept).filter(|i| !ls[*i].gated()).map(|i| ls[i].slot);
+        let mut taken: Vec<usize> = waiting.chain(seen.slots.iter().copied()).collect();
         let stays = |w: Uuid| ls.iter().position(|l| l.worker == w).is_some_and(|i| i < kept || !waits(i));
         let mut stack = Vec::new();
         for a in seen.asks.iter().filter(|a| !stays(**a) && !conflicts(**a, &ls[..kept])) {
@@ -190,6 +190,9 @@ pub struct LayerSeen {
 pub struct Seen {
     /// Each layer's, bottom first, one per layer of the stack.
     pub layers: Vec<LayerSeen>,
+    /// The cache slot of each gate of the checkout's landings beside the ticks, those still ending
+    /// after their layer left the stack among them.
+    pub slots: Vec<usize>,
     /// The checkout's landings are held.
     pub held: bool,
     /// Those that ask to land, in the order they stack; none while held.

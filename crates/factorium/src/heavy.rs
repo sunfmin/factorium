@@ -350,6 +350,10 @@ impl App {
             },
             Turn::Beside { key: Some(key), .. } => {
                 let id = factorium_domain::id(&format!("heavy:{key}"));
+                // Taken off the queue, its run still ends: collected, it would end this ask's entry.
+                if self.beside_any::<Beside>(|b| b.0.id == id) {
+                    return Ok(Took::Waits);
+                }
                 self.memory.lock().unwrap().asked.insert(id);
                 (id, false)
             }
@@ -469,7 +473,8 @@ impl App {
     }
 
     /// The jobs beside the ticks for an `F` that `pick` picks, once each ended, off the queue: what
-    /// each is for, and how its steps ran or why it was ended before. Those that run on are kept.
+    /// each is for, and how its steps ran or why it was ended before. Those that run on are kept,
+    /// each that must end told to stop.
     /// `busy`: one that yields gives way.
     pub(crate) async fn beside<F: OnEnded>(
         &self,
@@ -504,10 +509,12 @@ impl App {
         self.beside_any::<Beside>(|b| b.of::<F>().is_some_and(&pick))
     }
 
-    /// A tick checks even a turn that still runs, to note sessions and end it when unqueued.
+    /// Whether `r`'s steps ended, for the tick to collect it. A tick checks even a turn that still
+    /// runs, to note sessions and tell it to stop when it must; told, it is let be until it ended,
+    /// as its processes may take minutes to.
     pub(crate) async fn ready(&self, r: &mut Running, busy: bool) -> Answer<bool> {
         self.look_at(r, busy).await?;
-        Ok(r.why.is_some() || r.steps.is_ended())
+        Ok(r.steps.is_ended())
     }
 
     /// Takes a completed or interrupted turn off the queue.
@@ -538,7 +545,8 @@ impl App {
     }
 
     /// Takes the jobs beside the ticks for an `F` that `pick` picks off the queue, as an unqueue
-    /// does: the next tick's [`App::beside`] ends each, every process it started with it.
+    /// does: the next tick's [`App::beside`] tells each to stop, every process it started with it, and
+    /// a later one collects it.
     pub(crate) async fn unqueue_beside<F: OnEnded>(&self, pick: impl Fn(&F) -> bool) -> Answer<()> {
         for id in self.beside_ids(pick) {
             self.end_heavy(End { id, ..End::default() }).await?;
