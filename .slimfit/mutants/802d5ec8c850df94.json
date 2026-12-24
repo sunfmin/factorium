@@ -1,0 +1,16 @@
+{
+  "tree": "c5768edd11be325375d8a8ea2241008a2fca5883+d1fba762150c532c",
+  "picker": "agy:fd76dcc6-6ecb-48bb-abc6-c9e7ff6be1b6:default",
+  "author": "agy:4e34a6e3-9dfd-5b0d-ab19-272d0cc89ec3:default",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/host/src/shell.rs:180:5: replace in_own_session with ()",
+        "why": "Skips scrubbing FACTORIUM_MERGED_ONTO/FACTORIUM_HEAVY_PLACE and setsid; the new test never sets FACTORIUM_MERGED_ONTO in the parent env, so this survives unless existing tests enforce session isolation or env removal.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "added_lines": 21
+}

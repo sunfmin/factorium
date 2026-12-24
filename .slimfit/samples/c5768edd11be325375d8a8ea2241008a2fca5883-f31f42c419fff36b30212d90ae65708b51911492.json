@@ -1,0 +1,59 @@
+{
+  "tip": "c5768edd11be325375d8a8ea2241008a2fca5883",
+  "from": "f31f42c419fff36b30212d90ae65708b51911492",
+  "pool": 22,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/host/src/shell.rs:460:5: replace spawn_piped -> Result<Pipes, String> with Ok(Default::default())",
+        "outcome": "unviable",
+        "at": "2:5"
+      },
+      {
+        "name": "crates/host/src/shell.rs:355:9: replace Programs::run_kept -> SessionRan with Default::default()",
+        "outcome": "killed",
+        "at": "10:9"
+      },
+      {
+        "name": "crates/factorium/src/gate.rs:76:9: replace App::gate -> Answer<Took<Gated>> with Answer::new(Took::from_iter([Default::default()]))",
+        "outcome": "unviable",
+        "at": "9:9"
+      },
+      {
+        "name": "crates/factorium/src/gate.rs:76:9: replace App::gate -> Answer<Took<Gated>> with Answer::new()",
+        "outcome": "unviable",
+        "at": "9:9"
+      },
+      {
+        "name": "crates/factorium/src/gate.rs:76:9: replace App::gate -> Answer<Took<Gated>> with Answer::from(Took::from_iter([Default::default()]))",
+        "outcome": "unviable",
+        "at": "9:9"
+      },
+      {
+        "name": "crates/factorium/src/heavy.rs:144:9: replace Job<'a>::merged_onto -> Self with Default::default()",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/gate.rs:76:9: replace App::gate -> Answer<Took<Gated>> with Answer::new(Took::new())",
+        "outcome": "unviable",
+        "at": "9:9"
+      },
+      {
+        "name": "crates/factorium/src/line/stack.rs:346:9: replace App::ask_gate -> Answer<()> with Answer::from(())",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/line/stack.rs:346:9: replace App::ask_gate -> Answer<()> with Answer::new(())",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/host/src/shell.rs:94:5: replace run -> Ran with Default::default()",
+        "outcome": "unviable",
+        "at": "10:5"
+      }
+    ]
+  }
+}
