@@ -1,0 +1,33 @@
+{
+  "tree": "dbb815e58a3b33ffdc03d859a1e23d130d7f4cb9+d1fba762150c532c",
+  "picker": "agy:731c7037-852c-446d-8e0e-55fe8f4eb5f6:default",
+  "author": "agy:1c075a20-572c-5274-aa7c-674fe5a79206:default",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/domain/src/heavy.rs:600:9: replace Queue::change with ()",
+        "why": "The diff removed HeavyStarted's call to Queue::change, so making it a no-op will survive if its remaining callers (if any) are not asserted on by the tests left.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/heavy.rs:140:15: delete field costs_as from struct Job expression in Job<'a>::costs_as",
+        "why": "The removed test ran worker_exclusive_as to completion on a resource, and dropping the costs_as override silently falls back to the default unless another test checks cost attribution.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/heavy/steps.rs:100:5: replace terminal_group -> Option<String> with None",
+        "why": "Exercised by the removed test's command execution path, returning None silently drops terminal group lookup which headless scenario tests rarely assert on.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "removed_tests": {
+    "rust": [
+      "crates/factorium/tests/scenarios/resource.rs:248: a_give_back_is_no_finding_once_its_worker_ran_on_the_resource_again"
+    ]
+  },
+  "added_lines": 12
+}
