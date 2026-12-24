@@ -7,7 +7,8 @@ use std::time::Duration;
 
 use serde_json::Value;
 
-use crate::shell::{Priority, Programs, Ran, SessionRan, tail};
+use crate::procs;
+use crate::shell::{Priority, Programs, Ran, SessionRan, end, tail};
 
 /// A terminal as the backend reports it now.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -109,6 +110,43 @@ pub struct TerminalRun<'a> {
     pub priority: Priority,
     /// Where the run is kept, to outlive this program ([`Programs::run_kept`]).
     pub kept: Option<&'a Path>,
+}
+
+/// The file the shell of a run writes its pid to before the run's command, in that shell's place
+/// or below it: the run is in the session of the backend's terminal, not in its program's.
+struct Shell(PathBuf);
+
+impl Shell {
+    /// A kept run's, in its directory.
+    fn kept(kept: &Path) -> Shell {
+        Shell(kept.join("shell"))
+    }
+
+    /// The session the run is in, once its shell began; none when the pid is another's since: one
+    /// that started, or whose host did, after the file was written (`ps` tells whole seconds).
+    fn session(&self) -> Option<u32> {
+        let pid: u32 = std::fs::read_to_string(&self.0).ok()?.trim().parse().ok()?;
+        let wrote = std::fs::metadata(&self.0).ok()?.modified().ok()?;
+        let wrote = wrote.duration_since(std::time::UNIX_EPOCH).ok()?.as_secs() as i64;
+        let began = procs::began(pid).or_else(|| procs::began(1))?;
+        // Its shell gone, what is left is in the session it led.
+        (began <= wrote + 1).then(|| procs::session_of(pid).unwrap_or(pid))
+    }
+
+    /// Ends every process the run left in its terminal's session: closing the terminal reaches
+    /// none that ignores SIGHUP in a process group of its own.
+    fn end(&self) {
+        if let Some(session) = self.session() {
+            end(session);
+        }
+    }
+}
+
+/// Ends what is left of the run kept in `kept` ([`Programs::run_kept`]) that no program waits for
+/// any more: its backend program's session, whose leader started at `began`, and its terminal's.
+pub fn end_kept(kept: &Path, session: u32, began: Option<i64>) {
+    crate::shell::end_left(session, began);
+    Shell::kept(kept).end();
 }
 
 /// A workspace and terminal backend reached through [`Programs`].
@@ -314,12 +352,26 @@ impl<'a> Backend<'a> {
 
     /// Runs `spec.command` in `spec.dir` through `<backend> terminal run` (ADR 0070)
     /// in its own session so `started`, `stop`, and `end(session)` work identically
-    /// to [`crate::shell::run`].
+    /// to [`crate::shell::run`]. `started` is told that session, then, but of a kept run, its
+    /// terminal's, which the command runs in: ending that one ends the run. One that did not end
+    /// green leaves no process there.
     pub fn terminal_run(&self, spec: TerminalRun<'_>, started: &dyn Fn(u32), stop: &dyn Fn() -> bool) -> Ran {
+        let shell = spec.kept.map_or_else(
+            || {
+                let name = format!("factorium-run-{}-{:?}", std::process::id(), std::time::Instant::now());
+                Shell(std::env::temp_dir().join(name))
+            },
+            Shell::kept,
+        );
+        let _ = std::fs::remove_file(&shell.0);
         let (dir_s, title, wrapped, timeout_s) = (
             spec.dir.to_string_lossy(),
             label(spec.title),
-            wrap_command(spec.command, spec.env, spec.priority),
+            format!(
+                "echo $$ >{}; {}",
+                quote(&shell.0.to_string_lossy()),
+                wrap_command(spec.command, spec.env, spec.priority)
+            ),
             spec.timeout_secs.max(1).to_string(),
         );
         let args = [
@@ -337,16 +389,40 @@ impl<'a> Backend<'a> {
             &wrapped,
         ];
         let limit = spec.limit.saturating_add(TERMINAL_RUN_GRACE);
-        self.parse_terminal_run(match spec.kept {
+        let ran = match spec.kept {
             Some(kept) => self.programs.run_kept(&self.bin, &args, kept, limit, started, stop),
-            None => self.programs.run_session(&self.bin, &args, limit, started, stop),
-        })
+            None => {
+                let told = std::cell::Cell::new(false);
+                let stop = || {
+                    if !told.get()
+                        && let Some(session) = shell.session()
+                    {
+                        told.set(true);
+                        started(session);
+                    }
+                    stop()
+                };
+                self.programs.run_session(&self.bin, &args, limit, started, &stop)
+            }
+        };
+        self.ended(ran, &shell)
     }
 
     /// How a kept [`Backend::terminal_run`] ran, waited for by the program that took the place of
     /// the one that started it: its files in `kept`, its session `session`.
     pub fn terminal_rejoined(&self, kept: &Path, session: u32, stop: &dyn Fn() -> bool) -> Ran {
-        self.parse_terminal_run(crate::shell::rejoin(kept, session, Duration::MAX, stop))
+        self.ended(crate::shell::rejoin(kept, session, Duration::MAX, stop), &Shell::kept(kept))
+    }
+
+    /// How `run` ran, once nothing of it is left in the session of `shell`'s terminal, unless it
+    /// ended green.
+    fn ended(&self, run: SessionRan, shell: &Shell) -> Ran {
+        let ran = self.parse_terminal_run(run);
+        if !ran.ok {
+            shell.end();
+        }
+        let _ = std::fs::remove_file(&shell.0);
+        ran
     }
 
     fn parse_terminal_run(&self, run: SessionRan) -> Ran {
@@ -394,13 +470,17 @@ fn text(v: &Value) -> String {
     v.as_str().unwrap_or_default().to_string()
 }
 
+/// `s` as one word of `sh`.
+fn quote(s: &str) -> String {
+    format!("'{}'", s.replace('\'', "'\\''"))
+}
+
 /// Wraps `line` with `env` variables and `nice -n 10` for `Priority::Background`
 /// so both take effect inside remote backend terminals (such as Rex server).
 fn wrap_command(line: &str, env: &[(String, String)], priority: Priority) -> String {
     if env.is_empty() && priority == Priority::Normal {
         return line.to_string();
     }
-    let quote = |s: &str| format!("'{}'", s.replace('\'', "'\\''"));
     let mut parts: Vec<String> = Vec::new();
     if !env.is_empty() {
         // In place of the terminal's shell: what ends the command ends it as if no `env` ran.

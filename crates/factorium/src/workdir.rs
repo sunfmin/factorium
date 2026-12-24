@@ -120,12 +120,29 @@ fn named(kind: LineDir, label: &str, about: &str) -> (String, String) {
     (format!("{} {label}", kind.name()), format!("{about} {MARK}{}).", std::process::id()))
 }
 
+/// The directory the backend places what it makes as `name` in.
+fn slug(name: &str) -> String {
+    name.chars().map(|c| if c.is_ascii_alphanumeric() || c == '.' { c } else { '-' }).collect()
+}
+
+/// The name to make a work dir of `checkout`'s jobs of `kind` as, in `slot` (its number but the
+/// first's after it), `beside` where the backend last placed one. A directory with no `.git` at
+/// its path, as a process its last job left running makes, holds none up: the slot's next free
+/// number is taken, and what is there is the sweep's ([`App::leftovers`]).
+fn free_name(beside: &Path, kind: LineDir, checkout: &str, slot: usize) -> String {
+    let nth = |n: String| format!("{} {checkout}{n}", kind.name());
+    let own = nth(if slot == 0 { String::new() } else { format!(" {}", slot + 1) });
+    let at = |name: &str| beside.join(slug(name));
+    if !at(&own).is_dir() || at(&own).join(".git").symlink_metadata().is_ok() {
+        return own;
+    }
+    let mut next = (2..).map(|k| nth(format!(" {} {k}", slot + 1)));
+    next.find(|name| at(name).symlink_metadata().is_err()).unwrap_or(own)
+}
+
 /// Whether the directory `file` is named as the backend places a work dir of `checkout`'s jobs of `kind`:
 /// the backend's slug of `<kind> <checkout>`, then its slot's number and the backend's own, each if it has one.
 fn placed_as(file: &str, kind: LineDir, checkout: &str) -> bool {
-    let slug = |s: &str| -> String {
-        s.chars().map(|c| if c.is_ascii_alphanumeric() || c == '.' { c } else { '-' }).collect()
-    };
     let name = slug(file);
     let Some(numbers) = name.strip_prefix(&slug(&format!("{} {checkout}", kind.name()))) else { return false };
     let mut parts = numbers.split('-');
@@ -244,13 +261,15 @@ impl Dirs {
                 l.path.clone()
             }
             None => {
-                let nth = |sep: &str| if slot == 0 { String::new() } else { format!("{sep}{}", slot + 1) };
-                // Named `<kind> <checkout> <n>` until it is shown as `name`, the backend's slug of it its
-                // path (`<kind>-<checkout>-<n>`): a sweep in between reads its checkout as
+                let nth = if slot == 0 { String::new() } else { format!("-{}", slot + 1) };
+                let made_in = self.data.made_in(kind, &c.name);
+                let beside = std::fs::read_to_string(&made_in).unwrap_or_default();
+                // Named `<kind> <checkout> <n>` ([`free_name`]) until it is shown as `name`, the
+                // backend's slug of it its path (`<kind>-<checkout>-<n>`): a sweep in between reads its checkout as
                 // [`Made::of`] does, and leaves it to the stacking that makes it.
                 let (made_as, branch) = (
-                    format!("{} {}{}", kind.name(), c.name, nth(" ")),
-                    format!("factorium-line/{}-{}{}", kind.name(), c.name, nth("-")),
+                    free_name(Path::new(&beside), kind, &c.name, slot),
+                    format!("factorium-line/{}-{}{nth}", kind.name(), c.name),
                 );
                 // A create the backend refused may have left its branch (git makes it before it
                 // refuses the path): the line's branches are its own, dropped once made
@@ -260,7 +279,7 @@ impl Dirs {
                     backend.worktree(Path::new(&c.path), &made_as, &branch, rev, &comment).map_err(fail("backend"))?;
                 // Where the sweep looks for what is left at such a path ([`App::leftovers`]).
                 let at = path.parent().unwrap_or(&path);
-                let _ = std::fs::write(self.data.made_in(kind, &c.name), at.as_os_str().as_encoded_bytes());
+                let _ = std::fs::write(&made_in, at.as_os_str().as_encoded_bytes());
                 if let Err(e) = backend.show_as(&path, &name) {
                     let _ = backend.remove(&path, Changes::Keep);
                     return Err(Refusal::new("backend", e));

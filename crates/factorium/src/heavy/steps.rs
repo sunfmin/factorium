@@ -146,7 +146,8 @@ impl App {
     /// Ends what the run kept in `kept` left running, no daemon's any more, and forgets it.
     pub(crate) async fn end_kept(&self, kept: &Path) {
         if let Some(r) = KeptRun::of(kept) {
-            let end = tokio::task::spawn_blocking(move || factorium_host::end_left(r.session, r.began));
+            let dir = kept.to_path_buf();
+            let end = tokio::task::spawn_blocking(move || factorium_host::end_kept(&dir, r.session, r.began));
             let _ = end.await.inspect_err(|e| eprintln!("end {}: {e}", kept.display()));
         }
         let _ = std::fs::remove_dir_all(kept);

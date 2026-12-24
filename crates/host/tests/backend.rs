@@ -104,6 +104,105 @@ printf '{"exit_code":%s,"timed_out":false,"output":"%s"}\n' "$code" "$out_esc"
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A backend that runs the command in a session of its own, as a terminal server does, and once
+/// told to end (TERM) only hangs up the command's process group (HUP), as Rex does.
+const SERVER: &str = r#"#!/usr/bin/perl
+use POSIX;
+my %a = @ARGV[2 .. $#ARGV];
+my $pid = fork;
+if (!$pid) { setsid; chdir $a{"--dir"}; open STDOUT, ">/dev/null"; open STDERR, ">/dev/null"; exec "/bin/sh", "-c", $a{"--command"} }
+$SIG{TERM} = sub { kill "HUP", -$pid; print '{"exit_code":null,"timed_out":false,"output":""}'; exit 143 };
+waitpid $pid, 0;
+my $code = $? & 127 ? "null" : $? >> 8;
+print qq({"exit_code":$code,"timed_out":false,"output":""});
+"#;
+
+/// The writer a run starts, in a process group of its own and ignoring HUP; its pid in `up`.
+fn writes(dir: &Path) -> String {
+    let writer = "(trap '' HUP; for i in $(seq 300); do sleep 0.1; done) & echo $! > up.part; mv up.part up";
+    let _ = std::fs::remove_file(dir.join("up"));
+    format!("set -m; {writer}")
+}
+
+fn server(name: &str) -> (std::path::PathBuf, String) {
+    let dir = std::env::temp_dir().join(format!("factorium-host-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let script = dir.join("server");
+    std::fs::write(&script, SERVER).unwrap();
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    (dir, script.to_string_lossy().into_owned())
+}
+
+fn pid_in(up: &Path) -> u32 {
+    std::fs::read_to_string(up).unwrap().trim().parse().unwrap()
+}
+
+/// What a run started in the terminal server's session is ended with it: by its waiter, by one that
+/// has only the session the queue notes, and when it ended red by itself.
+#[test]
+fn a_run_ended_leaves_no_process_in_the_terminals_session() {
+    use factorium_host::procs::alive;
+    let (dir, script) = server("server");
+    let (backend, up) = (Backend::new(&System, script), dir.join("up"));
+
+    let line = format!("{}; wait", writes(&dir));
+    let ran = backend.terminal_run(spec(&dir, &line, &[], Priority::Normal), &|_| {}, &|| up.exists());
+    assert!(!ran.ok && !alive(pid_in(&up)), "ended by its waiter: {ran:?}");
+
+    let line = format!("{}; wait", writes(&dir));
+    let told = std::sync::Mutex::new(Vec::new());
+    let ended = AtomicU32::new(0);
+    let ran =
+        backend.terminal_run(spec(&dir, &line, &[], Priority::Normal), &|s| told.lock().unwrap().push(s), &|| {
+            let last = told.lock().unwrap().last().copied().unwrap();
+            if up.exists() && told.lock().unwrap().len() == 2 && ended.swap(1, Ordering::Relaxed) == 0 {
+                end(last);
+                assert!(!alive(pid_in(&up)), "ended by the session told last");
+            }
+            false
+        });
+    assert!(!ran.ok && ended.load(Ordering::Relaxed) == 1, "{ran:?}");
+
+    let line = format!("{}; exit 3", writes(&dir));
+    let ran = backend.terminal_run(spec(&dir, &line, &[], Priority::Normal), &|_| {}, &|| false);
+    assert!(ran.code == Some(3) && !alive(pid_in(&up)), "red by itself: {ran:?}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A kept run no daemon waits for any more is ended whole too, and one whose shell's number is
+/// from another time is left alone.
+#[test]
+fn a_kept_run_left_by_its_daemon_is_ended_in_the_terminals_session() {
+    use factorium_host::procs::{alive, began};
+    let (dir, script) = server("server-kept");
+    let (kept, up) = (dir.join("kept"), dir.join("up"));
+    std::fs::create_dir_all(&kept).unwrap();
+    let line = format!("{}; wait", writes(&dir));
+    let ran = Backend::new(&System, script).terminal_run(
+        TerminalRun { kept: Some(&kept), ..spec(&dir, &line, &[], Priority::Normal) },
+        &|session| {
+            let (kept, up) = (kept.clone(), up.clone());
+            std::thread::spawn(move || {
+                while !up.exists() {
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                let shell = kept.join("shell");
+                let at = std::fs::metadata(&shell).unwrap().modified().unwrap();
+                let set = |at| std::fs::File::options().write(true).open(&shell).unwrap().set_modified(at).unwrap();
+                set(at - Duration::from_secs(60));
+                factorium_host::end_kept(&kept, 0, None);
+                assert!(alive(pid_in(&up)), "another's");
+                set(at);
+                factorium_host::end_kept(&kept, session, began(session));
+            });
+        },
+        &|| false,
+    );
+    assert!(!ran.ok && !alive(pid_in(&up)), "{ran:?}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 struct Reply<'a>(&'a str, &'a str);
 
 impl factorium_host::Programs for Reply<'_> {

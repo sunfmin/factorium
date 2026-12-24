@@ -69,6 +69,14 @@ stdin = """
 {"backend": "clear", "args": ["{dir}/no-such-worktree"]}
 """
 
+# A run ended leaves no process: one that ignores SIGHUP, in a process group of its
+# own, makes the run's directory again otherwise once it is removed.
+[[standin.case]]
+name = "run-ended"
+stdin = """
+{"backend": "run_ended", "args": ["{dir}/run"]}
+"""
+
 # A worker's life: its worktree made, its terminal opened, read, typed at,
 # listed, closed; a second terminal ended with every one in its worktree;
 # and the worktree removed.

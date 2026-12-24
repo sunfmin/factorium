@@ -291,7 +291,7 @@ pub fn signal_session(session: u32, signal: libc::c_int, signalled: &mut std::co
 
 /// The session `pid` is in, if it lives.
 #[allow(unsafe_code)]
-fn session_of(pid: u32) -> Option<u32> {
+pub(crate) fn session_of(pid: u32) -> Option<u32> {
     let pid = libc::pid_t::try_from(pid).ok()?;
     // SAFETY: getsid reads the kernel's process table; no memory is shared.
     let sid = unsafe { libc::getsid(pid) };

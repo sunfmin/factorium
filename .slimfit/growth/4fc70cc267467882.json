@@ -1,0 +1,9 @@
+{
+  "tree": "0a348972a06689a841552e689e5129be054a639d+d1fba762150c532c",
+  "lines": 71,
+  "serves": "factorium#1083",
+  "considered": "Weighed: end_left and end (reused, they end the terminal's session too); LeftOver sweep and placed_as in workdir.rs (its slug reused, its judgement of what a leftover holds kept rather than deleting it at stacking); mending factorium-rex's close instead (each backend would need it, and a dead waiter's run still would not be known); the slug and quote closures became the shared functions",
+  "reviewer": "grok:01a2a7d7-e8b5-7301-9d97-7c71993fdd3d:grok-4.7-build",
+  "author": "claude-code:227a70e8-6ac5-5052-80ae-c15eb048c0cb:opus",
+  "as_is": "The new lines record the terminal shell pid, resolve its session only while that pid still dates from the write, and end that session when a run finishes red or its waiter is gone; the free work-dir name is what lets a landing proceed when a leftover without .git holds the usual path; the standin run_session forward and the run-ended case are that path exercised through the real backend."
+}
