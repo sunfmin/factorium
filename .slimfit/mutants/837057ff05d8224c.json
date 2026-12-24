@@ -1,0 +1,7 @@
+{
+  "tree": "83a89336c1b35e8f03edbc92cd6c6090bd5a713e+d1fba762150c532c",
+  "picker": "agy:4502bbe7-83cc-40b8-b5ad-f9ebb9a5e35c:default",
+  "author": "agy:1e4b0f5a-7fcc-53d6-af20-422f540e34af:default",
+  "none": "All 14 Default::default() candidates cannot build (Session and Answer do not implement Default), and every remaining compilable mutant in service.rs, watch.rs, and domain/watch.rs is directly killed by the scenario assertions in daemon.rs, binary.rs, and outage.rs.",
+  "added_lines": 98
+}
