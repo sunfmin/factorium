@@ -38,7 +38,9 @@
 #                             runner is waited for until it ends, or until
 #                             `[cut]`'s limit ends publish. Prints each red
 #                             run's annotations, and names the runs that got
-#                             no runner when it gives up. It takes its tag
+#                             no runner when it gives up: exit 75 when only
+#                             that kept it from a green one, for factorium to
+#                             cut again, else 1. It takes its tag
 #                             back as it ends, but on TERM leaves the tag and
 #                             the run that goes on; with no run yet, or a
 #                             red one, it takes the tag back then too
@@ -283,6 +285,11 @@ lacked_runner() {
         ! echo "$1" | grep -Eqv ' (unstarted|skipped|success|cancelled)$'
 }
 
+# awaits_runner <jobs>: a job waits for a runner, and none has had one.
+awaits_runner() {
+    echo "$1" | grep -q ' unstarted$' && ! had_runner "$1"
+}
+
 # in_time: the limit on waiting for a runner is not up.
 in_time() {
     [ $(($(date +%s) - started)) -lt "$limit" ]
@@ -345,6 +352,10 @@ if [ "$1" = cut ]; then
     exit 0
 fi
 
+# EX_TEMPFAIL: the release host had no room, so factorium cuts again by itself
+# and tells nobody until its `cut_room_bound` (docs/adr/0084): nothing that
+# someone must mend, or that someone did, may exit so.
+NO_ROOM=75
 started=$(date +%s)
 # How long publish waits for a runner. GitHub fails a run it gives none after
 # 900s (at most 1041s from dispatch to its end, but for two of 42, 1063s and
@@ -366,7 +377,7 @@ while :; do
     case "$state" in
     "completed success") release=green && break ;;
     completed*)
-        release=none
+        release=none code=1
         until jobs=$(run_jobs "$run"); do
             in_time || break
             sleep 5
@@ -381,16 +392,21 @@ while :; do
                 dispatch
                 continue
             fi
+            code=$NO_ROOM
         fi
         echo "release: run $run of factorium $tag ended '$state'$lost" >&2
         gh run view "$run" -R "$TAP" --log-failed >&2 || true
-        exit 1
+        exit "$code"
         ;;
     esac
     # Past the limit only a run known to have no runner is given up: one being
     # built is near its end, and a try anew would queue again.
     if ! in_time && jobs=$(run_jobs "$run") && ! had_runner "$jobs"; then
         echo "release: run $run of factorium $tag still '$state' after ${limit}s: gh run view $run -R $TAP$lost" >&2
+        # `waiting` is for someone's approval, `pending` for another run.
+        case "$state" in
+        queued* | in_progress*) ! awaits_runner "$jobs" || exit "$NO_ROOM" ;;
+        esac
         exit 1
     fi
     sleep 15
