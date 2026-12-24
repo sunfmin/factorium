@@ -1,0 +1,49 @@
+{
+  "tip": "8433468e00a7ccb908f62d344936ceca8a493c1a",
+  "from": "f96a590296a1ed98ba9247f8f8076612f5ebe148",
+  "pool": 55,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/daemon.rs:286:86: replace && with || in App::failed_still",
+        "outcome": "killed",
+        "at": "7:86"
+      },
+      {
+        "name": "crates/factorium/src/daemon.rs:281:9: replace App::failed_still -> Vec<Failed> with vec![]",
+        "outcome": "killed",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/line/stack.rs:133:9: replace App::landings -> Answer<Vec<Value>> with Answer::new(vec![])",
+        "outcome": "unviable",
+        "at": "9:9"
+      },
+      {
+        "name": "crates/factorium/src/daemon.rs:287:69: replace && with || in App::failed_still",
+        "outcome": "killed",
+        "at": "8:69"
+      },
+      {
+        "name": "crates/factorium/src/daemon.rs:222:9: replace App::tick -> Answer<Tick> with Answer::new(Default::default())",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/daemon.rs:291:61: replace || with && in App::failed_still",
+        "outcome": "killed",
+        "at": "12:61"
+      },
+      {
+        "name": "crates/factorium/src/line/stack.rs:168:9: replace App::advance_stack -> Answer<bool> with Answer::new()",
+        "outcome": "unviable",
+        "at": "8:9"
+      },
+      {
+        "name": "crates/factorium/src/daemon.rs:291:48: replace && with || in App::failed_still",
+        "outcome": "killed",
+        "at": "12:48"
+      }
+    ]
+  }
+}
