@@ -3,6 +3,7 @@
 //! `issue.rs`; its block cases `tracker.rs` holds through `App`).
 
 use factorium_domain::issue::{Asker, Author, History, IssueEvent, On, question};
+use factorium_domain::notice::Start;
 use factum::{By, Uuid};
 
 #[test]
@@ -55,6 +56,42 @@ fn the_last_wait_for_a_person_names_when_and_who() {
         IssueEvent::IssueCommented { text: "x".into(), by: Author::Owner, at: None, conversation: None, decided: None };
     assert_eq!(asked([(opened(true), 1, owner), (commented, 2, watch)]), Some((1, Asker::Added)));
     assert_eq!(asked([(opened(true), 1, owner), (IssueEvent::IssueReadied, 2, owner)]), None);
+}
+
+#[test]
+fn a_follow_starting_after_a_release_sees_no_holder_until_a_later_take() {
+    let opened = IssueEvent::IssueOpened {
+        checkout: "web".into(),
+        number: 1,
+        title: "t".into(),
+        body: String::new(),
+        waiting_for_human: false,
+        why: None,
+        tasks: Vec::new(),
+        on: On::default(),
+        decided: Vec::new(),
+        urgent: false,
+        ahead: false,
+        filed: None,
+        moved_from: None,
+    };
+    let (first, second, released) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+    let events = [
+        Ok((Uuid::now_v7(), opened.clone(), 1, By::Principal("owner".into()))),
+        Ok((Uuid::now_v7(), IssueEvent::IssueTaken { worker: first }, 2, By::Principal("daemon".into()))),
+        Ok((released, IssueEvent::IssueReleased, 3, By::Principal("daemon".into()))),
+    ];
+    let history = History::read(events.into_iter()).unwrap();
+    assert_eq!(history.course(Start::Event(released)).unwrap().taken, None);
+
+    let events = [
+        Ok((Uuid::now_v7(), opened, 1, By::Principal("owner".into()))),
+        Ok((Uuid::now_v7(), IssueEvent::IssueTaken { worker: first }, 2, By::Principal("daemon".into()))),
+        Ok((released, IssueEvent::IssueReleased, 3, By::Principal("daemon".into()))),
+        Ok((Uuid::now_v7(), IssueEvent::IssueTaken { worker: second }, 4, By::Principal("daemon".into()))),
+    ];
+    let history = History::read(events.into_iter()).unwrap();
+    assert_eq!(history.course(Start::Event(released)).unwrap().taken, Some(second));
 }
 
 #[test]

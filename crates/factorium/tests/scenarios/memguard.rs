@@ -357,3 +357,28 @@ async fn past_memory_used_max_no_heavy_command_starts_even_alone() {
     let ran = tokio::time::timeout(STUCK, w.polled(waiter)).await;
     assert_eq!(ran.expect("it starts under the bound").unwrap()["ok"], true);
 }
+
+#[test]
+fn kills_reads_local_timestamps_at_a_non_zero_utc_offset() {
+    struct Log(String);
+    impl factorium::host::Programs for Log {
+        fn run(&self, _program: &str, _args: &[&str]) -> factorium::host::Said {
+            factorium::host::Said { ok: true, out: self.0.clone(), err: String::new() }
+        }
+        fn found(&self, program: &str) -> bool {
+            program == "log"
+        }
+    }
+    let at = 1_700_000_000_000_i64;
+    for offset_min in [480, -300] {
+        let t = Memguard::local(at, offset_min);
+        let out = format!(
+            "Timestamp               Ty Process[PID:TID]\n\
+             {t}.240 Df logger[70848:7f75647] {t} 总占用 63540 MB > 61440 MB，杀掉最大的员工进程 PID 63919（felix，3750 MB）：{SWIFT}\n"
+        );
+        let kills = Memguard(&Log(out)).kills(at - 1_000, at + 1_000, offset_min).unwrap();
+        assert_eq!(kills.len(), 1, "offset_min={offset_min}");
+        assert_eq!(kills[0].at, at, "offset_min={offset_min}");
+        assert_eq!(kills[0].time, &t[11..], "offset_min={offset_min}");
+    }
+}
