@@ -1,12 +1,12 @@
 {
   "suites": {
     "rust": {
-      "prod_lines": 30888,
-      "test_lines": 36238,
-      "tests": 1120,
+      "prod_lines": 30954,
+      "test_lines": 36382,
+      "tests": 1122,
       "failures": 0,
       "test_seconds": 186.755,
-      "covered_lines": 19553,
+      "covered_lines": 19604,
       "uncovered_lines": 107
     }
   },
@@ -977,18 +977,6 @@
       "test": "factorium::scenarios::daemon::a_second_daemon_is_refused_while_the_first_holds_the_lock_whatever_its_file_says",
       "hash": "3df9a61d2f9f5105",
       "reason": "the run refused by a held lock whatever its file says, then run once freed: the two-daemons test asserts the live pid's message"
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::daemon::an_install_whose_bootstrap_launchd_refuses_keeps_the_new_file_and_a_command_loads_it",
-      "hash": "9c338f37f3977aa1",
-      "reason": "a refused bootstrap keeps the new file and a later command loads it: the revive test asserts the lost and stopped cases"
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::daemon::install_fails_naming_the_agent_launchd_never_drops_and_does_not_bootstrap",
-      "hash": "10a6f24e215b0fc9",
-      "reason": "an agent launchd never drops fails at the bound, unbootstrapped: the other test's agent drops, so the setups conflict"
     },
     {
       "suite": "rust",
@@ -2809,15 +2797,6 @@
     },
     {
       "suite": "rust",
-      "file": "crates/factorium/src/lib.rs",
-      "start": 115,
-      "end": 116,
-      "function": "read_state (closure)",
-      "hash": "7b4beb51fd7cac4b",
-      "reason": "App::state deserializes the JSON Value factum just folded from A::State; corrupt snapshots or events fail inside factum as store before read_state runs, so bad_state is unreachable through App but kept so unreadable state is never silently defaulted."
-    },
-    {
-      "suite": "rust",
       "file": "crates/factorium/src/line/moves/release.rs",
       "start": 96,
       "end": 97,
@@ -2851,8 +2830,8 @@
   "mutants_from": "aecedfe95ea64c2ffd1051647d481738087a510c",
   "measured": {
     "rust": {
-      "uncovered_lines": 281,
-      "test_seconds": 898.312
+      "uncovered_lines": 279,
+      "test_seconds": 923.67
     }
   }
 }

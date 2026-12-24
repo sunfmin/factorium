@@ -1,0 +1,49 @@
+{
+  "tip": "83a89336c1b35e8f03edbc92cd6c6090bd5a713e",
+  "from": "7876bef46f304d92e92c8e73c378f4501939b518",
+  "pool": 42,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/service.rs:85:9: replace App::loaded_targets -> impl Iterator<Item = String> with ::std::iter::empty()",
+        "outcome": "killed",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/service.rs:181:9: replace App::service_plist -> String with String::new()",
+        "outcome": "killed",
+        "at": "3:9"
+      },
+      {
+        "name": "crates/factorium/src/service.rs:212:9: replace App::service_install -> Answer with Default::default()",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/service.rs:91:9: replace App::service_loaded -> Option<String> with None",
+        "outcome": "killed",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/service.rs:45:9: replace Session::from_plist -> Option<Session> with Some(Default::default())",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/service.rs:73:9: replace App::service_domain -> String with \"xyzzy\".into()",
+        "outcome": "killed",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/service.rs:36:9: replace Session::spec -> (&'static str, &'static str, &'static str, Session) with (\"xyzzy\", \"xyzzy\", \"\", Default::default())",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/service.rs:181:9: replace App::service_plist -> String with \"xyzzy\".into()",
+        "outcome": "killed",
+        "at": "3:9"
+      }
+    ]
+  }
+}
