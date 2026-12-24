@@ -852,3 +852,48 @@ fn an_overdue_landing_is_no_finding_until_a_tick_had_time_since_the_promotion_be
     let keys = |now| found(&line, now).into_iter().map(|(key, _)| key).collect::<Vec<_>>();
     assert_eq!(keys(day + 1), ["uncut:web"], "a cut could have started since the first promotion");
 }
+
+/// A promotion that starts a cut owed — either onto an empty uncut queue after the landing already
+/// passed the cut bound, or clearing a left cut — gives the ticks the stall bound from that
+/// promotion before `uncut:` opens.
+#[test]
+fn a_promotion_that_makes_a_cut_owed_gives_ticks_the_stall_bound_before_uncut_opens() {
+    let min = 60_000;
+    let landed = |number, commit: &str, at| LineEvent::Landed { number, commit: commit.into(), at: at * min };
+    let promoted = |tip: &str, at| LineEvent::Promoted {
+        tip: tip.into(),
+        at: at * min,
+        gated: None,
+        by_hand: None,
+        merged: None,
+        landed: None,
+    };
+    let day = 24 * 60;
+    let mut line = Line::default();
+    let keys = |line: &Line, now: i64| {
+        let queue = Queue::default();
+        let stalls = Stalls { queue: &queue, settings: &Default::default(), now: now * min, swap: None };
+        let mut found = Vec::new();
+        stalls.moves("web", line, true, false, &[], &mut found);
+        found.into_iter().map(|f| f.key).collect::<Vec<_>>()
+    };
+
+    // Promoted onto an empty uncut queue when the landing is already past the cut bound.
+    line.apply(landed(1, "a", 0));
+    line.apply(promoted("a", day + 5));
+    assert_eq!(keys(&line, day + 15), Vec::<String>::new(), "at the stall bound since promotion");
+    assert_eq!(keys(&line, day + 16), ["uncut:web"], "past the stall bound since promotion");
+
+    // A cut left on another host suppresses `uncut:`; a newer promotion clears it and starts the
+    // stall bound anew even though `uncut` was not empty.
+    line.apply(LineEvent::CutLeft {
+        version: "v0.1.0".into(),
+        commit: "a".into(),
+        why: "other host".into(),
+        at: (day + 20) * min,
+    });
+    line.apply(landed(2, "b", day + 25));
+    line.apply(promoted("b", day + 30));
+    assert_eq!(keys(&line, day + 40), Vec::<String>::new(), "at the stall bound since clearing left");
+    assert_eq!(keys(&line, day + 41), ["uncut:web"], "past the stall bound since clearing left");
+}
