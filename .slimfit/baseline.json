@@ -2388,6 +2388,24 @@
       "test": "factorium::scenarios::beside::a_newer_version_linked_while_the_daemon_drains_for_a_swap_does_not_start_its_hold_over",
       "hash": "84cc02d51c0cf49f",
       "reason": "Tests linking a newer 0.1.1 while draining for 0.1.0 (hold does not restart, proof holds swap, orphan worktree kept during drain, swaps to 0.1.1); other_test relinks 0.0.9 to cancel drain and resume stacking, conflicting setups."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::work_dirs::a_landing_whose_path_a_leftover_takes_is_stacked_in_the_same_tick_at_another_number",
+      "hash": "67c7090e8640c4b1",
+      "reason": "Tests non-ignored leftover notes.txt left intact at landing-web while #2 stacks and lands at landing-web-1-2 in the same tick; other_test plants only git-ignored files and asserts the sweep deletes them, conflicting setups."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::work_dirs::a_disk_short_over_several_ticks_has_each_cache_deleted_once_and_a_running_gate_s_left",
+      "hash": "67a924ca5eca1443",
+      "reason": "Tests short-disk reclamation across 3 ticks deleting each Promotion/Cut cache once while keeping the running gate's target/new; other_test checks work-dir naming and mid-job backend switching without short disk or extra caches, folding would mix unrelated behaviours."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::work_dirs::a_tick_leaves_a_promotion_whose_work_dir_the_backend_still_holds_to_a_later_one",
+      "hash": "577ec58a8ed01a95",
+      "reason": "Tests shared lock on Promotion made_in path causing a tick to defer promotion cleanly without failure until lock drops; finish's push test holds git push via pre-receive hook and never locks promotion work dirs, conflicting setups."
     }
   ],
   "kept_files": [
