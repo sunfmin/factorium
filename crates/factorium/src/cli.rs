@@ -357,8 +357,8 @@ pub enum ServiceCmd {
     #[command(verbatim_doc_comment)]
     Install {
         /// Launchd session: `login` (`gui/<uid>`, sees the login keychain, stops at logout) or `background` (`user/<uid>`, runs with no desktop login). Defaults to the installed agent's session, else `background`.
-        #[arg(long, value_name = "login|background", value_parser = ["login", "background"], verbatim_doc_comment)]
-        session: Option<String>,
+        #[arg(long, value_enum, value_name = "login|background", verbatim_doc_comment)]
+        session: Option<Session>,
     },
     /// Unloads the agent and deletes its file. Answers `removed`, whether there was a file to delete, and `file`, its path.
     #[command(verbatim_doc_comment)]
@@ -367,8 +367,8 @@ pub enum ServiceCmd {
     #[command(verbatim_doc_comment)]
     Show {
         /// Launchd session to show (`login` or `background`). Defaults to the installed agent's session, else `background`.
-        #[arg(long, value_name = "login|background", value_parser = ["login", "background"], verbatim_doc_comment)]
-        session: Option<String>,
+        #[arg(long, value_enum, value_name = "login|background", verbatim_doc_comment)]
+        session: Option<Session>,
     },
 }
 
@@ -1004,15 +1004,11 @@ impl Top {
         let worker_id = || caller.worker();
         match self {
             Top::Stop => app.stop().await,
-            Top::Service(s) => {
-                let pick =
-                    |s: Option<String>| s.map(|s| if s == "login" { Session::Login } else { Session::Background });
-                match s {
-                    ServiceCmd::Install { session } => app.service_install(pick(session)),
-                    ServiceCmd::Remove => app.service_remove(),
-                    ServiceCmd::Show { session } => app.service_show(pick(session)),
-                }
-            }
+            Top::Service(s) => match s {
+                ServiceCmd::Install { session } => app.service_install(session),
+                ServiceCmd::Remove => app.service_remove(),
+                ServiceCmd::Show { session } => app.service_show(session),
+            },
             Top::Checkout(c) => match c {
                 CheckoutCmd::Add { name, path, base, proving, role } => {
                     app.checkout_add(&name, &path, &base, &proving, role.as_deref()).await

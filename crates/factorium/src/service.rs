@@ -24,7 +24,7 @@ const DROP_TENTHS: u32 = 100;
 /// Launchd session: `background` (`user/<uid>`, `Background`) runs with no
 /// desktop login; `login` (`gui/<uid>`, `Aqua`) sees the login keychain and
 /// ends at logout.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
 pub enum Session {
     Background,
     Login,
@@ -41,16 +41,15 @@ impl Session {
 
     /// Reads the session from an installed plist: `Background` is `Background`;
     /// `Aqua` or no `LimitLoadToSessionType` key (hand-edited) is `Login`.
-    fn from_plist(plist: &str) -> Option<Session> {
-        if !plist.contains("<dict>") {
-            return None;
-        }
-        let bg = plist.split_once("<key>LimitLoadToSessionType</key>").is_some_and(|(_, s)| {
-            let s = s.split_once("<key>").map_or(s, |(v, _)| v);
-            s.split_once("<string>")
+    pub fn from_plist(plist: &str) -> Option<Session> {
+        let bg = plist.contains("<dict>").then(|| {
+            plist
+                .split_once("<key>LimitLoadToSessionType</key>")
+                .map(|(_, s)| s.split_once("<key>").map_or(s, |(v, _)| v))
+                .and_then(|s| s.split_once("<string>"))
                 .and_then(|(_, s)| s.split_once("</string>"))
                 .is_some_and(|(v, _)| v.trim() == "Background")
-        });
+        })?;
         Some(if bg { Session::Background } else { Session::Login })
     }
 }
@@ -109,28 +108,27 @@ impl App {
         Launchctl(self.host.programs()).bootout(target).map_err(crate::fail("launchctl"))
     }
 
-    fn check_domain(&self, session: Session, err: Option<String>) -> Result<(), Refusal> {
+    fn check_domain(&self, session: Session) -> Result<(), Refusal> {
         let launchd = Launchctl(self.host.programs());
         let gui = self.service_domain(Session::Login);
         if session == Session::Login
             && !launchd.loaded(&gui)
             && launchd.loaded(&self.service_domain(Session::Background))
         {
-            let tail = err.map_or_else(String::new, |e| format!(" ({e})"));
             return Err(Refusal::new(
                 "launchctl",
                 format!(
                     "no desktop login ({gui} is absent): the service is installed for the login session; \
-                     log in at the desktop, or run `factorium service install --session background`{tail}"
+                     log in at the desktop, or run `factorium service install --session background`"
                 ),
             ));
         }
-        err.map_or(Ok(()), |e| Err(Refusal::new("launchctl", e)))
+        Ok(())
     }
 
     fn service_bootstrap(&self, file: &Path, session: Session) -> Result<(), Refusal> {
-        let domain = self.service_domain(session);
-        Launchctl(self.host.programs()).bootstrap(&domain, file).or_else(|e| self.check_domain(session, Some(e)))
+        self.check_domain(session)?;
+        Launchctl(self.host.programs()).bootstrap(&self.service_domain(session), file).map_err(crate::fail("launchctl"))
     }
 
     /// Loads the installed agent again when launchd lost it: a boot loads no
@@ -215,7 +213,7 @@ impl App {
             return Err(Refusal::new("running", "a daemon runs by hand: `factorium stop` it first"));
         }
         let session = session.unwrap_or_else(|| self.service_session());
-        self.check_domain(session, None)?;
+        self.check_domain(session)?;
         let file = self.service_file();
         let io = |e: std::io::Error| Refusal::new("io", format!("{}: {e}", file.display()));
         std::fs::create_dir_all(file.parent().unwrap_or(Path::new("."))).map_err(io)?;

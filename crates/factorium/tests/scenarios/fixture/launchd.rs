@@ -2,7 +2,7 @@
 
 use std::sync::Mutex;
 
-use factorium::host::Said;
+use factorium::{Session, host::Said};
 
 use super::{During, FakeHost, StandIn};
 
@@ -56,15 +56,7 @@ impl FakeLaunchd {
 
 /// Whether the agent's file at `file` is a job of the Background session.
 fn background(file: &str) -> bool {
-    let plist = std::fs::read_to_string(file).unwrap_or_default();
-    let Some((_, after)) = plist.split_once("<key>LimitLoadToSessionType</key>") else {
-        return false;
-    };
-    let value = after.split_once("<key>").map_or(after, |(v, _)| v);
-    let Some((_, rest)) = value.split_once("<string>") else {
-        return false;
-    };
-    rest.split_once("</string>").is_some_and(|(v, _)| v.trim() == "Background")
+    std::fs::read_to_string(file).ok().as_deref().and_then(Session::from_plist) == Some(Session::Background)
 }
 
 /// The label a launchd agent's file at `file` names.
@@ -111,16 +103,9 @@ impl StandIn for Mutex<FakeLaunchd> {
                 found
             }
             ["bootstrap", ..] if *bootstrap_refused => false,
-            ["bootstrap", d, file] if *d == user_domain && background(file) => {
-                match label_of(file).map(|l| format!("{d}/{l}")) {
-                    Some(t) if !loaded.contains(&t) && !held(&t, dropping) => {
-                        loaded.push(t);
-                        true
-                    }
-                    _ => false,
-                }
-            }
-            ["bootstrap", d, file] if *d == gui_domain && !*no_gui && !background(file) => {
+            ["bootstrap", d, file]
+                if (*d == user_domain && background(file)) || (*d == gui_domain && !*no_gui && !background(file)) =>
+            {
                 match label_of(file).map(|l| format!("{d}/{l}")) {
                     Some(t) if !loaded.contains(&t) && !held(&t, dropping) => {
                         loaded.push(t);
