@@ -1,0 +1,49 @@
+{
+  "tip": "a568c8e47165220d584896b42826b53e75916e77",
+  "from": "c5e7faf8f8e917987d7483092575912bf2d3c84b",
+  "pool": 51,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/idle.rs:219:9: replace App::idle_start -> Answer<Option<Value>> with Answer::new()",
+        "outcome": "unviable",
+        "at": "10:9"
+      },
+      {
+        "name": "crates/domain/src/idle.rs:97:18: replace || with && in Idle::starts_late",
+        "outcome": "killed",
+        "at": "7:18"
+      },
+      {
+        "name": "crates/domain/src/idle.rs:86:9: replace Idle::falls_due -> Option<i64> with Some(1)",
+        "outcome": "killed",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/domain/src/idle.rs:86:54: replace + with * in Idle::falls_due",
+        "outcome": "killed",
+        "at": "2:54"
+      },
+      {
+        "name": "crates/factorium/src/idle.rs:270:9: replace App::late -> Late with Default::default()",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/idle.rs:219:9: replace App::idle_start -> Answer<Option<Value>> with Answer::from(None)",
+        "outcome": "unviable",
+        "at": "10:9"
+      },
+      {
+        "name": "crates/domain/src/idle.rs:86:9: replace Idle::falls_due -> Option<i64> with None",
+        "outcome": "killed",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/domain/src/idle.rs:61:84: replace * with + in shut",
+        "outcome": "killed",
+        "at": "2:84"
+      }
+    ]
+  }
+}
