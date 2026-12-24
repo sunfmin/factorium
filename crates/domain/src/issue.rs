@@ -171,6 +171,13 @@ impl std::fmt::Display for Author {
     }
 }
 
+/// An agent's conversation: its engine, and the id the engine gives it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Conversation {
+    pub engine: String,
+    pub id: String,
+}
+
 /// A comment: what was said, who said it, and when, in ms (unknown for
 /// comments made before authors and times were kept).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -178,6 +185,10 @@ pub struct Note {
     pub text: String,
     pub by: Author,
     pub at: Option<i64>,
+    /// The agent conversation the owner's command ran in; none: not known
+    /// to be an agent's.
+    #[serde(default)]
+    pub conversation: Option<Conversation>,
     /// Its number, if it is a Decided record.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub decided: Option<u64>,
@@ -562,6 +573,9 @@ pub enum IssueEvent {
         text: String,
         by: Author,
         at: Option<i64>,
+        /// As [`Note::conversation`].
+        #[serde(default)]
+        conversation: Option<Conversation>,
         /// Its number, if it is a Decided record.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         decided: Option<u64>,
@@ -671,7 +685,9 @@ impl Aggregate for Issues {
             IssueEvent::IssueUnclaimed => s.claim = None,
             // Closed, it takes no start: no claim is needed.
             IssueEvent::IssueClosed { .. } => (s.worker, s.claim) = (None, None),
-            IssueEvent::IssueCommented { text, by, at, decided } => s.comments.push(Note { text, by, at, decided }),
+            IssueEvent::IssueCommented { text, by, at, conversation, decided } => {
+                s.comments.push(Note { text, by, at, conversation, decided })
+            }
             IssueEvent::DecidedNumbered { body, comments } => s.place(&body, &comments),
             IssueEvent::IssueWaitingForHuman { .. } | IssueEvent::IssueReadied => {}
         }
@@ -984,6 +1000,9 @@ pub struct Comment {
     pub number: u64,
     pub text: String,
     pub by: Author,
+    /// As [`Note::conversation`].
+    #[serde(default)]
+    pub conversation: Option<Conversation>,
     /// Its number, if it is a Decided record.
     pub decided: Option<u64>,
     /// For the worker on the issue; `None`: recorded only.
@@ -1018,7 +1037,8 @@ on_issue!(CommentIssue, "issue.comment", Comment, |s, p, now| {
         return no("no_numbers", "a Decided record needs its number");
     }
     let decided = p.decided.filter(|_| record);
-    Ok(vec![IssueEvent::IssueCommented { text: p.text.clone(), by: p.by.clone(), at: Some(now.0), decided }])
+    let (text, by, conversation) = (p.text.clone(), p.by.clone(), p.conversation.clone());
+    Ok(vec![IssueEvent::IssueCommented { text, by, at: Some(now.0), conversation, decided }])
 });
 
 /// Where a Decided record is in its issue: its body, or comment `i`.

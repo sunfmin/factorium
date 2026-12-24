@@ -311,6 +311,7 @@ impl Kind for Codex {
     const SHOWS_UP: Option<&'static str> = None;
     const ASKS_MIDWAY: &'static [Dialog] = &[];
     const ENVIRONMENT: &'static [&'static str] = &[];
+    const CONVERSATION: Option<&'static str> = Some("CODEX_THREAD_ID");
     const REFUSED: u8 = 2;
     /// Escape.
     const INTERRUPT: &'static str = "\x1b";

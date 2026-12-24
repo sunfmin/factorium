@@ -416,6 +416,7 @@ impl Kind for ClaudeCode {
     const SHOWS_UP: Option<&'static str> = None;
     const ASKS_MIDWAY: &'static [Dialog] = ASKS_MIDWAY;
     const ENVIRONMENT: &'static [&'static str] = &ENVIRONMENT;
+    const CONVERSATION: Option<&'static str> = Some("CLAUDE_CODE_SESSION_ID");
     /// The exit code that tells Claude Code a hook refuses the call.
     const REFUSED: u8 = 2;
     /// Escape. Text queued behind the turn is then submitted as the next turn.

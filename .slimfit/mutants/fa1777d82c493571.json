@@ -1,0 +1,34 @@
+{
+  "tree": "a568c8e47165220d584896b42826b53e75916e77+92332c8c8feb80fd",
+  "picker": "agy:076d51dc-ce94-42ff-8693-08897a5a56be:default",
+  "author": "agy:87775da7-16d4-53a4-bceb-9319b441546a:default",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/domain/src/idle.rs:110:92: delete ! in Idle::overdue",
+        "why": "No test exercises Idle::overdue when the window is open/unset and the checkout's own entry waits in the heavy queue, leaving !why.is_empty() uncovered.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/domain/src/idle.rs:105:39: replace < with <= in Idle::overdue",
+        "why": "Tests call Idle::overdue at at - 1 and past at, never at the exact now == at boundary where < and <= diverge.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/factorium/src/line/findings.rs:156:59: replace && with || in App::line_findings",
+        "why": "No test asserts doctor's idle[*].overdue on a checkout with idle_off set or an [idle] block without tasks, where || would still compute late.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/domain/src/idle.rs:61:84: replace * with / in shut",
+        "why": "The diff's tests all use a zero UTC offset where 0 * 60 and 0 / 60 both yield 0, so only a non-zero offset catches replacing * with /.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "added_lines": 64
+}

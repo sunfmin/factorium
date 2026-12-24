@@ -234,7 +234,11 @@ fn the_help_says_what_comes_before_done_and_whose_a_role_is() {
         assert!(done.contains(says), "`worker done --help` does not say {says:?}:\n{done}");
     }
     let show = manual.command_help(&["issue", "show"]).unwrap();
-    assert!(show.contains("`role_from`"), "{show}");
+    let conversation =
+        ["`CODEX_THREAD_ID`", "`CLAUDE_CODE_SESSION_ID`", "`ANTIGRAVITY_CONVERSATION_ID`", "read as a person's"];
+    for says in [&["`role_from`"], &conversation[..]].concat() {
+        assert!(show.contains(says), "`issue show --help` does not say {says:?}:\n{show}");
+    }
 }
 
 /// `settings --help` lists every setting with its default, as the code has

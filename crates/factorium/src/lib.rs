@@ -43,6 +43,7 @@ use std::sync::Arc;
 
 use factorium_domain::checkout::Checkout;
 use factorium_domain::declared::{self, Declared};
+use factorium_domain::issue::Conversation;
 use factorium_domain::settings::{HostSettings, Settings, settings_id};
 use factorium_domain::tracker::{Rows, TRACKER};
 use factorium_domain::{checkout::Checkouts, checkout_id};
@@ -63,7 +64,7 @@ pub use gate::OUTPUTS_KEPT;
 pub use goals::Share;
 pub use heavy::Exclusive;
 pub use service::Session;
-pub use session::{Caller, DB_ENV};
+pub use session::{Caller, DB_ENV, conversation};
 pub use work::Filing;
 pub(crate) use work::{Live, Want};
 
@@ -350,6 +351,8 @@ pub struct App {
     /// worktrees of the lines, the watch's home, evidence.
     db: PathBuf,
     by: By,
+    /// The agent conversation its commands run in, which the owner's comments keep.
+    conversation: Option<Conversation>,
     memory: Arc<std::sync::Mutex<Memory>>,
     merge_checks: Arc<line::MergeChecks>,
     proofs: Arc<factorium_host::proof::Proofs>,
@@ -378,6 +381,7 @@ impl App {
             host,
             db,
             by: By::Principal(by.into()),
+            conversation: None,
             memory: Default::default(),
             merge_checks: Default::default(),
             proofs: Default::default(),
@@ -385,11 +389,18 @@ impl App {
         })
     }
 
+    /// The same app, its commands run in the agent conversation `conversation`.
+    pub fn in_conversation(mut self, conversation: Option<Conversation>) -> App {
+        self.conversation = conversation;
+        self
+    }
+
     /// An app of its own over this one's store and host, its commands
     /// recorded as this one's: for work beside the ticks that writes.
     fn alike(&self) -> Answer<App> {
         let By::Principal(by) = &self.by else { unreachable!("an app is opened by a principal") };
-        Ok(App { rules: self.rules.clone(), ..App::open(&self.db, by, self.host.clone())? })
+        let app = App::open(&self.db, by, self.host.clone())?.in_conversation(self.conversation.clone());
+        Ok(App { rules: self.rules.clone(), ..app })
     }
 
     /// The same app, asking the heavy queue under the rules of `version`: a

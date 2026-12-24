@@ -146,6 +146,7 @@ impl Kind for Pi {
     const SHOWS_UP: Option<&'static str> = None;
     const ASKS_MIDWAY: &'static [Dialog] = &[];
     const ENVIRONMENT: &'static [&'static str] = &[];
+    const CONVERSATION: Option<&'static str> = None;
     /// The tool's extension takes any exit but 0 for a refusal.
     const REFUSED: u8 = 2;
     /// Escape.

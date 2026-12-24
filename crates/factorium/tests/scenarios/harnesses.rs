@@ -224,6 +224,7 @@ fn the_harness_crate_offers_only_what_factorium_uses() {
         "harness.rs: fn all",
         "harness.rs: fn asking",
         "harness.rs: fn command",
+        "harness.rs: fn conversation",
         "harness.rs: fn guards",
         "harness.rs: fn home",
         "harness.rs: fn launch",
