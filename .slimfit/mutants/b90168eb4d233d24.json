@@ -1,0 +1,28 @@
+{
+  "tree": "28dd5f48f8811ab94685407092be38cf0e37d824+0e5bece0cbfc840e",
+  "picker": "agy:51fc8e24-aac3-49e0-bc32-0f7f09e2062b:default",
+  "author": "agy:3dc2a9ab-65c2-554e-b47b-d7cd7a2a019d:default",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/domain/src/line.rs:301:51: replace || with && in Line::apply",
+        "why": "None of the new tests promote a landing already past cut_bound onto an empty uncut queue or promote with s.left set and s.uncut non-empty, so dropping either branch of owes may leave cut_free fallback behavior untested.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/domain/src/line.rs:519:31: replace > with >= in Owed::stalled",
+        "why": "The new tests exercise the exact stall-bound boundary on self.free, not the exact bound boundary on self.since, so >= on the first comparison may survive.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/line.rs:1117:25: replace && with || in Stalls<'_>::moves",
+        "why": "If no test checks a queued overdue cut with !in_line before stall_bound elapses, turning && into || still suppresses uncut within stall_bound and opens it afterward.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "added_lines": 23
+}

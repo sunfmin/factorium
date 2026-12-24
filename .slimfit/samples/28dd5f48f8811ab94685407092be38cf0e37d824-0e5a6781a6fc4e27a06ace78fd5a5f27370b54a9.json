@@ -1,0 +1,34 @@
+{
+  "tip": "28dd5f48f8811ab94685407092be38cf0e37d824",
+  "from": "0e5a6781a6fc4e27a06ace78fd5a5f27370b54a9",
+  "pool": 27,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/domain/src/line.rs:519:68: replace > with == in Owed::stalled",
+        "outcome": "killed",
+        "at": "2:68"
+      },
+      {
+        "name": "crates/domain/src/line.rs:647:9: replace <impl Aggregate for Lines>::code -> &'static str with \"\"",
+        "outcome": "killed",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/domain/src/line.rs:1117:32: replace - with + in Stalls<'_>::moves",
+        "outcome": "killed",
+        "at": "56:32"
+      },
+      {
+        "name": "crates/domain/src/line.rs:519:56: replace - with + in Owed::stalled",
+        "outcome": "killed",
+        "at": "2:56"
+      },
+      {
+        "name": "crates/domain/src/line.rs:1071:9: replace Stalls<'_>::moves with ()",
+        "outcome": "killed",
+        "at": "10:9"
+      }
+    ]
+  }
+}
