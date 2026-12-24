@@ -18,13 +18,16 @@ use std::sync::atomic::AtomicBool;
 
 use cli::{Cli, HeavyCmd, IssueCmd, Top, WorkerCmd};
 use factorium::host::Machine;
-use factorium::{Answer, App, Caller, Refusal, store};
+use factorium::{Answer, App, Caller, Refusal, conversation, store};
 use serde_json::json;
 
 async fn run(cli: Cli, caller: Caller) -> Answer {
     let db = store(&cli.db, |name| std::env::var_os(name))?;
     let data = factorium::Data::of(&db).root().to_path_buf();
     let app = App::open(&db, caller.by(), Arc::new(Machine::new(data)))?;
+    // The daemon writes for whoever answers it (Feishu), not for the
+    // conversation it may have been started in.
+    let app = app.in_conversation(if matches!(cli.command, Top::Run) { None } else { conversation() });
     // Whoever runs factorium first after a boot loads the service launchd
     // did not (factorium#287), but the daemon and what ends or starts it.
     let revived = !matches!(cli.command, Top::Run | Top::Stop | Top::Service(_))

@@ -89,6 +89,46 @@ fn a_comment_and_a_record_are_by_whoever_s_session_writes_them_and_the_owner_ove
     assert_eq!(run(&dir, &["decided", "D1"]).1["overruled"][0]["text"], json!("use v2"));
 }
 
+/// The owner's comment keeps the agent conversation its command ran in, as each engine
+/// names it to its tools; one from a shell of none, and the watch's, null.
+#[test]
+fn the_owner_s_comment_names_the_agent_conversation_it_was_written_in() {
+    let dir = Dir::new();
+    sh(
+        &dir.0,
+        "git init -q -b main seed && cd seed && git commit -q --allow-empty -m start && cd .. && git clone -q seed web",
+    );
+    assert!(run(&dir, &["checkout", "add", "web", dir.0.join("web").to_str().unwrap()]).0);
+    assert!(run(&dir, &["issue", "add", "web", "API", "--body-file", "body"]).0);
+    let last = |env: &[(&str, &str)], args: &[&str]| {
+        let (ok, shown) = run_with(&dir, env, args);
+        assert!(ok, "{shown}");
+        let c = shown["comments"].as_array().unwrap().last().unwrap().clone();
+        (c["by"].clone(), c.get("conversation").cloned())
+    };
+    let comment = |env: &[(&str, &str)]| last(env, &["issue", "comment", "web", "1", "go on"]);
+    let named = |engine: &str, id: &str| (json!("owner"), Some(json!({ "engine": engine, "id": id })));
+    let (codex, claude) = (("CODEX_THREAD_ID", "t1"), ("CLAUDE_CODE_SESSION_ID", "s1"));
+    assert_eq!(comment(&[claude]), named("claude-code", "s1"));
+    assert_eq!(comment(&[("ANTIGRAVITY_CONVERSATION_ID", "a1")]), named("agy", "a1"));
+    assert_eq!(comment(&[claude, codex]), named("codex", "t1"), "both: codex, started from claude-code");
+    assert_eq!(comment(&[codex]), named("codex", "t1"));
+    let (_, log) = run(&dir, &["changes", "--kind", "issue"]);
+    let event = log["changes"].as_array().unwrap().last().unwrap();
+    assert_eq!(event["data"]["conversation"], json!({ "engine": "codex", "id": "t1" }), "{event}");
+    assert_eq!(comment(&[]), (json!("owner"), Some(json!(null))));
+    assert_eq!(comment(&[("CODEX_THREAD_ID", "")]), (json!("owner"), Some(json!(null))), "empty names none");
+    assert_eq!(comment(&[claude, ("FACTORIUM_WATCH", "1")]), (json!("watch"), Some(json!(null))));
+
+    // So do the notes `issue add` and `issue block` keep.
+    let apart = ["--why", "its route", "--apart", "sooner: the owner uses the first by itself"];
+    let add = ["issue", "add", "web", "UI", "--body-file", "body", "--blocked-by", "1"];
+    assert_eq!(last(&[claude], &[&add[..], &apart].concat()), named("claude-code", "s1"));
+    assert!(run(&dir, &["issue", "add", "web", "CLI", "--body-file", "body"]).0);
+    let block = ["issue", "block", "web", "3", "--by", "1"];
+    assert_eq!(last(&[codex], &[&block[..], &apart].concat()), named("codex", "t1"));
+}
+
 #[test]
 fn the_cli_records_in_the_xdg_database_and_answers_json() {
     let dir = Dir::new();

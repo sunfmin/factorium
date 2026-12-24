@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use factorium_domain::declared::FITS;
-use factorium_domain::issue::{Author, On};
+use factorium_domain::issue::{Author, Conversation, On};
 use factorium_domain::kit::{Ask, Choice, Kit, Kits, Picked, kit_id};
 use factorium_domain::outbox::Sender;
 use factorium_domain::tracker::WorkerRow;
@@ -58,6 +58,12 @@ pub enum Caller {
     /// A worker's session; its id, if the environment holds a good one.
     Worker(Option<Uuid>),
     Watch,
+}
+
+/// The agent conversation this process was started in, by its environment.
+pub fn conversation() -> Option<Conversation> {
+    let (harness, id) = Harness::conversation(|name| std::env::var(name).ok())?;
+    Some(Conversation { engine: harness.key().into(), id })
 }
 
 impl Caller {

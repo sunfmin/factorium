@@ -21,7 +21,7 @@ use factorium_host::Term;
 use factum::Uuid;
 
 pub(crate) use health::unbooked_in;
-pub use launch::{Caller, DB_ENV};
+pub use launch::{Caller, DB_ENV, conversation};
 pub(crate) use launch::{Opened, Pick, Role, SessionEnv, cheap_steps};
 pub(crate) use outbox::{Typing, heard};
 

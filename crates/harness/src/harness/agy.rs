@@ -235,6 +235,7 @@ impl Kind for Agy {
     const SHOWS_UP: Option<&'static str> = None;
     const ASKS_MIDWAY: &'static [Dialog] = &[];
     const ENVIRONMENT: &'static [&'static str] = &ENVIRONMENT;
+    const CONVERSATION: Option<&'static str> = Some("ANTIGRAVITY_CONVERSATION_ID");
     /// What the guard exits with; the hook prints agy's refusal (`DENY`).
     const REFUSED: u8 = 2;
     /// Escape.

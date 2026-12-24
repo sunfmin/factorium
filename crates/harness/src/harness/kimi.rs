@@ -184,6 +184,7 @@ impl Kind for Kimi {
     const SHOWS_UP: Option<&'static str> = Some("context: ");
     const ASKS_MIDWAY: &'static [Dialog] = &[];
     const ENVIRONMENT: &'static [&'static str] = &ENVIRONMENT;
+    const CONVERSATION: Option<&'static str> = None;
     const REFUSED: u8 = 2;
     /// Escape.
     const INTERRUPT: &'static str = "\x1b";
