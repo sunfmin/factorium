@@ -244,34 +244,84 @@ async fn a_hold_whose_worker_ended_is_given_back_and_workers_show_holds() {
     assert!(!keys.iter().any(|k| k.starts_with("resource:")), "{keys:?}");
 }
 
-#[tokio::test]
-async fn a_give_back_is_no_finding_once_its_worker_ran_on_the_resource_again() {
-    let w = World::new();
-    declare(&w, &["FMGG"]).await;
-    let (me, other) = (Uuid::now_v7(), Uuid::now_v7());
-    let first = w.dir.join("first");
-    let line = w.holds(&first);
-    let a = w.run();
-    let mut holds = Box::pin(a.worker_exclusive_as(Some(me), &w.dir, &line, on(&["FMGG"])));
-    let up = first.join("started");
-    let started = until_file(&up);
-    tokio::select! { _ = &mut holds => panic!("it holds"), () = started => {} }
+/// `me`'s command on FMGG starts, its waiter dies, and a tick gives FMGG back: the finding's key,
+/// which stands. `queued` is polled beside it, once it started: what else waits as it dies.
+async fn waiter_dies(w: &World, me: Uuid, queued: impl Future<Output = ()>) -> String {
+    let dir = w.dir.join("dies");
+    let line = w.holds(&dir);
+    let cli = w.run();
+    let mut holds = Box::pin(cli.worker_exclusive_as(Some(me), &w.dir, &line, on(&["FMGG"])));
+    let up = dir.join("started");
+    let ready = async {
+        until_file(&up).await;
+        queued.await;
+    };
+    tokio::select! { _ = &mut holds => panic!("it holds"), () = ready => {} }
     drop(holds);
     let entry = w.queued_entry(&line).await["id"].as_str().unwrap().to_string();
     let key = format!("resource:{entry}:FMGG");
     *w.host.gone.lock().unwrap() = true;
     w.tick_alone().await;
     *w.host.gone.lock().unwrap() = false;
-    assert!(finding(&w, &key).await.contains("its waiter died"));
-    // Another worker's run on it is not the rerun: still a finding.
+    let what = finding(w, &key).await;
+    assert!(what.contains("was given back") && what.contains("its waiter died"), "{what}");
+    key
+}
+
+#[tokio::test]
+async fn a_give_back_is_no_finding_once_its_worker_asked_for_the_resource_again() {
+    let w = World::new();
+    declare(&w, &["FMGG", "MAC"]).await;
+    let (me, other) = (Uuid::now_v7(), Uuid::now_v7());
+    let key = waiter_dies(&w, me, async {}).await;
+    // Another worker's ask for it, or its own for another resource, is not the rerun: still a finding.
+    w.app.worker_hold(other, &["FMGG".into()], 60_000, None).await.unwrap();
+    w.app.worker_hold(me, &["MAC".into()], 60_000, None).await.unwrap();
+    assert!(finding_keys(&w.doctor().await).contains(&key), "its worker did not ask for FMGG again");
+    // Its own worker asks for FMGG again, and waits for it: nothing is left to do.
     let cli = w.run();
-    let ran = w.polled(cli.worker_exclusive_as(Some(other), &w.dir, "true", on(&["FMGG"]))).await.unwrap();
-    assert_eq!(ran["ok"], true, "{ran}");
-    assert!(finding_keys(&w.doctor().await).contains(&key), "another's run");
-    // Its own worker ran on FMGG again and ended: the give-back is answered.
-    let ran = w.polled(cli.worker_exclusive_as(Some(me), &w.dir, "true", on(&["FMGG"]))).await.unwrap();
-    assert_eq!(ran["ok"], true, "{ran}");
-    assert!(!finding_keys(&w.doctor().await).contains(&key), "its worker ran it again");
+    let again = cli.worker_exclusive_as(Some(me), &w.dir, "true", on(&["FMGG"]));
+    tokio::select! { _ = again => panic!("it waits"), () = w.until_queued("true") => {} }
+    assert!(!finding_keys(&w.doctor().await).contains(&key), "its worker asked again");
+}
+
+#[tokio::test]
+async fn a_give_back_is_no_finding_once_what_its_worker_had_queued_starts() {
+    let w = World::new();
+    declare(&w, &["FMGG"]).await;
+    let me = Uuid::now_v7();
+    let dir = w.dir.join("next");
+    let line = w.holds(&dir);
+    let cli = w.run();
+    let next = cli.worker_exclusive_as(Some(me), &w.dir, &line, on(&["FMGG"]));
+    let (go, first_runs) = tokio::sync::oneshot::channel();
+    let next = async {
+        first_runs.await.unwrap();
+        next.await
+    };
+    let looks = async {
+        let key = waiter_dies(&w, me, async {
+            go.send(()).unwrap();
+            w.until_queued(&line).await;
+        })
+        .await;
+        until_started(&w, &dir).await;
+        assert!(!finding_keys(&w.doctor().await).contains(&key), "its worker holds FMGG after it");
+        std::fs::write(dir.join("release"), "").unwrap();
+    };
+    let (ran, ()) = tokio::time::timeout(STUCK, async { tokio::join!(next, looks) }).await.expect("it runs");
+    assert_eq!(ran.unwrap()["ok"], true);
+}
+
+#[tokio::test]
+async fn a_give_back_inside_a_hold_is_no_finding_once_the_hold_is_released() {
+    let w = World::new();
+    declare(&w, &["FMGG"]).await;
+    let me = Uuid::now_v7();
+    w.app.worker_hold(me, &["FMGG".into()], 60_000, None).await.unwrap();
+    let key = waiter_dies(&w, me, async {}).await;
+    w.app.worker_release(me, "FMGG").await.unwrap();
+    assert!(!finding_keys(&w.doctor().await).contains(&key), "its worker held FMGG after it");
 }
 
 #[tokio::test]

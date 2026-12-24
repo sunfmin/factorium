@@ -352,6 +352,13 @@ impl Entry {
         self.asks().contains(&name)
     }
 
+    /// Drops from `given_back` what its worker lost and this entry asks for: the worker has the
+    /// resource again, or waits for it, so nothing is left to do for them.
+    fn answers(&self, given_back: &mut Vec<GivenBack>) {
+        let worker = self.ask.asker.worker();
+        given_back.retain(|g| worker.is_none() || g.worker != worker || !self.asks_for(&g.resource));
+    }
+
     /// Whether it waits outside the window it named at `now`.
     pub fn outside(&self, now: i64) -> bool {
         self.started_at.is_none() && self.ask.asker.window().is_some_and(|w| w.open_for(now).is_none())
@@ -407,7 +414,7 @@ pub struct Queue {
     /// when an entry last asked for it.
     pub slots: BTreeMap<String, u64>,
     /// The named resources given back because their holder died or its worker ended,
-    /// until that worker ends a command or hold of its own on the resource.
+    /// until that worker queues, starts or ends a command or hold of its own on the resource.
     pub given_back: Vec<GivenBack>,
     /// The urgent issues that halt it (`web#3`), as the tick last found
     /// them ([`crate::issue::halts`]): while any does, a worker's or a
@@ -1156,12 +1163,16 @@ impl Aggregate for Heavy {
                     return e.ask.rules = ask.rules;
                 }
                 s.left.retain(|l| !l.of(&ask.what, &ask.asker));
-                s.entries.push(Entry { ask, queued_at: place.unwrap_or(at), ..Entry::default() })
+                let e = Entry { ask, queued_at: place.unwrap_or(at), ..Entry::default() };
+                e.answers(&mut s.given_back);
+                s.entries.push(e)
             }
-            HeavyEvent::HeavyStarted { id, at, load, waited_out, .. } => s.change(id, |e| {
+            HeavyEvent::HeavyStarted { id, at, load, waited_out, .. } => {
+                let Some(e) = s.entries.iter_mut().find(|e| e.ask.id == id) else { return };
                 e.started_at = Some(at);
                 e.load = Loads { start_load: load, waited_out, end_load: None };
-            }),
+                e.answers(&mut s.given_back)
+            }
             HeavyEvent::HeavyEnded { id, kept_at, gone, .. } => {
                 let Some(i) = s.entries.iter().position(|e| e.ask.id == id) else { return };
                 let e = s.entries.remove(i);
@@ -1185,11 +1196,7 @@ impl Aggregate for Heavy {
                             at,
                         }));
                     }
-                    // A worker's own command, or hold, on a resource given back from it ended as its
-                    // holder: what needed the resource has run again.
-                    None if started && worker.is_some() => {
-                        s.given_back.retain(|g| g.worker != worker || !e.asks_for(&g.resource))
-                    }
+                    None if started => e.answers(&mut s.given_back),
                     None => {}
                 }
             }

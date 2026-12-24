@@ -46,7 +46,7 @@ impl Seen<'_> {
     /// A named resource whose holder is gone, whose worker ended, or that it
     /// holds past the time it declared; one down that is wanted back
     /// ([`Queue::wanted`]: an entry asks for it, or it is down past `down_bound`) or held; one factorium gave back, for
-    /// an hour, while its worker lives and has not run on it again (the queue
+    /// an hour, while its worker lives and has not asked for it again (the queue
     /// keeps a give-back only until then).
     pub fn resources(&self, s: &Settings, now: i64, f: &mut Vec<Found>) {
         let q = self.queue;
