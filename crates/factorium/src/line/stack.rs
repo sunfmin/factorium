@@ -126,15 +126,17 @@ impl App {
         &self,
         checkouts: &[Checkout],
         live: &mut Vec<WorkerRow>,
-        failed: &mut Vec<Failed>,
+        flights: &mut super::moves::Flights,
         moves: &mut Steps,
         settings: &Settings,
     ) -> Answer<Vec<Value>> {
         let mut landed = Vec::new();
-        Box::pin(self.landing_gates(failed, moves)).await?;
+        Box::pin(self.landing_gates(&mut flights.failed, moves)).await?;
         for c in checkouts {
             let did = self.advance_stack(c, live, &mut landed, settings).await;
-            contained(failed, LineDir::Landing, &c.name, did)?;
+            if contained(&mut flights.failed, LineDir::Landing, &c.name, did)? == Some(true) {
+                flights.stacked.push(c.name.clone());
+            }
             moves.ended(&format!("the landings of {}", c.name), self.now());
         }
         // Read again: the landings ended the workers that landed and sent back to work those
@@ -144,7 +146,7 @@ impl App {
         // Once proving moved: a landing not stacked that no longer merges onto the tip leaves the line.
         for c in checkouts.iter().filter(|c| !self.fetching(&c.name)) {
             let did = self.check_waiting(c, live, &mut landed).await;
-            contained(failed, LineDir::Landing, &c.name, did)?;
+            contained(&mut flights.failed, LineDir::Landing, &c.name, did)?;
         }
         if landed.len() != before {
             *live = self.live_workers().await?;
@@ -155,20 +157,21 @@ impl App {
 
     /// A push or a merge owns the stack until collected: its waiting gates only keep their places
     /// in the queue. Even after a failed merge, renew the remaining gates' queue entries before
-    /// returning the failure.
+    /// returning the failure. Answers whether a push or a merge ended well.
     async fn advance_stack(
         &self,
         c: &Checkout,
         live: &[WorkerRow],
         did: &mut Vec<Value>,
         settings: &Settings,
-    ) -> Answer<()> {
+    ) -> Answer<bool> {
         let before = did.len();
         let git = self.host.git(&c.path);
         let mut collected = self.stack_pushed(c, did).await;
         let mut owned = collected.is_err() || self.stack_pushing_from(&c.name).is_some();
         if !owned {
-            collected = self.stack_merged(c, &git, did, settings).await;
+            let pushed = collected?;
+            collected = self.stack_merged(c, &git, did, settings).await.map(|merged| merged || pushed);
             owned = self.stacking(&c.name);
         }
         if owned {
@@ -297,8 +300,9 @@ impl App {
 
     /// The stacking of `c` that ended beside the ticks, carried out: each landing that merged is
     /// stacked and its gate asked for; each that does not merge onto the proving tip, and still
-    /// asks to land, is red, added to `did`.
-    async fn stack_merged(&self, c: &Checkout, git: &Git, did: &mut Vec<Value>, settings: &Settings) -> Answer<()> {
+    /// asks to land, is red, added to `did`. Answers whether one had ended.
+    async fn stack_merged(&self, c: &Checkout, git: &Git, did: &mut Vec<Value>, settings: &Settings) -> Answer<bool> {
+        let mut ended = false;
         for Merging { tip, end, .. } in self.beside_collect::<Merging>(|m| m.checkout == c.name) {
             let merges = end.result().await.map_err(|e| fail("stack")(format!("its merges panicked: {e}")))?;
             for merge in merges {
@@ -325,8 +329,9 @@ impl App {
                     Merge::Failed(e) => return Err(e),
                 }
             }
+            ended = true;
         }
-        Ok(())
+        Ok(ended)
     }
 
     /// Whether `worker`'s landing is being stacked beside the ticks.
@@ -338,6 +343,12 @@ impl App {
     /// its stack is let be, and the sweep leaves its landings' work dirs.
     fn stacking(&self, checkout: &str) -> bool {
         self.beside_any::<Merging>(|m| m.checkout == checkout)
+    }
+
+    /// Whether a stacking or a push of `checkout` runs beside the ticks: its landings tried, whatever
+    /// gates run.
+    pub(crate) fn stack_moves(&self, checkout: &str) -> bool {
+        self.stacking(checkout) || self.stack_pushing_from(checkout).is_some()
     }
 
     /// Asks for the fast gate of `layer` of `c` in its work dir: it runs beside the ticks once
@@ -427,12 +438,16 @@ impl App {
     }
 
     /// Record what landed or why the push will be retried. If the write fails,
-    /// retain the push result so the next tick retries only the record.
-    async fn stack_pushed(&self, c: &Checkout, did: &mut Vec<Value>) -> Answer<()> {
+    /// retain the push result so the next tick retries only the record. Answers whether one landed.
+    async fn stack_pushed(&self, c: &Checkout, did: &mut Vec<Value>) -> Answer<bool> {
+        let mut pushed = false;
         for StackPush { checkout, push, end } in self.beside_collect::<StackPush>(|p| p.checkout == c.name) {
             match end.result().await.unwrap_or_else(|e| Err(format!("its push panicked: {e}"))) {
                 Ok(()) => match self.stack_landed(c, &push).await {
-                    Ok(landed) => did.extend(landed),
+                    Ok(landed) => {
+                        did.extend(landed);
+                        pushed = true;
+                    }
                     Err(e) => {
                         let end = Task::spawn(std::future::ready(Ok(())));
                         self.beside_add(Work::StackPush(StackPush { checkout, push, end }));
@@ -445,7 +460,7 @@ impl App {
                 }
             }
         }
-        Ok(())
+        Ok(pushed)
     }
 
     /// The tip a push of `checkout`'s stack that runs beside the ticks requires, while one runs:
