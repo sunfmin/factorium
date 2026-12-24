@@ -2742,6 +2742,14 @@
       "commits_90d": 51,
       "commits_total": 51,
       "reason": "Cohesive watch facade behind four entry points (look_if_due, look_failed, watch_next, watch_report) hiding session supervision, readiness checks, outbox delivery, reach persistence, and direct outage briefing. Churn reflects watch reliability rules landing in one home with no shallow pass-throughs."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/host/src/shell.rs",
+      "prod_lines": 350,
+      "commits_90d": 32,
+      "commits_total": 32,
+      "reason": "Deep module behind a narrow process-execution seam (run, end, end_left, rejoin, Programs/System, Launchctl) hiding POSIX setsid session isolation, nice priority, wait4/rusage CPU accounting, TERM->GRACE->KILL tree signalling with PID-reuse protection, kept-run file capture across exec swaps, and piped stdin/stdout/stderr draining. Its churn is process-execution features landing in one home; splitting would expose private session primitives. All tests use the public API."
     }
   ],
   "kept_spans": [
