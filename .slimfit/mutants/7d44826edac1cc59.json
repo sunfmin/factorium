@@ -1,0 +1,28 @@
+{
+  "tree": "af64470a1f68f4c8585dadfb9603d95a7c7ee899+d1fba762150c532c",
+  "picker": "agy:293749b1-477c-4d27-be72-f7c48e335a1f:default",
+  "author": "agy:fe9fc836-55fd-51ac-a2ca-f4d2257d7744:default",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/lib.rs:403:18: delete field rules from struct App expression in App::alike",
+        "why": "Drops rules preservation in App::alike so it silently falls back to App::open's default rules, which the change's tests do not exercise.",
+        "outcome": "survived",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/harness/src/harness.rs:296:14: delete ! in Harness::conversation",
+        "why": "Inverts the non-empty guard on conversation env vars in Harness::conversation, which has no unit tests inside crates/harness itself.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/issues.rs:619:68: replace == with != in App::note_to",
+        "why": "Inverts the Author::Owner guard that restricts conversation attribution to owner comments, which is only exercised via the CLI binary test.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "added_lines": 51
+}
