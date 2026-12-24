@@ -1004,11 +1004,15 @@ impl Top {
         let worker_id = || caller.worker();
         match self {
             Top::Stop => app.stop().await,
-            Top::Service(s) => match s {
-                ServiceCmd::Install { session } => app.service_install(session.as_deref().map(service_session)),
-                ServiceCmd::Remove => app.service_remove(),
-                ServiceCmd::Show { session } => app.service_show(session.as_deref().map(service_session)),
-            },
+            Top::Service(s) => {
+                let pick =
+                    |s: Option<String>| s.map(|s| if s == "login" { Session::Login } else { Session::Background });
+                match s {
+                    ServiceCmd::Install { session } => app.service_install(pick(session)),
+                    ServiceCmd::Remove => app.service_remove(),
+                    ServiceCmd::Show { session } => app.service_show(pick(session)),
+                }
+            }
             Top::Checkout(c) => match c {
                 CheckoutCmd::Add { name, path, base, proving, role } => {
                     app.checkout_add(&name, &path, &base, &proving, role.as_deref()).await
@@ -1339,11 +1343,6 @@ fn shell_word(s: &str) -> String {
     } else {
         factorium_harness::quoted(s)
     }
-}
-
-/// Maps the validated `--session` flag to [`Session`].
-fn service_session(s: &str) -> Session {
-    if s == "login" { Session::Login } else { Session::Background }
 }
 
 /// Prints `change` as a stream's event, one line `{"event": …}`, at once;
