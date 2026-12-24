@@ -2731,3 +2731,9 @@ name = "cut-no-room-counts-through-a-promotion"
 says = "The count and its start go on through it, or a busy checkout would never reach the bound."
 source = "docs/adr/0084-a-cut-whose-release-host-had-no-room-is-tried-until-it-is-made.md:28"
 check = ["test a_newer_promotion_is_cut_at_once_and_its_tries_with_no_room_count_on"]
+
+[[promise]]
+name = "permission-prompt-never-allowed"
+says = "It never allows, and the variable that turns the check off is not set"
+source = "docs/adr/0086-a-permission-prompt-in-a-session-is-refused-by-its-hook.md:21"
+check = ["test a_claude_code_worker_in_a_declared_wait_is_refused_what_it_would_ask_permission_for, each_harness_starts_as_it_is_written"]
