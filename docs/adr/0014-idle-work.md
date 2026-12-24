@@ -4,11 +4,11 @@ Status: accepted
 
 ## Context
 
-Some checks are too slow for any gate, and the fits (slimfit, truefit,
-docfit) find work nobody filed. Beside workers, either takes room
-their gates need. Filed an issue each, tasks each pay for a worktree, gates
-and a landing: in the 14 days to 2026-12-08, 893 landed, a median of 6 a
-checkout on a day with any, 25 at most, about 670 hours in all; 36 waited.
+Some checks are too slow for any gate, and the fits (slimfit,
+truefit, docfit) find work nobody filed. Either takes room
+workers' gates need. Filed an issue each, tasks each pay for a
+worktree, gates and a landing: in the 14 days to 2026-12-08, 893
+landed, about 670 hours.
 
 ## Decision
 
@@ -19,7 +19,7 @@ checkout on a day with any, 25 at most, about 670 hours in all; 36 waited.
 - Its worker lands the tasks together, a commit each. From the tasks window's close, which its brief gives, it begins no other task and hands in what is done; the next run finds the rest.
 - A task a worker left with a why is not listed again, told by its kind, files and summary without its numbers; nor is one whose landing the tip read does not hold yet.
 - Once a checkout's last run started more than `every` plus `tasks_bound` ago, its tasks line runs without an idle host, alone, at background priority.
-  Without room it waits, its place kept.
+  Without room it waits, its place kept. Due while `tasks_window` is closed, it starts in the window before: no night skipped.
 - Its issues start only at night: within `tasks_window` (`00:00-08:00`, host time), after the other ready ones, and so does the tasks line run past `every` plus `tasks_bound`.
   Outside it they stay ready, held, no finding; one urgent, one an issue not held waits for, or one started is not held.
   Why: one evening 60 of 120 landings were idle work's, the host full. The owner: 「按你的建议，自动整理的票挪到夜里跑」.

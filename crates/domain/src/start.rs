@@ -193,11 +193,9 @@ impl Ready {
             why.push(Reason::new(Kind::NotBefore, format!("{issue} waits until {}", crate::when::utc(at))));
         }
         if let Some(w) = window.filter(|_| self.by_window)
-            && let Some(at) = w.opens_at(now)
+            && let Some(shut) = crate::idle::shut(&w, now)
         {
-            let opens = crate::when::local(at, i64::from(w.offset) * 60);
-            let what = format!("{issue}, idle work's tasks, starts only within `tasks_window` {}", w.shown());
-            why.push(Reason::new(Kind::Window, format!("{what}: it opens at {opens}")));
+            why.push(Reason::new(Kind::Window, format!("{issue}, idle work's tasks, {shut}")));
         }
         why
     }

@@ -1522,6 +1522,12 @@ source = "docs/adr/0014-idle-work.md:21"
 check = ["test tasks_overdue_by_tasks_bound_are_filed_on_a_host_never_idle"]
 
 [[promise]]
+name = "tasks-due-outside-the-window-start-before"
+says = "Due while `tasks_window` is closed, it starts in the window before: no night skipped."
+source = "docs/adr/0014-idle-work.md:22"
+check = ["test a_tasks_line_due_while_the_window_is_closed_starts_in_the_window_before"]
+
+[[promise]]
 name = "cut-blocker-met-on-install"
 says = "`<checkout>#N@cut` is met only once a cut of that checkout holds its landing"
 source = "docs/adr/0020-an-issue-waits-with-a-why.md:18"

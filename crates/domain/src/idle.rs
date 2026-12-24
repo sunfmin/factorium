@@ -8,7 +8,7 @@ use factum_core::{Aggregate, Uuid};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::heavy::{Asker, Queue};
+use crate::heavy::{Asker, Queue, Window};
 use crate::issue::{Author, Issue, Status as IssueStatus};
 use crate::{command, id};
 
@@ -39,6 +39,29 @@ pub struct Run {
     pub tail: String,
 }
 
+/// What bounds how late a checkout's tasks line runs: its `every` and `tasks_bound`, ms, and the
+/// tasks window, if one is set.
+#[derive(Clone, Copy, Debug)]
+pub struct Late {
+    pub every: i64,
+    pub bound: i64,
+    pub window: Option<Window>,
+}
+
+/// A tasks line overdue, as doctor shows it: since when (none: it never ran), and what holds it.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Overdue {
+    pub since: Option<i64>,
+    pub utc: Option<String>,
+    pub held: String,
+}
+
+/// Why nothing starts at `now` within the tasks `window`, while it is closed: it, and when it opens.
+pub fn shut(window: &Window, now: i64) -> Option<String> {
+    let opens = crate::when::local(window.opens_at(now)?, i64::from(window.offset) * 60);
+    Some(format!("starts only within `tasks_window` {}: it opens at {opens}", window.shown()))
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Idle {
     /// The last run that ended green or red; one that yielded is not one.
@@ -56,6 +79,42 @@ impl Idle {
     /// Whether `every` ms have passed at `now` since the last run started.
     pub fn passed(&self, every_ms: i64, now: i64) -> bool {
         self.last.as_ref().is_none_or(|r| now - r.at >= every_ms)
+    }
+
+    /// When its tasks line falls due on a host never idle, ms; none: it never ran, and is due.
+    fn falls_due(&self, late: &Late) -> Option<i64> {
+        self.last.as_ref().map(|r| r.at + late.every + late.bound)
+    }
+
+    /// Whether its tasks line starts at `now` without an idle host: only while the window is
+    /// open, once it fell due, or, past `every`, where it falls due before the window opens again.
+    pub fn starts_late(&self, late: &Late, now: i64) -> bool {
+        let fell_due = self.falls_due(late).is_none_or(|at| at <= now);
+        let Some(window) = late.window else { return fell_due };
+        let Some(closes) = window.closes_at(now) else { return false };
+        let reopens = window.opens_at(closes).unwrap_or(closes);
+        let while_closed = self.falls_due(late).is_some_and(|at| closes <= at && at < reopens);
+        fell_due || (while_closed && self.passed(late.every, now))
+    }
+
+    /// `checkout`'s tasks line overdue at `now` and not running, and what holds it.
+    pub fn overdue(&self, checkout: &str, late: &Late, queue: &Queue, now: i64) -> Option<Overdue> {
+        let since = self.falls_due(late);
+        let entry = queued(queue, &BTreeSet::new());
+        let own = entry.filter(|e| matches!(&e.ask.asker, Asker::Idle { checkout: c } if c == checkout));
+        if since.is_some_and(|at| now < at) || own.is_some_and(|e| e.started_at.is_some()) {
+            return None;
+        }
+        let held = match (late.window.and_then(|w| shut(&w, now)), own, entry) {
+            (Some(shut), ..) => shut,
+            (None, Some(e), _) => match e.held.last().map(|h| h.why.as_str()).filter(|why| !why.is_empty()) {
+                Some(why) => format!("waits in the heavy queue: {why}"),
+                None => "waits in the heavy queue".into(),
+            },
+            (None, None, Some(e)) => format!("waits for {}: the host runs one idle run at a time", e.named()),
+            (None, None, None) => "waits for a tick of the daemon that finds each resource it asks for free".into(),
+        };
+        Some(Overdue { since, utc: since.map(crate::when::utc), held })
     }
 
     /// The last run, if it was red.
