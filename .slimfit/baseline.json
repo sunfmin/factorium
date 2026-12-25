@@ -2604,14 +2604,6 @@
     },
     {
       "suite": "rust",
-      "file": "crates/domain/src/line.rs",
-      "prod_lines": 585,
-      "commits_90d": 41,
-      "commits_total": 41,
-      "reason": "Already deep: one aggregate (Lines/Line/LineEvent) with its 7 commands, its single due-check entry (Line::due, Line::landings, Line::owed), its own doctor stall findings (stalls, placed here by factorium#715 so each concept owns its findings), and pure queries (landings, next_version, look, why). Its 41 commits are new line rules landed in this one home (outside-moved base merge/cut, mutants listing failure, typed Phase/InFlight, goal cut-time fold); no pass-throughs, and no tests reach past the interface (crates/domain has test = false, ADR 0032). Splitting commands or stalls out would scatter one aggregate's state without deepening."
-    },
-    {
-      "suite": "rust",
       "file": "crates/domain/src/worker.rs",
       "prod_lines": 505,
       "commits_90d": 40,
@@ -2857,6 +2849,14 @@
       "commits_90d": 117,
       "commits_total": 117,
       "reason": "Deep already: a caller hands App::heavy a Job and how it waits, and the turn's queueing, rejoining, running, stopping, giving back and recording stay behind it. Its churn is that lifecycle gaining cases (a run ended without a verdict, the memory guard, worker holds), each in one place; splitting it would spread the queue entry's state over modules that must change together."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/domain/src/line.rs",
+      "prod_lines": 912,
+      "commits_90d": 69,
+      "commits_total": 69,
+      "reason": "Deep already: Line::due, landings, no_cut and Stalls answer what a checkout's line owes from its recorded events and one Look, and callers decide nothing of it themselves. Most of its lines are the events, commands and refusals it owns; it grew by facts of the line (ended gates, held and left cuts, listings), and splitting moves from their state would share Line across files."
     }
   ],
   "kept_spans": [
