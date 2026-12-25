@@ -1136,7 +1136,7 @@ name = "line-cut"
 spec = "models/Line.tla"
 config = "models/LineCut.cfg"
 limit = 60
-commit = "0e5e2f2ef3ebb15e03866c208355b6b3b86ecbc5"
+commit = "1c9b7c677141dde9c423ec64f585f3bf57908d45"
 covers = [
   { action = "PromotedCut", file = "crates/domain/src/line.rs", function = "Line::apply (CutMade)" },
 ]
