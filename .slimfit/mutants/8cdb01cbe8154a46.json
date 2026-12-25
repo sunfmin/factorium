@@ -1,0 +1,36 @@
+{
+  "tree": "410e21827b996b1054b758d9acbc1a058ea43b8d+3b29f33fa081742d",
+  "picker": "grok:01a2ad01-cbd0-75b2-a2dc-53cfd6ec9f6d:grok-4.7-build",
+  "author": "claude-code:48731503-93d0-59f0-a31e-b56d332fbe2a:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/owner.rs:162:17: replace || with && in App::stop_checkout_heavy",
+        "why": "With && binding tighter only the line-asker match remains, which still stops the running promote gate; the worker hold ends with the worker and no idle heavy is queued.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/tmp.rs:227:53: replace < with <= in Leftovers::findings",
+        "why": "An unjudged run at age exactly SHOWN is now kept, and the findings fixture locks its keys at now = SHOWN + 2 with no run on that edge.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/goals.rs:224:31: replace match guard e.of_store() with false in App::cutting",
+        "why": "A listed declared_at store error becomes a stopped no-cut, and the new tests only hit a declared_at failure after the checkout is already off the list.",
+        "outcome": null,
+        "first_outcome": "survived",
+        "gone": true
+      },
+      {
+        "name": "crates/factorium/src/owner.rs:130:12: delete ! in App::checkout_remove",
+        "why": "Halt is noted only when no worker stopped; the removal tests check ended workers, an empty heavy queue, cleared findings, and kept files.",
+        "outcome": null,
+        "first_outcome": "survived",
+        "gone": true
+      }
+    ]
+  },
+  "added_lines": 153
+}

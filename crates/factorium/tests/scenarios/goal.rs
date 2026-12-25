@@ -478,7 +478,13 @@ async fn a_goal_with_issues_of_a_removed_and_a_listed_checkout_still_goes_by_the
     file(&w, "api", "waits on removed", &[wait("web#1")]).await;
     w.app.goal_add("跨仓目标", WORDS, &[part("web#1"), part("api#1"), part("api#3")]).await.unwrap();
     w.app.goal_add("跨仓阻塞", WORDS, &[part("api#4")]).await.unwrap();
+    file(&w, "web", "waits on its removed sibling", &[wait("1")]).await;
+    w.app.goal_add("移除的等待", WORDS, &[part("web#2")]).await.unwrap();
     w.app.checkout_remove("web").await.unwrap();
+
+    // A removed part says what it waits for still, though it is not stuck.
+    let g3 = w.app.goal_show(3).await.unwrap();
+    assert_eq!((&g3["waiting"][0]["for"], &g3["stuck"]), (&json!(["web#1"]), &json!([])), "{g3}");
 
     // Still goes by api: no stuck from web#1, and `when` judges api alone.
     let g = show(&w).await;
