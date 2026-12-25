@@ -127,9 +127,7 @@ impl App {
                 "worktree": w.worktree, "branch": w.branch,
             }));
         }
-        if !stopped_workers.is_empty() {
-            self.note_halt().await?;
-        }
+        self.note_halt().await?;
         let open = self.rows(tracker::issues(Some(name), false)).await?;
         let mut worktrees = BTreeSet::new();
         for r in &open {

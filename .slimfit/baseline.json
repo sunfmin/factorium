@@ -1,12 +1,12 @@
 {
   "suites": {
     "rust": {
-      "prod_lines": 31263,
-      "test_lines": 37348,
-      "tests": 1150,
+      "prod_lines": 31635,
+      "test_lines": 37764,
+      "tests": 1160,
       "failures": 0,
       "test_seconds": 186.755,
-      "covered_lines": 19836,
+      "covered_lines": 20095,
       "uncovered_lines": 107
     }
   },
@@ -2771,24 +2771,6 @@
   "kept_spans": [
     {
       "suite": "rust",
-      "file": "crates/factorium/src/kept.rs",
-      "start": 498,
-      "end": 499,
-      "function": "App::abandon (closure)",
-      "hash": "1f25744cabb2319a",
-      "reason": "Refusing abandon when a worker started and ended during git.keep_work protects Worktrees.tla's NoneMadeSince invariant; git.keep_work runs real git with --no-verify and no Programs hook, so no fast deterministic test through App can race a worker start into that window."
-    },
-    {
-      "suite": "rust",
-      "file": "crates/factorium/src/kept.rs",
-      "start": 506,
-      "end": 507,
-      "function": "App::abandon (closure)",
-      "hash": "172c4505ab357145",
-      "reason": "Refusing Removal::BesideTicks when the worktree became dirty after git.keep_work protects ADR 0021 (a rename would not check cleanliness); git.keep_work runs real git with --no-verify and no Programs hook, so no fast deterministic test through App can race a file edit into the window between commit and dirty()."
-    },
-    {
-      "suite": "rust",
       "file": "crates/factorium/src/line/moves/release.rs",
       "start": 96,
       "end": 97,
@@ -2849,8 +2831,8 @@
   "mutants_from": "aecedfe95ea64c2ffd1051647d481738087a510c",
   "measured": {
     "rust": {
-      "uncovered_lines": 274,
-      "test_seconds": 907.024
+      "uncovered_lines": 281,
+      "test_seconds": 902.013
     }
   }
 }
