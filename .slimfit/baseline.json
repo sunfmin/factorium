@@ -2,11 +2,11 @@
   "suites": {
     "rust": {
       "prod_lines": 31635,
-      "test_lines": 37764,
-      "tests": 1160,
+      "test_lines": 37821,
+      "tests": 1161,
       "failures": 0,
       "test_seconds": 186.755,
-      "covered_lines": 20097,
+      "covered_lines": 20101,
       "uncovered_lines": 107
     }
   },
@@ -1612,12 +1612,6 @@
     },
     {
       "suite": "rust",
-      "test": "factorium::scenarios_host::admission::memory_and_disk_each_hold_admission",
-      "hash": "dd48f362d233799c",
-      "reason": "Memory and disk each hold admission; on.rs's test names or clears a checkout's default role. Shared: a checkout and a worker start."
-    },
-    {
-      "suite": "rust",
       "test": "factorium::scenarios_host::admission::a_terminal_the_backend_no_longer_knows_is_gone",
       "hash": "0c608ce9da1e68e6",
       "reason": "A terminal the backend no longer knows (it restarted) is gone; the backend-failing test kills one the backend still knows, and first finds the backend down. Different ways a terminal is lost."
@@ -2473,6 +2467,42 @@
       "test": "factorium::scenarios_worker::terminals::a_worker_s_terminal_is_never_an_orphan_while_it_closes",
       "hash": "0d4e1a88ce9e979e",
       "reason": "It needs a backend whose close takes, held while a sweep looks, to check that a terminal being closed is no orphan; the other's backend ignores the close, so its terminal is one that stays and doctor names it: the setups conflict."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::memguard::a_run_of_kills_is_one_finding_and_one_round_until_something_changes",
+      "hash": "aa7153ef42d894a1",
+      "reason": "It alone checks what opens a second round for a run of kills (a new kind of process, the setting given, the rate doubled); the other's log is refused, so it reads no kill."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::memguard::a_red_landing_names_the_kill_in_its_red",
+      "hash": "83ae03725298e164",
+      "reason": "It alone checks that a landing's red names the kill of its gate; the other ends a worker's limit and reads no kill."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::memguard::a_refused_read_of_the_log_is_said_in_a_red_and_one_finding_not_as_no_kills",
+      "hash": "0fff2dd690ab3358",
+      "reason": "It checks what is said while the log is refused, in a red and as one finding, and that a good read ends both; the other's host has no log program, where nothing may be said: the setups conflict."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::memguard::doctor_shows_the_run_of_kills_standing_with_what_it_killed",
+      "hash": "043fb39b6561dcec",
+      "reason": "It alone checks the finding's own words: the kills since the run began, an older run's left out, and which heavy command ran at the kill and runs still; the other asserts that nothing is said."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::memguard::a_red_run_names_each_kill_the_guard_made_as_it_ran_and_none_from_before",
+      "hash": "2cb73527589997d2",
+      "reason": "It alone checks that a red run's tail names the kill made as it ran, none from before, and that a green run names none; the other checks a command's priority."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::memguard::kills_reads_local_timestamps_at_a_non_zero_utc_offset",
+      "hash": "16e0e425436be641",
+      "reason": "It alone reads the log at an offset east of UTC, both the window asked for and the time each kill is given; every scenario's host is at UTC."
     }
   ],
   "kept_files": [
@@ -2886,8 +2916,8 @@
   "mutants_from": "aecedfe95ea64c2ffd1051647d481738087a510c",
   "measured": {
     "rust": {
-      "uncovered_lines": 279,
-      "test_seconds": 935.262
+      "uncovered_lines": 275,
+      "test_seconds": 942.946
     }
   }
 }
