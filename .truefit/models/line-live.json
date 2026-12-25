@@ -1,7 +1,7 @@
 {
-  "commit": "1d8d94b4bbfd5ed687b703c4ea540706bbfef835",
-  "date": "2026-12-24",
-  "inputs": "9417d18f592f5875ea65c9de74b3f031c6e4541d69a7662c9523647a74e80d2d",
+  "commit": "1c9b7c677141dde9c423ec64f585f3bf57908d45",
+  "date": "2026-12-25",
+  "inputs": "312343ce6b2fd26ffadb198481b60bd3118ac36e1b0298ad9bc7bde3b4ef54df",
   "result": "passes",
   "traces": {
     "accept": [
@@ -23,7 +23,7 @@
         "breaks": "LandingMoves",
         "file": ".truefit/traces/line-live/reject/red-untold-stays-asking.jsonl",
         "result": "disallowed",
-        "step": 9
+        "step": 12
       }
     ]
   }

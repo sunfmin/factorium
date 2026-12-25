@@ -1106,10 +1106,12 @@ name = "line-live"
 spec = "models/Line.tla"
 config = "models/LineLive.cfg"
 limit = 60
-commit = "1d8d94b4bbfd5ed687b703c4ea540706bbfef835"
+commit = "1c9b7c677141dde9c423ec64f585f3bf57908d45"
 covers = [
   { action = "LandingMoves", file = "crates/domain/src/line.rs", function = "Stalls::landing" },
   { action = "PromotionMoves", file = "crates/domain/src/line.rs", function = "Stalls::moves (unpromoted)" },
+  { action = "PromotionMoves", file = "crates/domain/src/line.rs", function = "Line::promotion_ended" },
+  { action = "PromotionMoves", file = "crates/factorium/src/line/findings.rs", function = "failures, gate_ended_found" },
   { action = "PromotionMoves", file = "crates/factorium/src/line/findings.rs", function = "App::line_findings (open mutants wait)" },
   { action = "LandingMoves", file = "crates/factorium/src/line/findings.rs", function = "App::line_findings (landing and last stack move)" },
 ]
