@@ -2820,6 +2820,15 @@
       "function": "Running::drop",
       "hash": "abd63721bc1edeb6",
       "reason": "Dropping a listener whose program goes on past its stdin's end kills and reaps it only after the real 2 s GRACE it is given to end by itself: a test that reaches these lines waits those 2 s, too slow for a fast test, and the grace is what it would check."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/host/src/tmp.rs",
+      "start": 217,
+      "end": 219,
+      "function": "Scratch::remove",
+      "hash": "37e90b2ee9667a4b",
+      "reason": "Reached only once every one of TRIES failed, after 1.25 s of real waits (0, 50, 200 and 1000 ms), for a directory whose removal goes on being refused: too slow for a fast test. What the tries decide, a directory not writable or still written to removed at a later try, is asserted in crates/host/tests/scratch.rs."
     }
   ],
   "kept_mutants": [
