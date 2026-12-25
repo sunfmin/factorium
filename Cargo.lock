@@ -254,7 +254,7 @@ dependencies = [
 [[package]]
 name = "factum"
 version = "0.1.0"
-source = "git+https://github.com/sunfmin/factum?rev=1ab992dfc3d4838e1b51d0175e56d88b1e250c36#1ab992dfc3d4838e1b51d0175e56d88b1e250c36"
+source = "git+https://github.com/sunfmin/factum?rev=1f2773bdfdc948d9e64f4207f4e326ff34c38406#1f2773bdfdc948d9e64f4207f4e326ff34c38406"
 dependencies = [
  "factum-core",
  "factum-store",
@@ -266,7 +266,7 @@ dependencies = [
 [[package]]
 name = "factum-core"
 version = "0.1.0"
-source = "git+https://github.com/sunfmin/factum?rev=1ab992dfc3d4838e1b51d0175e56d88b1e250c36#1ab992dfc3d4838e1b51d0175e56d88b1e250c36"
+source = "git+https://github.com/sunfmin/factum?rev=1f2773bdfdc948d9e64f4207f4e326ff34c38406#1f2773bdfdc948d9e64f4207f4e326ff34c38406"
 dependencies = [
  "serde",
  "serde_json",
@@ -276,7 +276,7 @@ dependencies = [
 [[package]]
 name = "factum-sqlite"
 version = "0.1.0"
-source = "git+https://github.com/sunfmin/factum?rev=1ab992dfc3d4838e1b51d0175e56d88b1e250c36#1ab992dfc3d4838e1b51d0175e56d88b1e250c36"
+source = "git+https://github.com/sunfmin/factum?rev=1f2773bdfdc948d9e64f4207f4e326ff34c38406#1f2773bdfdc948d9e64f4207f4e326ff34c38406"
 dependencies = [
  "factum-core",
  "factum-store",
@@ -289,7 +289,7 @@ dependencies = [
 [[package]]
 name = "factum-store"
 version = "0.1.0"
-source = "git+https://github.com/sunfmin/factum?rev=1ab992dfc3d4838e1b51d0175e56d88b1e250c36#1ab992dfc3d4838e1b51d0175e56d88b1e250c36"
+source = "git+https://github.com/sunfmin/factum?rev=1f2773bdfdc948d9e64f4207f4e326ff34c38406#1f2773bdfdc948d9e64f4207f4e326ff34c38406"
 dependencies = [
  "factum-core",
  "serde",
