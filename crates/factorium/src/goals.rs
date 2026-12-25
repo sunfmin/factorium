@@ -198,7 +198,7 @@ impl App {
             if !done && !cutting.removed && !facts.paces.contains_key(&at.checkout) {
                 facts.paces.insert(at.checkout.clone(), self.pace(&at.checkout).await?);
             }
-            if matches!(stand, Stand::Waits) && !cutting.removed {
+            if matches!(stand, Stand::Waits) {
                 unread.extend(i.waits.iter().map(|a| IssueRef::new(&a.checkout, a.number)));
             }
             facts.issues.insert(at, Seen { title: i.title, stand, waits: i.waits, not_before: i.not_before });
@@ -221,7 +221,6 @@ impl App {
                 Some(NoCut::Stopped(format!("{checkout} is off the list"))),
             ),
             (true, Ok(d)) => (d.cut.is_some(), line.no_cut(s.ms(Time::CutRetry))),
-            (true, Err(e)) if e.of_store() => return Err(e),
             (true, Err(e)) => (true, Some(NoCut::Stopped(format!("cannot verify the cut of {checkout}: {e}")))),
         };
         Ok(Cutting { line, cuts, never, removed: !c.listed })
