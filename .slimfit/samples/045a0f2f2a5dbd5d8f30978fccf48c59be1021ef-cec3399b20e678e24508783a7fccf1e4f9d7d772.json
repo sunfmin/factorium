@@ -1,0 +1,34 @@
+{
+  "tip": "045a0f2f2a5dbd5d8f30978fccf48c59be1021ef",
+  "from": "cec3399b20e678e24508783a7fccf1e4f9d7d772",
+  "pool": 11,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/domain/src/watch.rs:75:94: replace == with != in Watch::reported_owner",
+        "outcome": "killed",
+        "at": "2:94"
+      },
+      {
+        "name": "crates/domain/src/watch.rs:75:9: replace Watch::reported_owner -> Option<&OwnerReported> with Some(Box::leak(Box::new(Default::default())))",
+        "outcome": "killed",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/domain/src/watch.rs:326:9: replace <impl Aggregate for Watches>::code -> &'static str with \"\"",
+        "outcome": "killed",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/domain/src/watch.rs:326:9: replace <impl Aggregate for Watches>::code -> &'static str with \"xyzzy\"",
+        "outcome": "killed",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/domain/src/watch.rs:75:85: replace && with || in Watch::reported_owner",
+        "outcome": "killed",
+        "at": "2:85"
+      }
+    ]
+  }
+}
