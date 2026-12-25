@@ -1,0 +1,17 @@
+{
+  "commit": "3c6620d3a78d1de6f7856408be31321ff2139b21",
+  "date": "2026-12-25",
+  "inputs": "a72f20fcc8eeda18509cf1a9ef67bfe430e1b62b34d22019b19efd08b766e59f",
+  "result": "passes",
+  "traces": {
+    "accept": [
+      {
+        "breaks": null,
+        "file": ".truefit/traces/line-ended/accept/ended-promotion-gate-runs-again.jsonl",
+        "result": "allowed",
+        "step": null
+      }
+    ],
+    "reject": []
+  }
+}
