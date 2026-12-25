@@ -2756,14 +2756,6 @@
     },
     {
       "suite": "rust",
-      "file": "crates/factorium/src/session/mod.rs",
-      "prod_lines": 271,
-      "commits_90d": 40,
-      "commits_total": 40,
-      "reason": "Single session facade coordinating home resolution, screen+turn sight fusion, dialog dismissal readiness, confirmed terminal close, and orphan/unrecorded findings over its private submodules (health, launch, outbox, shell, tell)."
-    },
-    {
-      "suite": "rust",
       "file": "crates/domain/src/health.rs",
       "prod_lines": 380,
       "commits_90d": 32,
@@ -2857,6 +2849,14 @@
       "commits_90d": 69,
       "commits_total": 69,
       "reason": "Deep already: Line::due, landings, no_cut and Stalls answer what a checkout's line owes from its recorded events and one Look, and callers decide nothing of it themselves. Most of its lines are the events, commands and refusals it owns; it grew by facts of the line (ended gates, held and left cuts, listings), and splitting moves from their state would share Line across files."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/factorium/src/session/mod.rs",
+      "prod_lines": 435,
+      "commits_90d": 44,
+      "commits_total": 44,
+      "reason": "Deep already: it alone reads a session's screen, files and terminal, and answers callers a Sight, a turn or a confirmed close; launching, the outbox and telling are private modules under it. It grew by the workers' health, which reads the same sights, and by nothing passed through."
     }
   ],
   "kept_spans": [
