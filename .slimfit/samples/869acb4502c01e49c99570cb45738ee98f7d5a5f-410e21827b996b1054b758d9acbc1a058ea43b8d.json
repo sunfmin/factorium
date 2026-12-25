@@ -1,0 +1,64 @@
+{
+  "tip": "869acb4502c01e49c99570cb45738ee98f7d5a5f",
+  "from": "410e21827b996b1054b758d9acbc1a058ea43b8d",
+  "pool": 17,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/goals.rs:178:9: replace App::goal_facts -> Answer<Facts> with Answer::from_iter([Default::default()])",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/goals.rs:178:9: replace App::goal_facts -> Answer<Facts> with Answer::new(Default::default())",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/issues.rs:245:34: replace && with || in App::note_halt",
+        "outcome": "killed",
+        "at": "8:34"
+      },
+      {
+        "name": "crates/factorium/src/issues.rs:239:9: replace App::note_halt -> Answer<()> with Answer::new()",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/goals.rs:198:25: delete ! in App::goal_facts",
+        "outcome": "killed",
+        "at": "22:25"
+      },
+      {
+        "name": "crates/factorium/src/issues.rs:239:9: replace App::note_halt -> Answer<()> with Answer::from(())",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/goals.rs:216:9: replace App::cutting -> Answer<Cutting> with Answer::from_iter([Default::default()])",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/goals.rs:178:9: replace App::goal_facts -> Answer<Facts> with Answer::from(Default::default())",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/goals.rs:216:9: replace App::cutting -> Answer<Cutting> with Answer::from(Default::default())",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/goals.rs:178:9: replace App::goal_facts -> Answer<Facts> with Answer::new()",
+        "outcome": "unviable",
+        "at": "2:9"
+      }
+    ]
+  },
+  "failing_unmutated": {
+    "rust": [
+      "factorium::scenarios::work_dirs::a_step_that_reads_target_release_after_cargo_build_release_passes_in_a_landings_work_dir"
+    ]
+  }
+}
