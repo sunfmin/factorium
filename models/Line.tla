@@ -700,9 +700,14 @@ Spec == Init /\ [][Next]_vars /\ Fairness
 \* Fairness concerns the daemon and CLI only, and Done is neither's step.
 FirstWorker == dones[2] = 0 \/ dones[1] > 0
 
-\* LineOutside.cfg: exercise a lost push answer or a death (including a
-\* failed tick) anywhere in the outside move, one fault per run.
+\* LineEnded.cfg and LineRun.cfg: a lost push answer, a gate run again or a
+\* death (including a failed tick) anywhere, one fault per run.
 OneFault == deaths + lost <= 1
+
+\* LineOutside.cfg: as OneFault, and a gate that kept ending without a
+\* verdict is the run's fault too, as long as the line holds it.
+OneFaultOrEnd ==
+    deaths + lost + Cardinality(layerEnded) + (IF tipEnded = None THEN 0 ELSE 1) <= 1
 
 -----------------------------------------------------------------------------
 (* The properties, in ADR 0012's and ADR 0019's words.                     *)

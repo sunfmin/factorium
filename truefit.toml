@@ -1037,12 +1037,6 @@ covers = [
   { action = "StackGate", file = "crates/factorium/src/line/stack.rs", function = "App::ask_gate, App::layer_gated" },
   { action = "StackGate", file = "crates/factorium/src/line/stack.rs", function = "App::landing_gates" },
   { action = "StackGate", file = "crates/domain/src/stack.rs", function = "GreenLayer, RedLayer" },
-  { action = "GateEnded", file = "crates/factorium/src/line/stack.rs", function = "App::landing_gates, App::layer_ended" },
-  { action = "GateEnded", file = "crates/domain/src/stack.rs", function = "EndedLayer" },
-  { action = "GateEnded", file = "crates/domain/src/line.rs", function = "GateEnded::record" },
-  { action = "StackOn", file = "crates/factorium/src/line/stack.rs", function = "App::stack_seen (asks whose gate kept ending)" },
-  { action = "StackOn", file = "crates/domain/src/stack.rs", function = "Stack::gate_ended" },
-  { action = "StackEnded", file = "crates/domain/src/stack.rs", function = "Stack::decide (Leave::NoWorkDir)" },
   { action = "StackPush", file = "crates/factorium/src/line/stack.rs", function = "App::push_stack, App::stack_pushed (push_requiring, unstack)" },
   { action = "StackPush", file = "crates/domain/src/stack.rs", function = "Stack::landable, Stack::decide, Push::top, Unstack" },
   { action = "StackPush", file = "crates/host/src/git.rs", function = "Git::push_requiring" },
@@ -1062,7 +1056,6 @@ covers = [
   { action = "PromRead", file = "crates/domain/src/line.rs", function = "Line::due, Line::on_tip" },
   { action = "PromGate", file = "crates/factorium/src/line.rs", function = "App::prepare_promotion, App::promote_gated (slow gate, red)" },
   { action = "PromGate", file = "crates/factorium/src/line/moves.rs", function = "Ticket::step (Stage::Promote, Stage::Gating)" },
-  { action = "PromGate", file = "crates/domain/src/line.rs", function = "NoteGateEnded, Line::apply (PromotionGateEnded), GateEnded::record" },
   { action = "PromPush", file = "crates/factorium/src/line.rs", function = "App::promote_gated (push_requiring), App::promotion_pushed" },
   { action = "PromPush", file = "crates/domain/src/line.rs", function = "Promote" },
   { action = "PromRecord", file = "crates/domain/src/line.rs", function = "Promote" },
@@ -1110,14 +1103,44 @@ commit = "1c9b7c677141dde9c423ec64f585f3bf57908d45"
 covers = [
   { action = "LandingMoves", file = "crates/domain/src/line.rs", function = "Stalls::landing" },
   { action = "PromotionMoves", file = "crates/domain/src/line.rs", function = "Stalls::moves (unpromoted)" },
-  { action = "PromotionMoves", file = "crates/domain/src/line.rs", function = "Line::promotion_ended" },
-  { action = "PromotionMoves", file = "crates/factorium/src/line/findings.rs", function = "failures, gate_ended_found" },
   { action = "PromotionMoves", file = "crates/factorium/src/line/findings.rs", function = "App::line_findings (open mutants wait)" },
   { action = "LandingMoves", file = "crates/factorium/src/line/findings.rs", function = "App::line_findings (landing and last stack move)" },
 ]
 
 # line's mapping: a scenario's run (.truefit/traces/line-live/) under
 # line-live's constants, each worker running `done` once.
+[model.trace]
+status = '[w \in Workers |-> IF w <= Len(r.state.status) THEN r.state.status[w] ELSE "working"]'
+asks = 'r.state.asks'
+closed = '{r.state.closed[i] : i \in DOMAIN r.state.closed}'
+unpromoted = 'r.state.unpromoted'
+uncut = 'r.state.uncut'
+promoted = 'r.state.promoted'
+red = 'r.state.red'
+proving = 'r.state.proving'
+fast = '{r.state.fast[i] : i \in DOMAIN r.state.fast}'
+
+# A gate that ends without a verdict, with line's invariants and line-live's
+# properties under smaller bounds, as it doubles what the line can be.
+[[model]]
+name = "line-ended"
+spec = "models/Line.tla"
+config = "models/LineEnded.cfg"
+limit = 60
+commit = "1c9b7c677141dde9c423ec64f585f3bf57908d45"
+covers = [
+  { action = "GateEnded", file = "crates/factorium/src/line/stack.rs", function = "App::landing_gates, App::layer_ended" },
+  { action = "GateEnded", file = "crates/domain/src/stack.rs", function = "EndedLayer" },
+  { action = "GateEnded", file = "crates/domain/src/line.rs", function = "GateEnded::record" },
+  { action = "StackOn", file = "crates/factorium/src/line/stack.rs", function = "App::stack_seen (asks whose gate kept ending)" },
+  { action = "StackOn", file = "crates/domain/src/stack.rs", function = "Stack::gate_ended" },
+  { action = "StackEnded", file = "crates/domain/src/stack.rs", function = "Stack::decide (Leave::NoWorkDir)" },
+  { action = "PromGate", file = "crates/domain/src/line.rs", function = "NoteGateEnded, Line::apply (PromotionGateEnded), GateEnded::record" },
+  { action = "PromotionMoves", file = "crates/domain/src/line.rs", function = "Line::promotion_ended" },
+  { action = "PromotionMoves", file = "crates/factorium/src/line/findings.rs", function = "failures, gate_ended_found" },
+]
+
+# line's mapping, for a run whose gate ended (.truefit/traces/line-ended/).
 [model.trace]
 status = '[w \in Workers |-> IF w <= Len(r.state.status) THEN r.state.status[w] ELSE "working"]'
 asks = 'r.state.asks'
@@ -1212,7 +1235,8 @@ proving = 'r.state.proving'
 
 # A scenario's run, as the line records it (crates/factorium/tests/
 # scenarios/fixture/line_trace.rs): two workers, the code's two steps for
-# their end; its own check is one step deep.
+# their end; its own check is of line's invariants where a merge takes
+# regenerated records and a gate ends without a verdict.
 [[model]]
 name = "line-run"
 spec = "models/Line.tla"
@@ -1601,7 +1625,7 @@ check = ["test an_escalation_becomes_an_episode_and_one_round_sent_to_the_watch,
 name = "landing-moves"
 says = "a landing no fast gate of its checkout runs or waits for on a line that has not moved for `stall_bound`"
 source = "docs/adr/0023-off-the-path-everything-goes-to-the-watch.md:17"
-check = ["model line-live"]
+check = ["model line-live", "model line-ended"]
 
 [[promise]]
 name = "landing-gate-end-moves"
@@ -1613,7 +1637,7 @@ check = ["test a_landing_stacked_on_one_whose_long_gate_just_ended_red_is_no_sta
 name = "promotion-moves"
 says = "the oldest unpromoted landing past `promotion_bound` with no promotion running"
 source = "docs/adr/0023-off-the-path-everything-goes-to-the-watch.md:17"
-check = ["model line-live"]
+check = ["model line-live", "model line-ended"]
 
 [[promise]]
 name = "stalled-queue-found"
