@@ -2443,6 +2443,24 @@
       "test": "factorium::scenarios_host::tmp_left::an_entrys_maker_is_the_pid_its_name_carries",
       "hash": "e8615e8f6e58b80a",
       "reason": "Pure unit test (7ms) asserting maker() boundary cases (valid pid, non-numeric, empty segment, leading pid, u32 overflow) that other_test never exercises; merging into a 2s async scenario saves 7ms while hiding maker() parsing failures."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_owner::goal::a_goal_over_two_checkouts_is_done_once_its_cuts_are_installed_and_told_once",
+      "hash": "97692992678b3b1b",
+      "reason": "It alone checks a goal over two checkouts from its first card to its last: the parts told as each cut is installed, the end told once, and a repo not read naming itself. The other removes one checkout and deletes its repo before the second lands, which would end what this one goes on to check."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_owner::goal::an_issue_that_landed_and_was_cut_before_removal_still_counts_as_done",
+      "hash": "b7b57bb131aad510",
+      "reason": "It alone checks that an issue landed and cut counts as done once its checkout is removed and its repo gone; the other follows a quoted Feishu reply through a landing and has no goal, so no assertion maps."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_owner::goal::after_a_checkout_is_removed_a_goal_of_its_issues_alone_is_no_finding_and_starts_no_watch_round",
+      "hash": "0ed745f97d1a95ce",
+      "reason": "It alone checks that a goal whose issues were all of a removed checkout is no finding and starts no watch round; the other ends an issue wait and asserts neither, and its waiting issues need the checkout this one removes."
     }
   ],
   "kept_files": [
