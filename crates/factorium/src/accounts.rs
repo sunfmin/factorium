@@ -58,9 +58,8 @@ impl App {
             let account = self.state::<Workers>(row.worker).await?.started.and_then(|st| st.account);
             *on.entry(account).or_insert(0) += 1;
         }
-        let watch = self.state::<Watches>(watch_id()).await?;
-        if watch.terminal.is_some() {
-            *on.entry(watch.account).or_insert(0) += 1;
+        if let Some(st) = self.state::<Watches>(watch_id()).await?.session {
+            *on.entry(st.account).or_insert(0) += 1;
         }
         Ok(on.into_iter().filter_map(|(a, n)| Some((a?, n))).collect())
     }

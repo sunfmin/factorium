@@ -6,8 +6,7 @@ use factorium_domain::health::{Sight, UP_BOUND_MS};
 use factorium_domain::outbox::Sender;
 use factorium_domain::settings::{Setting, Settings, Time};
 use factorium_domain::watch::{
-    self, FileReport, Filed, Look, LookNow, Outage, Reach, Running, StartWatch, UNHEARD_BOUND_MS, Watch, Watches,
-    watch_id,
+    self, FileReport, Filed, Look, LookNow, Outage, Running, StartWatch, UNHEARD_BOUND_MS, Watch, Watches, watch_id,
 };
 use factum::Value;
 use serde::Serialize;
@@ -29,13 +28,13 @@ impl App {
     /// read as at its limit, a turn that does not end), a fresh session
     /// takes it.
     async fn ensure_watch(&self, before: &watch::Watch, settings: &Settings) -> Answer<Option<String>> {
-        if let Some(s) = self.watch_session(before) {
+        if let Some((st, s)) = before.session.as_ref().and_then(|st| Some((st, self.watch_session(st)?))) {
             let sight = self.see(&s, None);
             let now = self.now();
-            let fell = matches!(sight, Some(Sight::Down(_))) && now - before.started_at > UP_BOUND_MS;
+            let fell = matches!(sight, Some(Sight::Down(_))) && now - st.at > UP_BOUND_MS;
             let (again, rounds_max) = (settings.ms(Time::RoundAgain), settings.get(Setting::RoundsMax) as u32);
             let unheard = (before.unheard_since(again, rounds_max))
-                .is_some_and(|t| now - t > UNHEARD_BOUND_MS && now - before.started_at > UNHEARD_BOUND_MS);
+                .is_some_and(|t| now - t > UNHEARD_BOUND_MS && now - st.at > UNHEARD_BOUND_MS);
             match sight {
                 Some(Sight::Gone) => {}
                 // Briefed with rules this binary does not hold: between
@@ -43,7 +42,7 @@ impl App {
                 Some(_)
                     if !fell
                         && !unheard
-                        && (before.round.is_some() || before.rules.as_deref() == Some(&self.watch_rules_hash())) =>
+                        && (before.round.is_some() || st.rules.as_deref() == Some(&self.watch_rules_hash())) =>
                 {
                     return Ok(Some(s.terminal().into()));
                 }
@@ -70,7 +69,7 @@ impl App {
         })
         .await?;
         let started = self.state::<Watches>(watch_id()).await?;
-        if let (Some(s), Some(typed)) = (self.watch_session(&started), typed) {
+        if let (Some(s), Some(typed)) = (started.session.and_then(|st| self.watch_session(&st)), typed) {
             self.hand_brief(&s, &typed).await?;
         }
         Ok(Some(terminal))
@@ -138,8 +137,8 @@ impl App {
     /// it runs and, only if handed its brief and idle, the session that can take a round.
     /// `opened`: a session was found or started for it this look.
     async fn watch_status(&self, w: &Watch, opened: bool) -> Answer<(Running, Option<Session>)> {
-        let Some(s) = self.watch_session(w).filter(|_| opened) else {
-            let running = if w.terminal.is_none() && !w.opened.is_empty() {
+        let Some(s) = w.session.as_ref().filter(|_| opened).and_then(|st| self.watch_session(st)) else {
+            let running = if w.session.is_none() && !w.opened.is_empty() {
                 Running::No("no session of it runs: the kit has no harness free to start one".into())
             } else {
                 Running::Unknown
@@ -176,14 +175,8 @@ impl App {
     /// After a look that read the store through: where the watch's session
     /// is reached, and no outage.
     fn keep_reach(&self, watch: &Watch) {
-        let reach = watch.terminal.clone().map(|terminal| Reach {
-            terminal,
-            harness: watch.harness.clone().unwrap_or_default(),
-            account: watch.account.clone(),
-            backend: watch.backend.clone(),
-        });
         let data = self.data();
-        keep_json(&data.watch_reach(), reach.as_ref());
+        keep_json(&data.watch_reach(), watch.session.as_ref());
         keep_json::<Outage>(&data.outage(), None);
     }
 
@@ -208,15 +201,8 @@ impl App {
     /// Types the outage's brief at the watch's session, if one is known and
     /// its harness is up.
     fn brief_watch(&self, o: &Outage) -> Result<(), String> {
-        let reach: Reach = read_json(&self.data().watch_reach()).ok_or("no watch session is known")?;
-        let watch = Watch {
-            terminal: Some(reach.terminal),
-            harness: Some(reach.harness),
-            account: reach.account,
-            backend: reach.backend,
-            ..Watch::default()
-        };
-        let s = self.watch_session(&watch).ok_or("the watch's harness is not known")?;
+        let st: watch::Started = read_json(&self.data().watch_reach()).ok_or("no watch session is known")?;
+        let s = self.watch_session(&st).ok_or("the watch's harness is not known")?;
         self.up(&s).map_err(|r| r.to_string())?;
         let data = self.data().root().display().to_string();
         let text = o.brief(env!("CARGO_PKG_VERSION"), &data, &self.service_kickstart_target());

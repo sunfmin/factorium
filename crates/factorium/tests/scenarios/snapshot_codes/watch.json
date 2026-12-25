@@ -1,12 +1,7 @@
 {
-  "code": "2",
+  "code": "3",
   "state": {
-    "terminal": "t1",
-    "harness": "claude",
-    "account": "a1",
-    "home": "/home/a1",
-    "rules": "r1",
-    "backend": "factorium-rex",
+    "session": { "terminal": "t1", "harness": "claude", "account": "a1", "home": "/home/a1", "rules": "r1", "backend": "factorium-rex", "at": 900 },
     "episodes": { "e1": { "what": "a stall", "fix": "restart it", "opened_at": 1000, "round": 7, "heard": ["web#3"], "rounds": 1, "ended": { "at": 1100, "report": "restarted" } } },
     "round": { "n": 7, "episode": "e1", "at": 1000 },
     "last_round": { "n": 6, "episode": "e0", "at": 900, "ended": 950 },
@@ -19,7 +14,6 @@
     "decided_read": 900,
     "opened": ["web#4"],
     "unclosed": [["web#4", "still open"]],
-    "started_at": 900,
     "down": { "since": 1000, "why": "its harness is not up in its terminal" },
     "owner_reported": { "e2": { "what": "log refused", "fix": "owner's to give", "round": 5, "ended": { "at": 800, "report": "told owner" } } },
     "closed_owner_round": ["e2", "log refused", "owner's to give"]
