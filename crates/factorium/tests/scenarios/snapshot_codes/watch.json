@@ -21,7 +21,7 @@
     "unclosed": [["web#4", "still open"]],
     "started_at": 900,
     "down": { "since": 1000, "why": "its harness is not up in its terminal" },
-    "owner_reported": { "e2": { "what": "log refused", "fix": "owner's to give", "round": 5, "at": 800, "report": "told owner" } },
+    "owner_reported": { "e2": { "what": "log refused", "fix": "owner's to give", "round": 5, "ended": { "at": 800, "report": "told owner" } } },
     "closed_owner_round": ["e2", "log refused", "owner's to give"]
   }
 }

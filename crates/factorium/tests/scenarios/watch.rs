@@ -912,4 +912,11 @@ fn an_owner_finding_coming_back_in_the_same_words_starts_no_round_until_its_word
     assert_eq!(look(&mut s, 2_050, vec![], true), Some((6, "host:cert".into())));
     report(&mut s, 2_060, "told owner cert");
     assert_eq!(look(&mut s, 2_100, vec![owner("host:cert", "expired", "renew")], true), None);
+
+    // Closing and reopening while its round is still running ends with that round reported.
+    assert_eq!(look(&mut s, 2_200, vec![owner("host:flap", "flapped", "fix it")], true), Some((7, "host:flap".into())));
+    assert_eq!(look(&mut s, 2_210, vec![], true), Some((7, "host:flap".into())));
+    assert_eq!(look(&mut s, 2_220, vec![owner("host:flap", "flapped", "fix it")], true), Some((7, "host:flap".into())));
+    report(&mut s, 2_230, "told owner flap");
+    assert_eq!(look(&mut s, 2_400, vec![owner("host:flap", "flapped", "fix it")], true), None);
 }

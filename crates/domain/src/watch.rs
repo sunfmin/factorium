@@ -70,9 +70,9 @@ impl Watch {
             .filter(move |(k, e)| e.ended.is_some() && e.rounds >= e.max(rounds_max) && running != Some(*k))
     }
 
-    /// The prior report of an owner-only finding whose words match `(what, fix)`.
-    fn reported_owner(&self, key: &str, what: &str, fix: &str, owner: bool) -> Option<&OwnerReported> {
-        owner.then(|| self.owner_reported.get(key).filter(|r| r.what == what && r.fix == fix)).flatten()
+    /// The prior report of an owner-only finding whose words match `f`.
+    fn reported_owner(&self, f: &Found) -> Option<&OwnerReported> {
+        f.owner.then(|| self.owner_reported.get(&f.key).filter(|r| r.what == f.what && r.fix == f.fix)).flatten()
     }
 }
 
@@ -136,8 +136,7 @@ pub struct OwnerReported {
     pub what: String,
     pub fix: String,
     pub round: u64,
-    pub at: i64,
-    pub report: String,
+    pub ended: RoundEnd,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -348,11 +347,12 @@ impl Aggregate for Watches {
                 s.down = Some(Down { since: s.down.as_ref().map_or(at, |d| d.since), why })
             }
             WatchEvent::WatchUp => s.down = None,
-            WatchEvent::EpisodeOpened { found: Found { key, what, fix, heard, quiet, owner }, at } => {
+            WatchEvent::EpisodeOpened { found, at } => {
+                let prev = s.reported_owner(&found).cloned();
+                let Found { key, what, fix, heard, quiet, owner } = found;
                 let mut e = Episode { what, fix, opened_at: at, heard, quiet, owner, ..Episode::default() };
-                if let Some(prev) = s.reported_owner(&key, &e.what, &e.fix, owner) {
-                    (e.round, e.rounds) = (Some(prev.round), 1);
-                    e.ended = Some(RoundEnd { at: prev.at, report: Some(prev.report.clone()) });
+                if let Some(prev) = prev {
+                    (e.round, e.rounds, e.ended) = (Some(prev.round), 1, Some(prev.ended));
                 }
                 s.episodes.insert(key, e);
             }
@@ -362,8 +362,7 @@ impl Aggregate for Watches {
                 }
             }
             WatchEvent::EpisodeClosed { key } => {
-                if let Some(e) = s.episodes.remove(&key)
-                    && e.owner
+                if let Some(e) = s.episodes.remove(&key).filter(|e| e.owner)
                     && s.round.as_ref().is_some_and(|r| r.episode == key)
                 {
                     s.closed_owner_round = Some((key, e.what, e.fix));
@@ -385,7 +384,6 @@ impl Aggregate for Watches {
                 }
                 s.rounds = n;
                 s.round = Some(Round { n, episode, at, ended: None });
-                s.closed_owner_round = None;
             }
             WatchEvent::RoundEnded { .. } => {
                 s.closed_owner_round = None;
@@ -402,20 +400,19 @@ impl Aggregate for Watches {
             WatchEvent::Reported(r) => {
                 end_round(s, r.at);
                 let closed = s.closed_owner_round.take().filter(|(k, _, _)| *k == r.episode);
-                let owner_words = if let Some(e) = s.episodes.get_mut(&r.episode) {
-                    if e.round.is_none() {
-                        (e.round, e.rounds) = (Some(r.round), 1);
+                let ended = RoundEnd { at: r.at, report: Some(r.text.clone()) };
+                let owner_words = match s.episodes.get_mut(&r.episode) {
+                    Some(e) => {
+                        if e.round.is_none() {
+                            (e.round, e.rounds) = (Some(r.round), 1);
+                        }
+                        e.ended = Some(ended.clone());
+                        e.owner.then(|| (e.what.clone(), e.fix.clone()))
                     }
-                    e.ended = Some(RoundEnd { at: r.at, report: Some(r.text.clone()) });
-                    e.owner.then(|| (e.what.clone(), e.fix.clone()))
-                } else {
-                    closed.map(|(_, what, fix)| (what, fix))
+                    None => closed.map(|(_, what, fix)| (what, fix)),
                 };
                 if let Some((what, fix)) = owner_words {
-                    s.owner_reported.insert(
-                        r.episode.clone(),
-                        OwnerReported { what, fix, round: r.round, at: r.at, report: r.text.clone() },
-                    );
+                    s.owner_reported.insert(r.episode.clone(), OwnerReported { what, fix, round: r.round, ended });
                 }
                 kept(&mut s.reports, r);
             }
@@ -558,11 +555,7 @@ command!(LookNow, "watch.look", Watches, Look, |_p| watch_id(), |s, p, now| {
             .or_else(|| {
                 p.found
                     .iter()
-                    .find(|f| {
-                        !f.quiet
-                            && !s.episodes.contains_key(&f.key)
-                            && s.reported_owner(&f.key, &f.what, &f.fix, f.owner).is_none()
-                    })
+                    .find(|f| !f.quiet && !s.episodes.contains_key(&f.key) && s.reported_owner(f).is_none())
                     .map(|f| f.key.clone())
             });
         if let Some(episode) = &next {
