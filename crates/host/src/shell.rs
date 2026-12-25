@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use crate::fork::Alone;
 
 /// How a command ran.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Ran {
     pub ok: bool,
     /// The exit code; `None` when it was ended or killed by a signal.
@@ -35,33 +35,34 @@ pub struct Ran {
 impl Ran {
     /// One that never started, and why.
     pub fn failed(why: String) -> Ran {
-        Ran {
-            ok: false,
-            code: None,
-            tail: why.clone(),
-            said: why,
-            took_ms: 0,
-            cpu_ms: None,
-            timed_out: false,
-            ended: None,
-        }
+        Ran { tail: why.clone(), said: why, ..Ran::default() }
     }
 }
 
-/// Human-readable description of a terminating Unix signal.
-pub(crate) fn signal_said(sig: i32) -> String {
-    const NAMES: [(i32, &str); 6] = [
-        (libc::SIGHUP, "SIGHUP"),
-        (libc::SIGINT, "SIGINT"),
-        (libc::SIGABRT, "SIGABRT"),
-        (libc::SIGKILL, "SIGKILL"),
-        (libc::SIGSEGV, "SIGSEGV"),
-        (libc::SIGTERM, "SIGTERM"),
-    ];
-    match NAMES.iter().find(|&&(s, _)| s == sig) {
-        Some(&(_, n)) => format!("killed by signal {sig} ({n})"),
-        None => format!("killed by signal {sig}"),
+/// Why a run ended without a verdict: stopped by caller, killed by a signal, or
+/// ended with no exit code (`no_code`). `None` when it timed out or exited with a code.
+pub(crate) fn ended_why(timed_out: bool, ended: bool, signal: Option<i32>, no_code: Option<&str>) -> Option<String> {
+    if timed_out {
+        return None;
     }
+    if ended {
+        return Some("stopped".into());
+    }
+    if let Some(sig) = signal {
+        const NAMES: [(i32, &str); 6] = [
+            (libc::SIGHUP, "SIGHUP"),
+            (libc::SIGINT, "SIGINT"),
+            (libc::SIGABRT, "SIGABRT"),
+            (libc::SIGKILL, "SIGKILL"),
+            (libc::SIGSEGV, "SIGSEGV"),
+            (libc::SIGTERM, "SIGTERM"),
+        ];
+        return Some(match NAMES.iter().find(|&&(s, _)| s == sig) {
+            Some(&(_, n)) => format!("killed by signal {sig} ({n})"),
+            None => format!("killed by signal {sig}"),
+        });
+    }
+    no_code.map(str::to_string)
 }
 
 /// The CPU a command's whole process tree gets.
@@ -155,15 +156,17 @@ pub fn run(
     let signal = waited.and_then(|(status, _)| status.signal());
     let cpu_ms = waited.filter(|_| !ended).map(|(_, cpu_ms)| cpu_ms);
     let took_ms = at.elapsed().as_millis() as u64;
-    let ended_why = (!timed_out)
-        .then(|| match (ended, signal, code) {
-            (true, _, _) => Some("stopped".into()),
-            (false, Some(sig), _) => Some(signal_said(sig)),
-            (false, None, None) => Some("ended with no exit code".into()),
-            (false, None, Some(_)) => None,
-        })
-        .flatten();
-    Ran { ok: !ended && code == Some(0), code, tail: tail(&said), said, took_ms, cpu_ms, timed_out, ended: ended_why }
+    let ended = ended_why(timed_out, ended, signal, code.is_none().then_some("ended with no exit code"));
+    Ran {
+        ok: ended.is_none() && !timed_out && code == Some(0),
+        code,
+        tail: tail(&said),
+        said,
+        took_ms,
+        cpu_ms,
+        timed_out,
+        ended,
+    }
 }
 
 /// Polls session leader `pid` until it exits, ending its session at `limit`

@@ -43,10 +43,11 @@ pub struct GateEnded {
 
 impl GateEnded {
     /// Records one ended run on `tip`, resetting the count when the tip moves.
-    pub fn record(slot: &mut Option<GateEnded>, tip: String, why: String) {
-        let mut g = slot.take().filter(|g| g.tip == tip).unwrap_or_else(|| GateEnded { tip, ends: Vec::new() });
-        g.ends.push(why);
-        *slot = Some(g);
+    pub fn record(&mut self, tip: String, why: String) {
+        if self.tip != tip {
+            (self.tip, self.ends) = (tip, Vec::new());
+        }
+        self.ends.push(why);
     }
 
     /// What is known of the ended runs, collapsed when every one ended the same way.
@@ -328,7 +329,7 @@ impl Line {
                 s.red = Some((tip, why));
                 s.gate_ended = None;
             }
-            LineEvent::PromotionGateEnded { tip, why } => GateEnded::record(&mut s.gate_ended, tip, why),
+            LineEvent::PromotionGateEnded { tip, why } => s.gate_ended.get_or_insert_default().record(tip, why),
             LineEvent::RedCleared => {
                 s.red = None;
                 s.gate_ended = None;
@@ -493,10 +494,7 @@ pub enum NotDue {
         why: String,
     },
     /// The slow gate ended without a verdict on this proving tip past the bound.
-    GateEnded {
-        tip: String,
-        ends: Vec<String>,
-    },
+    GateEnded(GateEnded),
     NothingToCut,
     /// Its cuts are held for an issue that waits for a person.
     Held(CutsHeld),
@@ -671,7 +669,7 @@ impl Line {
             if let Some(ended) = self.promotion_ended()
                 && ended.tip == tip
             {
-                return Err(NotDue::GateEnded { tip, ends: ended.ends.clone() });
+                return Err(NotDue::GateEnded(ended.clone()));
             }
         }
         Ok(Due::Promote(tip))
@@ -760,10 +758,12 @@ pub fn why(not: NotDue) -> String {
         NotDue::NothingToPromote => "nothing to promote".into(),
         NotDue::Busy => "the checkout is busy and its oldest landing waits within the promotion bound less the hold bound".into(),
         NotDue::Red { tip, why } => format!("the slow gate is red on the proving tip {tip}: {why}"),
-        NotDue::GateEnded { tip, ends } => {
-            let summary = GateEnded { tip: String::new(), ends: ends.clone() }.summary();
-            format!("the slow gate on the proving tip {tip} ended without a verdict {} times: {summary}", ends.len())
-        }
+        NotDue::GateEnded(g) => format!(
+            "the slow gate on the proving tip {} ended without a verdict {} times: {}",
+            g.tip,
+            g.ends.len(),
+            g.summary()
+        ),
         NotDue::NothingToCut => "nothing promoted since the last cut".into(),
         NotDue::Held(h) => format!("{}; `factorium cut` cuts by hand", h.said()),
         NotDue::CutFailed { version, why, retry_at: None } => format!("cutting {version} failed; a cut by hand, or the next promotion of a newer commit, tries again: {why}"),

@@ -169,12 +169,10 @@ impl App {
                     last.tail = format!("{}\nended: {why}", last.tail);
                     last.ended = Some(why);
                 }
-                None => {
-                    last.timed_out |= steps.deadline.is_some_and(|d| self.awake() >= d);
-                    if last.timed_out {
-                        last.ended = None;
-                    }
+                None if steps.deadline.is_some_and(|d| self.awake() >= d) => {
+                    (last.timed_out, last.ended) = (true, None);
                 }
+                None => {}
             }
         }
         Ok((rans, measured))

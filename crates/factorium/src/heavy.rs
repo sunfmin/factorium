@@ -788,13 +788,10 @@ impl App {
     /// How `r`'s steps ran, once they ended: ended held, halted, unqueued or
     /// gave way, the last one's `ended` and tail say so; past its deadline, it `timed_out`.
     async fn ran(&self, r: Running) -> (Answer<Vec<Ran>>, Option<Measured>) {
-        let ended = match r.why {
-            Some(Ends::Unqueued) => Some(Ends::Unqueued.to_string()),
-            Some(Ends::Held) => Some(format!("{} of {}s", Ends::Held, r.hold_ms / 1000)),
-            Some(Ends::Halted) => Some(Ends::Halted.to_string()),
-            Some(Ends::GaveWay) => Some(Ends::GaveWay.to_string()),
-            None => None,
-        };
+        let ended = r.why.map(|w| match w {
+            Ends::Held => format!("{w} of {}s", r.hold_ms / 1000),
+            w => w.to_string(),
+        });
         match self.steps_ran(r.steps, ended).await {
             Ok((rans, measured)) => (Ok(rans), measured),
             Err(e) => (Err(Refusal::new("internal", e.to_string())), None),
