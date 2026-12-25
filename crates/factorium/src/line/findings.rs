@@ -74,6 +74,24 @@ fn failures(c: &Checkout, git: &Git, line: &Line, work: &Idle, (s, now): (&Setti
             "find the landing that broke it; open an issue to fix it, or hold landings with `factorium hold`",
         ));
     }
+    if let Some(ended) = line.promotion_ended()
+        && !super::fetch::red_reached(c, git, &ended.tip)
+    {
+        f.push(Found::new(
+            format!("promotion-ended:{checkout}:{}", ended.tip),
+            format!(
+                "{checkout}: the slow gate on proving tip {} ended without a verdict {} times: {}",
+                ended.tip,
+                ended.ends.len(),
+                ended.summary()
+            ),
+            format!(
+                "no gate run finished, so this is not a red of the commit; inspect why the runs ended \
+                 (the backend, the host's memory guard, `hold_bound`, or an unqueue), fix that, and run \
+                 `factorium promote {checkout}`"
+            ),
+        ));
+    }
     if let Some(Run { tip, tail, .. }) = work.red().filter(|_| !c.idle_off) {
         f.push(Found::new(
             format!("idle:{checkout}:{tip}"),
@@ -218,9 +236,28 @@ impl App {
             let issue = IssueRef::new(&w.checkout, w.number);
             let current = lines.get(&w.checkout);
             let line = current.map(|(line, _)| line);
-            let moved = current.and_then(|(_, stack)| stack.moved);
+            let stack_ref = current.map(|(_, stack)| stack);
+            let moved = stack_ref.and_then(|stack| stack.moved);
             let lacks = lacks(&w.checkout);
-            if lacks.is_empty() {
+            let head = checkouts
+                .iter()
+                .find(|c| c.name == w.checkout)
+                .and_then(|c| self.host.git(&c.path).sha(&w.branch).ok());
+            let gate_ended = stack_ref.and_then(|s| s.gate_ended(w.worker, head.as_deref()));
+            if let Some(ended) = gate_ended {
+                f.push(Found::new(
+                    format!("landing-ended:{}:{}", w.worker, ended.tip),
+                    format!(
+                        "{issue}: its fast gate on {} ended without a verdict {} times: {}",
+                        ended.tip,
+                        ended.ends.len(),
+                        ended.summary()
+                    ),
+                    "no gate run finished, so this is not a red of the branch; inspect why the runs ended \
+                     (the backend, the host's memory guard, `hold_bound`, or an unqueue) and fix it before \
+                     retrying the landing",
+                ));
+            } else if lacks.is_empty() {
                 found.extend(stalls.landing(&w.worker.to_string(), &issue, w.state.since, line, moved));
             }
             if view.is_some() {

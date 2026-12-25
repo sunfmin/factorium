@@ -18,8 +18,8 @@ use factorium_domain::line::{self, RecordLanding};
 use factorium_domain::outbox::Sender;
 use factorium_domain::settings::{Setting, Settings};
 use factorium_domain::stack::{
-    Green, GreenLayer, LandStack, Layer, LayerSeen, Leave, Leaving, OfLayer, Push, Pushed, Red, RedLayer, Seen, Stack,
-    StackLanding, Stacking, Stacks, Unstack, stack_id,
+    Ended, EndedLayer, Green, GreenLayer, LandStack, Layer, LayerSeen, Leave, Leaving, OfLayer, Push, Pushed, Red,
+    RedLayer, Seen, Stack, StackLanding, Stacking, Stacks, Unstack, stack_id,
 };
 use factorium_domain::tracker::WorkerRow;
 use factorium_domain::worker::{self as w, Workers};
@@ -255,7 +255,13 @@ impl App {
             });
         }
         let (l, look, workers) = self.line_look(c, false, live, settings).await?;
-        let asks = l.landings(&look);
+        let mut asks = Vec::new();
+        for w in l.landings(&look) {
+            let h = head(&self.state::<Workers>(w).await?);
+            if stack.gate_ended(w, h.as_deref()).is_none() {
+                asks.push(w);
+            }
+        }
         let urgent = workers.into_iter().filter(|w| w.urgent && asks.contains(&w.worker)).map(|w| w.worker).collect();
         let mut conflicts = self.merge_checks.conflicts.lock().unwrap().clone();
         conflicts.retain(|worker, _| asks.contains(worker));
@@ -381,13 +387,19 @@ impl App {
         for (Landing { checkout, layer }, ended) in self.beside::<Landing>(|_| true, false).await? {
             let dir = std::path::PathBuf::from(&layer.dir);
             let did = async {
-                let Ok(done) = ended else { return Ok(()) };
+                let done = match ended {
+                    Ok(done) => done,
+                    Err(e) => return self.layer_ended(&checkout, &layer, e.to_string()).await,
+                };
                 if self.spoilt(&dir, &done).is_some() {
                     return Ok(());
                 }
                 let c = self.checkout(&checkout).await?;
                 let here = self.host.git(&c.path).at(&dir);
                 let gated = self.gate_ran(&checkout, &here, &layer.merged, false, declared::Kind::Fast, done).await?;
+                if let Some(why) = gated.ended {
+                    return self.layer_ended(&checkout, &layer, why).await;
+                }
                 self.layer_gated(&c, &here, &layer, gated).await
             }
             .await;
@@ -398,6 +410,20 @@ impl App {
             contained(failed, LineDir::Landing, &checkout, did)?;
         }
         Ok(())
+    }
+
+    /// Notes that the fast gate of `layer` ended without a verdict: no `GateRan` or `RedLayer`
+    /// is recorded; if the layer is still in the stack at that merge, the end is counted toward
+    /// the retry bound.
+    async fn layer_ended(&self, checkout: &str, layer: &Layer, why: String) -> Answer<()> {
+        let end = Ended {
+            checkout: checkout.into(),
+            worker: layer.worker,
+            merged: layer.merged.clone(),
+            head: layer.head.clone(),
+            why,
+        };
+        self.submit::<EndedLayer>(end).await
     }
 
     /// Records how the gate of `layer`, in the work dir `here`, ended: green, the layer is

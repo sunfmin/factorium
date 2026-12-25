@@ -20,6 +20,7 @@ mod cut_wait;
 mod daemon;
 mod finish;
 mod fits;
+mod gate_ended;
 mod gate_needs;
 mod idle;
 mod in_line;

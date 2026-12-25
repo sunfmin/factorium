@@ -26,12 +26,46 @@ pub struct Ran {
     pub cpu_ms: Option<u64>,
     /// It ran past its limit and was ended.
     pub timed_out: bool,
+    /// Why it was ended without a verdict (stopped, killed by a signal, or the
+    /// backend's run went away with no answer); none when it exited with a
+    /// code, ran past its limit, or failed to start.
+    pub ended: Option<String>,
 }
 
 impl Ran {
     /// One that never started, and why.
     pub fn failed(why: String) -> Ran {
-        Ran { ok: false, code: None, tail: why.clone(), said: why, took_ms: 0, cpu_ms: None, timed_out: false }
+        Ran {
+            ok: false,
+            code: None,
+            tail: why.clone(),
+            said: why,
+            took_ms: 0,
+            cpu_ms: None,
+            timed_out: false,
+            ended: None,
+        }
+    }
+}
+
+/// Human-readable description of a terminating Unix signal.
+pub(crate) fn signal_said(sig: i32) -> String {
+    let name = match sig {
+        libc::SIGHUP => Some("SIGHUP"),
+        libc::SIGINT => Some("SIGINT"),
+        libc::SIGQUIT => Some("SIGQUIT"),
+        libc::SIGILL => Some("SIGILL"),
+        libc::SIGABRT => Some("SIGABRT"),
+        libc::SIGKILL => Some("SIGKILL"),
+        libc::SIGSEGV => Some("SIGSEGV"),
+        libc::SIGPIPE => Some("SIGPIPE"),
+        libc::SIGALRM => Some("SIGALRM"),
+        libc::SIGTERM => Some("SIGTERM"),
+        _ => None,
+    };
+    match name {
+        Some(n) => format!("killed by signal {sig} ({n})"),
+        None => format!("killed by signal {sig}"),
     }
 }
 
@@ -123,9 +157,21 @@ pub fn run(
     let said = read_lossy(&log);
     let _ = std::fs::remove_file(&log);
     let code = waited.and_then(|(status, _)| status.code());
+    let signal = waited.and_then(|(status, _)| status.signal());
     let cpu_ms = waited.filter(|_| !ended).map(|(_, cpu_ms)| cpu_ms);
     let took_ms = at.elapsed().as_millis() as u64;
-    Ran { ok: !ended && code == Some(0), code, tail: tail(&said), said, took_ms, cpu_ms, timed_out }
+    let ended_why = if timed_out {
+        None
+    } else if ended {
+        Some("stopped".into())
+    } else if let Some(sig) = signal {
+        Some(signal_said(sig))
+    } else if code.is_none() {
+        Some("ended with no exit code".into())
+    } else {
+        None
+    };
+    Ran { ok: !ended && code == Some(0), code, tail: tail(&said), said, took_ms, cpu_ms, timed_out, ended: ended_why }
 }
 
 /// Polls session leader `pid` until it exits, ending its session at `limit`
@@ -205,11 +251,12 @@ fn read_lossy(path: &Path) -> String {
 pub fn rejoin(kept: &Path, session: u32, limit: Duration, stop: &dyn Fn() -> bool) -> SessionRan {
     let at = Instant::now();
     // Its status is read from its file: who waited for it may have been replaced since.
-    let (_, timed_out, ended) = wait_session(session, at, limit, stop);
+    let (waited, timed_out, ended) = wait_session(session, at, limit, stop);
     let (out, err) = (read_lossy(&kept.join("out")), read_lossy(&kept.join("err")));
     let code = std::fs::read_to_string(kept.join("code")).ok().and_then(|c| c.trim().parse().ok());
+    let signal = waited.and_then(|(status, _)| status.signal());
     let said = Said { ok: !ended && code == Some(0), out, err };
-    SessionRan { said, code, took_ms: at.elapsed().as_millis() as u64, timed_out, ended, spawn_err: None }
+    SessionRan { said, code, signal, took_ms: at.elapsed().as_millis() as u64, timed_out, ended, spawn_err: None }
 }
 
 /// Ends every process of session `session`, a run's: TERM, then KILL what
@@ -291,6 +338,7 @@ impl Launchctl<'_> {
 pub struct SessionRan {
     pub said: Said,
     pub code: Option<i32>,
+    pub signal: Option<i32>,
     pub took_ms: u64,
     pub timed_out: bool,
     pub ended: bool,
@@ -446,9 +494,10 @@ impl Programs for System {
         started(child.id());
         let (waited, timed_out, ended) = wait_session(child.id(), at, limit, stop);
         let code = waited.and_then(|(status, _)| status.code());
+        let signal = waited.and_then(|(status, _)| status.signal());
         let took_ms = at.elapsed().as_millis() as u64;
         let said = collect(!ended && code == Some(0), out, err);
-        SessionRan { said, code, took_ms, timed_out, ended, spawn_err: None }
+        SessionRan { said, code, signal, took_ms, timed_out, ended, spawn_err: None }
     }
 }
 

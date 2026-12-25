@@ -117,6 +117,7 @@ pub(super) enum Progress {
 pub(super) enum Record {
     Mutants { tip: String, base: String, answer: Option<ListingAnswer> },
     Gate(Box<Promoting>, Done),
+    GateEnded(line::GateEnd),
     Red(line::Promotion, Value),
     Pushed(line::Promotion, Option<Loads>, Synced),
     Cut(line::Cut, Result<(String, Option<String>), String>, Synced),
@@ -138,6 +139,10 @@ impl Record {
                 let c = &ticket.c;
                 let gated = app.gate_ran(&c.name, here, &p.promotion.tip, false, p.gating.kind(), done.clone()).await?;
                 return app.promote_gated(c, here, *p.clone(), gated).await;
+            }
+            Self::GateEnded(end) => {
+                app.submit::<line::NoteGateEnded>(end.clone()).await?;
+                return Ok(Stage::Wait(format!("the gate of {} ended without a verdict: {}", end.checkout, end.why)));
             }
             Self::Red(p, did) => {
                 app.submit::<line::Promote>(p.clone()).await?;
@@ -352,7 +357,16 @@ impl Ticket {
                 let here = self.here.as_ref().expect("a gate has a work dir");
                 let done = match app.collect_turn(*run).await? {
                     Ok(done) => done,
-                    Err(e) => return Ok(Stage::Wait(format!("a move of {} ended while it ran: {e}", c.name))),
+                    Err(e) => match after {
+                        After::Promote(p) => {
+                            let tip = p.promotion.merged.as_ref().map_or(&p.promotion.tip, |m| &m.onto).clone();
+                            let end = line::GateEnd { checkout: c.name.clone(), tip, why: e.to_string() };
+                            return Ok(Stage::Record(Record::GateEnded(end)));
+                        }
+                        After::Cut(_) => {
+                            return Ok(Stage::Wait(format!("a move of {} ended while it ran: {e}", c.name)));
+                        }
+                    },
                 };
                 match after {
                     After::Cut(cut) => {

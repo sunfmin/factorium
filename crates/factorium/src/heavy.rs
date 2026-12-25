@@ -234,6 +234,8 @@ fn outcome(rans: &[Ran]) -> Option<Outcome> {
     let last = rans.last()?;
     Some(if last.timed_out {
         Outcome::TimedOut
+    } else if last.ended.is_some() {
+        Outcome::Ended
     } else if rans.iter().all(|r| r.ok) {
         Outcome::Green
     } else {
@@ -634,12 +636,19 @@ impl App {
         let outcome = rans.as_deref().ok().and_then(outcome);
         let q = self.state::<Heavy>(queue_id()).await?;
         let started_at = q.running().find(|e| e.ask.id == id).and_then(|e| e.started_at);
-        if let (Some(Outcome::Red | Outcome::TimedOut), Some(from), Ok(rans)) = (outcome, started_at, &mut rans)
+        if let (Some(Outcome::Red | Outcome::TimedOut | Outcome::Ended), Some(from), Ok(rans)) =
+            (outcome, started_at, &mut rans)
             && let Some(last) = rans.last_mut()
         {
             let now = self.now();
             let kills = self.host.memguard().kills(from, now, self.host.offset_min(now));
-            last.tail.push_str(&factorium_domain::memguard::said(&kills));
+            let note = factorium_domain::memguard::said(&kills);
+            if !note.is_empty() {
+                last.tail.push_str(&note);
+                if let Some(ended) = &mut last.ended {
+                    ended.push_str(&format!(" ({})", note.trim()));
+                }
+            }
         }
         let load =
             self.end_heavy(End { id, outcome, used: rans.as_deref().ok().and_then(used), ..End::default() }).await?;
@@ -776,13 +785,15 @@ impl App {
         Ok(())
     }
 
-    /// How `r`'s steps ran, once they ended: ended held, the last one's tail
-    /// says so; past its deadline, it `timed_out`.
+    /// How `r`'s steps ran, once they ended: ended held, halted, unqueued or
+    /// gave way, the last one's `ended` and tail say so; past its deadline, it `timed_out`.
     async fn ran(&self, r: Running) -> (Answer<Vec<Ran>>, Option<Measured>) {
         let ended = match r.why {
+            Some(Ends::Unqueued) => Some(Ends::Unqueued.to_string()),
             Some(Ends::Held) => Some(format!("{} of {}s", Ends::Held, r.hold_ms / 1000)),
             Some(Ends::Halted) => Some(Ends::Halted.to_string()),
-            _ => None,
+            Some(Ends::GaveWay) => Some(Ends::GaveWay.to_string()),
+            None => None,
         };
         match self.steps_ran(r.steps, ended).await {
             Ok((rans, measured)) => (Ok(rans), measured),

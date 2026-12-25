@@ -150,9 +150,10 @@ impl App {
         Ok(Some(json!({ "closed": format!("{}#{number}", c.name), "range": range, "record": file, "commit": commit })))
     }
 
-    /// Clears `c`'s red promotion tip once origin's fetched base already reaches it.
+    /// Clears `c`'s red or ended-gate promotion tip once origin's fetched base already reaches it.
     pub(super) async fn clear_reached_red(&self, c: &Checkout) -> Answer<Option<Value>> {
-        let Some((tip, _)) = self.state::<Lines>(line_id(&c.name)).await?.red else {
+        let line = self.state::<Lines>(line_id(&c.name)).await?;
+        let Some(tip) = line.red.map(|(tip, _)| tip).or_else(|| line.gate_ended.map(|g| g.tip)) else {
             return Ok(None);
         };
         if !red_reached(c, &self.host.git(&c.path), &tip) {

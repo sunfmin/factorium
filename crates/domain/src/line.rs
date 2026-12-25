@@ -29,6 +29,28 @@ pub struct Landing {
     pub at: i64,
 }
 
+/// How many consecutive ended runs of a gate on the same commit before the
+/// line stops asking for it again and reports it as a finding.
+pub const GATE_ENDED_MAX: usize = 3;
+
+/// Consecutive runs of a gate on `tip` that ended without a verdict (never red
+/// of its tree): what was known of each end, in order.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GateEnded {
+    pub tip: String,
+    pub ends: Vec<String>,
+}
+
+impl GateEnded {
+    /// What is known of the ended runs, collapsed when every one ended the same way.
+    pub fn summary(&self) -> String {
+        match self.ends.first() {
+            Some(first) if self.ends.iter().all(|e| e == first) => first.clone(),
+            _ => self.ends.join("; "),
+        }
+    }
+}
+
 /// The number of no issue: an uncut [`Landing`] from an outside move.
 pub const OUTSIDE: u64 = 0;
 
@@ -48,6 +70,10 @@ pub struct Line {
     pub promoted_by_hand: bool,
     /// The proving tip whose slow gate went red, while it is the tip.
     pub red: Option<(String, String)>,
+    /// Consecutive promotion gate runs on a proving tip that ended without a
+    /// verdict (never red of its tree), until a gate finishes or the tip moves.
+    #[serde(default)]
+    pub gate_ended: Option<GateEnded>,
     /// The last cut made.
     pub cut: Option<Made>,
     /// The cut that failed, until a cut succeeds or a newer commit is promoted.
@@ -222,6 +248,10 @@ pub enum LineEvent {
         tip: String,
         why: String,
     },
+    PromotionGateEnded {
+        tip: String,
+        why: String,
+    },
     RedCleared,
     Promoted {
         tip: String,
@@ -287,8 +317,21 @@ impl Line {
                 s.unpromoted.push(Landing { number, commit, at });
                 s.moved = Some(at);
             }
-            LineEvent::PromotionRed { tip, why } => s.red = Some((tip, why)),
-            LineEvent::RedCleared => s.red = None,
+            LineEvent::PromotionRed { tip, why } => {
+                s.red = Some((tip, why));
+                s.gate_ended = None;
+            }
+            LineEvent::PromotionGateEnded { tip, why } => {
+                let g = s.gate_ended.get_or_insert_with(|| GateEnded { tip: tip.clone(), ends: Vec::new() });
+                if g.tip != tip {
+                    *g = GateEnded { tip, ends: Vec::new() };
+                }
+                g.ends.push(why);
+            }
+            LineEvent::RedCleared => {
+                s.red = None;
+                s.gate_ended = None;
+            }
             LineEvent::Promoted { tip, at, gated, by_hand, merged, landed } => {
                 // Everything landed up to the tip is promoted with it; when the tip is a merge
                 // of a base moved outside the line does not hold (a landing merged onto it
@@ -313,7 +356,7 @@ impl Line {
                     s.cut_free = Some(at);
                 }
                 s.promoted_at = Some(at);
-                (s.promoted, s.red, s.moved, s.gated) = (Some(tip), None, Some(at), gated);
+                (s.promoted, s.red, s.gate_ended, s.moved, s.gated) = (Some(tip), None, None, Some(at), gated);
                 s.promoted_by_hand = by_hand == Some(true);
             }
             LineEvent::CutMade { version, commit, at, base, .. } => {
@@ -448,6 +491,11 @@ pub enum NotDue {
         tip: String,
         why: String,
     },
+    /// The slow gate ended without a verdict on this proving tip past the bound.
+    GateEnded {
+        tip: String,
+        ends: Vec<String>,
+    },
     NothingToCut,
     /// Its cuts are held for an issue that waits for a person.
     Held(CutsHeld),
@@ -544,16 +592,25 @@ impl Line {
         self.unpromoted.iter().chain(&self.uncut).any(|l| l.number == number)
     }
 
+    /// The proving tip whose promotion gate ended without a verdict at least
+    /// [`GATE_ENDED_MAX`] times in a row.
+    pub fn promotion_ended(&self) -> Option<&GateEnded> {
+        self.gate_ended.as_ref().filter(|g| g.ends.len() >= GATE_ENDED_MAX)
+    }
+
     /// Why what landed gets in no cut as things are, if so: its cuts are held for an issue, its
-    /// slow gate is red on the proving tip, or its cut failed and is not tried again (`cut_retry`,
-    /// ms, after a step failed).
+    /// slow gate is red on the proving tip, its slow gate keeps ending without a verdict, or its
+    /// cut failed and is not tried again (`cut_retry`, ms, after a step failed).
     pub fn no_cut(&self, cut_retry: i64) -> Option<NoCut> {
         if let Some(held) = &self.cuts_held {
             return Some(NoCut::Held(held.clone()));
         }
         let red = self.red.as_ref().map(|(tip, _)| format!("its slow gate is red on proving tip {tip}"));
+        let ended = self
+            .promotion_ended()
+            .map(|g| format!("its slow gate on proving tip {} ended without a verdict {} times", g.tip, g.ends.len()));
         let failed = self.cut_failed.as_ref().filter(|_| self.cut_retry_at(cut_retry).is_none());
-        red.or_else(|| failed.map(|f| format!("cutting {} failed", f.version))).map(NoCut::Stopped)
+        red.or(ended).or_else(|| failed.map(|f| format!("cutting {} failed", f.version))).map(NoCut::Stopped)
     }
 
     /// What the line owes of `mv` at `now`: a promotion of its oldest
@@ -601,12 +658,22 @@ impl Line {
         if self.held.is_some() { Vec::new() } else { look.asks.clone() }
     }
 
-    /// A promotion onto `tip`: not while it is the tip the slow gate found red.
+    /// A promotion onto `tip`: not while it is the tip the slow gate found red,
+    /// or whose gate kept ending without a verdict past [`GATE_ENDED_MAX`].
     fn on_tip(&self, look: &Look, tip: String) -> Result<Due, NotDue> {
-        match &self.red {
-            Some((red, why)) if *red == tip && !look.by_hand => Err(NotDue::Red { tip, why: why.clone() }),
-            _ => Ok(Due::Promote(tip)),
+        if !look.by_hand {
+            if let Some((red, why)) = &self.red
+                && *red == tip
+            {
+                return Err(NotDue::Red { tip, why: why.clone() });
+            }
+            if let Some(ended) = self.promotion_ended()
+                && ended.tip == tip
+            {
+                return Err(NotDue::GateEnded { tip, ends: ended.ends.clone() });
+            }
         }
+        Ok(Due::Promote(tip))
     }
 
     fn cut(&self, look: &Look) -> Result<Due, NotDue> {
@@ -692,6 +759,10 @@ pub fn why(not: NotDue) -> String {
         NotDue::NothingToPromote => "nothing to promote".into(),
         NotDue::Busy => "the checkout is busy and its oldest landing waits within the promotion bound less the hold bound".into(),
         NotDue::Red { tip, why } => format!("the slow gate is red on the proving tip {tip}: {why}"),
+        NotDue::GateEnded { tip, ends } => {
+            let summary = GateEnded { tip: String::new(), ends: ends.clone() }.summary();
+            format!("the slow gate on the proving tip {tip} ended without a verdict {} times: {summary}", ends.len())
+        }
         NotDue::NothingToCut => "nothing promoted since the last cut".into(),
         NotDue::Held(h) => format!("{}; `factorium cut` cuts by hand", h.said()),
         NotDue::CutFailed { version, why, retry_at: None } => format!("cutting {version} failed; a cut by hand, or the next promotion of a newer commit, tries again: {why}"),
@@ -784,7 +855,21 @@ pub struct Tip {
 }
 
 command!(ClearRed, "line.clear_red", Lines, Tip, |p| line_id(&p.checkout), |s, p, now| {
-    crate::only(s.red.as_ref().is_some_and(|(tip, _)| tip == &p.tip), LineEvent::RedCleared)
+    let matches =
+        s.red.as_ref().is_some_and(|(tip, _)| tip == &p.tip) || s.gate_ended.as_ref().is_some_and(|g| g.tip == p.tip);
+    crate::only(matches, LineEvent::RedCleared)
+});
+
+/// A promotion gate run on `tip` of `checkout` that ended without a verdict, and what was known of the end.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct GateEnd {
+    pub checkout: String,
+    pub tip: String,
+    pub why: String,
+}
+
+command!(NoteGateEnded, "line.gate_ended", Lines, GateEnd, |p| line_id(&p.checkout), |s, p, now| {
+    Ok(vec![LineEvent::PromotionGateEnded { tip: p.tip.clone(), why: p.why.clone() }])
 });
 
 command!(RecordMerge, "line.merge", Lines, Tip, |p| line_id(&p.checkout), |s, p, now| {
@@ -1090,6 +1175,7 @@ impl Stalls<'_> {
         if let (Some(o), Some(owed)) = (line.unpromoted.first(), line.owed(Move::Promote, now, &b))
             && owed.stalled(stall)
             && line.red.is_none()
+            && line.promotion_ended().is_none()
             && !runs(Move::Promote)
             // Its open mutants issue, within its bound, holds the promotion back on purpose.
             && !waiting

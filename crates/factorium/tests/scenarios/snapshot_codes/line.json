@@ -7,6 +7,7 @@
     "gated": "b2",
     "promoted_by_hand": true,
     "red": ["b3", "a test failed"],
+    "gate_ended": { "tip": "b3", "ends": ["the backend's run went away with no answer"] },
     "cut": { "version": "0.1.2", "commit": "b1" },
     "cut_failed": { "version": "0.1.3", "why": "notarize failed", "commit": "b1", "retry_from": 2000, "earlier": "first try failed" },
     "no_room": { "since": 1900, "tries": 2 },

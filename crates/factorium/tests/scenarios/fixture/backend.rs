@@ -149,6 +149,9 @@ pub struct FakeBackend {
     ends_released: Condvar,
     /// How many times it was asked to list its worktrees (`worktree list`).
     pub lists: std::sync::atomic::AtomicUsize,
+    /// Queued answers for upcoming `terminal run` calls whose `--title` contains the filter
+    /// substring (empty matches any), popped FIFO before running the command.
+    pub run_returns: Mutex<std::collections::VecDeque<(String, factorium::host::SessionRan)>>,
 }
 
 /// Typing held by [`FakeBackend::hold_typing`], until this is dropped.
@@ -504,6 +507,13 @@ impl StandIn for FakeBackend {
         if args.get(..2) != Some(&["terminal", "run"]) {
             return None;
         }
+        {
+            let title = flag(args, "--title");
+            let mut q = self.run_returns.lock().unwrap();
+            if let Some(i) = q.iter().position(|(want, _)| title.contains(want.as_str())) {
+                return Some(q.remove(i).unwrap().1);
+            }
+        }
         if let Some(why) = self.down.lock().unwrap().clone() {
             return Some(factorium::host::SessionRan {
                 said: said(false, json!({ "error": why })),
@@ -524,14 +534,15 @@ impl StandIn for FakeBackend {
             limit
         };
         let ran = factorium::host::run(dir, command, &[], run_limit, factorium::host::Priority::Normal, started, stop);
-        if stop() {
+        let stopped = stop();
+        if stopped {
             let mut held = self.ends_held.lock().unwrap();
             if let Some(told) = &mut *held {
                 told.push(dir.to_path_buf());
             }
             drop(self.ends_released.wait_while(held, |h| h.is_some()).unwrap());
         }
-        let ended = !ran.ok && !ran.timed_out && ran.code == Some(0);
+        let ended = stopped && !ran.timed_out;
         let answer = json!({
             "exit_code": ran.code,
             "timed_out": ran.timed_out,
@@ -540,6 +551,7 @@ impl StandIn for FakeBackend {
         Some(factorium::host::SessionRan {
             said: said(true, answer),
             code: Some(0),
+            signal: None,
             took_ms: ran.took_ms,
             timed_out: ran.timed_out,
             ended,

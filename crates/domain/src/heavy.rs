@@ -1395,14 +1395,16 @@ pub struct End {
 }
 
 /// How a heavy command's steps ran: every one exited 0 (`green`), one did
-/// not (`red`, a hold bound's end among them), or one ran past its limit
-/// (`timed_out`).
+/// not (`red`), one ran past its limit (`timed_out`), or one was ended
+/// without a verdict (`ended`: `unqueue`, `hold_bound`, a stop, a signal, or
+/// the backend's run went away with no answer).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Outcome {
     Green,
     Red,
     TimedOut,
+    Ended,
 }
 
 // A hold is never cut short, and the commands inside it took no slot of their own (ADR 0011): ended

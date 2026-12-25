@@ -73,10 +73,10 @@ printf '{"exit_code":%s,"timed_out":false,"output":"%s"}\n' "$code" "$out_esc"
     let sleep_cmd = format!("sleep 30 & echo $! > {}; wait", up.display());
     let ran = backend.terminal_run(spec(&dir, &sleep_cmd, &[], Priority::Normal), &|_| {}, &|| up.exists());
     let sleep_pid: u32 = std::fs::read_to_string(&up).unwrap().trim().parse().unwrap();
-    assert!(!ran.ok && !ran.timed_out && ran.took_ms < 10_000, "{ran:?}");
+    assert!(!ran.ok && !ran.timed_out && ran.ended.as_deref() == Some("stopped") && ran.took_ms < 10_000, "{ran:?}");
     assert!(!factorium_host::procs::alive(sleep_pid), "descendant of cancelled terminal run is gone");
 
-    // External `end(session)` (as `unqueue` does from another process) ends it cleanly.
+    // External `end(session)` (as `unqueue` does from another process) ends it cleanly with its signal.
     let _ = std::fs::remove_file(&up);
     let ran = backend.terminal_run(
         spec(&dir, &sleep_cmd, &[], Priority::Normal),
@@ -91,7 +91,10 @@ printf '{"exit_code":%s,"timed_out":false,"output":"%s"}\n' "$code" "$out_esc"
         },
         &|| false,
     );
-    assert!(!ran.ok && !ran.timed_out && ran.tail.is_empty(), "{ran:?}");
+    assert!(
+        !ran.ok && !ran.timed_out && ran.tail.is_empty() && ran.ended.as_deref().is_some_and(|e| e.contains("signal")),
+        "{ran:?}"
+    );
 
     // Missing backend binary returns a clean failure.
     let missing = Backend::new(&System, "factorium-no-such-backend-5").terminal_run(
@@ -286,4 +289,78 @@ fn a_worktree_is_removed_with_force_only_when_its_changes_are_discarded() {
     let refused = Backend::new(&refusing, "b").remove(Path::new("/w"), Changes::Discard);
     assert_eq!(refused, Err("b worktree remove: permission denied".into()));
     assert_eq!(refusing.0.lock().unwrap().len(), 1);
+}
+
+struct Canned(factorium_host::SessionRan);
+
+impl factorium_host::Programs for Canned {
+    fn run(&self, _: &str, _: &[&str]) -> factorium_host::Said {
+        self.0.said.clone()
+    }
+
+    fn run_session(
+        &self,
+        _: &str,
+        _: &[&str],
+        _: Duration,
+        _: &dyn Fn(u32),
+        _: &dyn Fn() -> bool,
+    ) -> factorium_host::SessionRan {
+        self.0.clone()
+    }
+}
+
+#[test]
+fn terminal_run_tells_ended_runs_from_failed_and_timed_out_ones() {
+    use factorium_host::{Said, SessionRan};
+    let run = |sr| {
+        Backend::new(&Canned(sr), "rex").terminal_run(
+            spec(Path::new("."), "g", &[], Priority::Normal),
+            &|_| {},
+            &|| false,
+        )
+    };
+
+    // No exit code, no signal, no output: backend run went away with no answer.
+    let gone = run(SessionRan::default());
+    assert!(!gone.ok && !gone.timed_out && gone.code.is_none());
+    assert_eq!(gone.ended.as_deref(), Some("the backend's run went away with no answer"));
+
+    // Killed by a signal before printing JSON.
+    let sig = run(SessionRan { signal: Some(libc::SIGKILL), ..SessionRan::default() });
+    assert_eq!(sig.ended.as_deref(), Some("killed by signal 9 (SIGKILL)"));
+
+    // Stopped by caller's stop().
+    let stopped = run(SessionRan { ended: true, signal: Some(libc::SIGTERM), ..SessionRan::default() });
+    assert_eq!(stopped.ended.as_deref(), Some("stopped"));
+
+    // Backend JSON with null exit_code and timed_out false (killed inside terminal).
+    let null_code = run(SessionRan {
+        said: Said { ok: true, out: r#"{"exit_code":null,"timed_out":false,"output":""}"#.into(), err: String::new() },
+        code: Some(0),
+        ..SessionRan::default()
+    });
+    assert!(null_code.ended.as_deref().is_some_and(|e| e.contains("signal")));
+
+    // Non-zero exit with no output is failed, never ended.
+    let fail_quiet = run(SessionRan {
+        said: Said { ok: true, out: r#"{"exit_code":7,"timed_out":false,"output":""}"#.into(), err: String::new() },
+        code: Some(0),
+        ..SessionRan::default()
+    });
+    assert!(!fail_quiet.ok && !fail_quiet.timed_out && fail_quiet.code == Some(7) && fail_quiet.ended.is_none());
+
+    // Timed out is timed_out, never ended.
+    let timed_out = run(SessionRan {
+        said: Said {
+            ok: true,
+            out: r#"{"exit_code":null,"timed_out":true,"output":"slow"}"#.into(),
+            err: String::new(),
+        },
+        code: Some(0),
+        timed_out: true,
+        ended: true,
+        ..SessionRan::default()
+    });
+    assert!(!timed_out.ok && timed_out.timed_out && timed_out.ended.is_none());
 }

@@ -8,7 +8,7 @@ use std::time::Duration;
 use serde_json::Value;
 
 use crate::procs;
-use crate::shell::{Priority, Programs, Ran, SessionRan, end, tail};
+use crate::shell::{Priority, Programs, Ran, SessionRan, end, signal_said, tail};
 
 /// A terminal as the backend reports it now.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -428,7 +428,7 @@ impl<'a> Backend<'a> {
     }
 
     fn parse_terminal_run(&self, run: SessionRan) -> Ran {
-        let mk = |ok, code, said: String, timed_out| Ran {
+        let mk = |ok, code, said: String, timed_out, ended| Ran {
             ok,
             code,
             tail: tail(&said),
@@ -436,27 +436,49 @@ impl<'a> Backend<'a> {
             took_ms: run.took_ms,
             cpu_ms: None,
             timed_out,
+            ended,
         };
-        let err =
-            |code, detail: &str, timed_out| mk(false, code, format!("{} terminal run: {detail}", self.bin), timed_out);
+        let err = |code, detail: &str, timed_out| {
+            mk(false, code, format!("{} terminal run: {detail}", self.bin), timed_out, None)
+        };
         if let Some(why) = run.spawn_err {
             return err(None, &why, false);
         }
         if let Ok(a) = serde_json::from_str::<Value>(&run.said.out) {
             if let (Some(to), Some(out)) = (a["timed_out"].as_bool(), a["output"].as_str()) {
                 let code = a["exit_code"].as_i64().and_then(|c| i32::try_from(c).ok());
+                let sig = a["signal"].as_i64().and_then(|s| i32::try_from(s).ok());
                 let to = to || run.timed_out;
-                return mk(!run.ended && !to && code == Some(0), code, out.into(), to);
+                let ended = if to {
+                    None
+                } else if run.ended {
+                    Some("stopped".into())
+                } else if let Some(s) = sig {
+                    Some(signal_said(s))
+                } else if code.is_none() {
+                    Some("ended by a signal or with no exit code".into())
+                } else {
+                    None
+                };
+                return mk(!run.ended && !to && code == Some(0), code, out.into(), to, ended);
             }
             if let Some(msg) = a["error"].as_str() {
                 return err(run.code, msg, run.timed_out);
             }
         }
-        // Ended by factorium (`stop()`, `unqueue`, `hold_bound`, `deadline`) before
-        // the backend printed a JSON summary: record cancellation cleanly.
-        if run.ended || (run.code.is_none() && run.said.out.trim().is_empty() && run.said.err.trim().is_empty()) {
-            let said = if !run.said.out.is_empty() { run.said.out } else { run.said.err };
-            return mk(false, run.code, said, run.timed_out);
+        let raw = || if !run.said.out.is_empty() { run.said.out.clone() } else { run.said.err.clone() };
+        if run.timed_out {
+            return mk(false, run.code, raw(), true, None);
+        }
+        // Ended before the backend printed a JSON summary: keep what is known of the end.
+        if run.ended {
+            return mk(false, run.code, raw(), false, Some("stopped".into()));
+        }
+        if let Some(sig) = run.signal {
+            return mk(false, run.code, raw(), false, Some(signal_said(sig)));
+        }
+        if run.code.is_none() && run.said.out.trim().is_empty() && run.said.err.trim().is_empty() {
+            return mk(false, None, String::new(), false, Some("the backend's run went away with no answer".into()));
         }
         // Unreadable or non-JSON exit (e.g. older backend lacking `terminal run` or
         // crash): surface a clear error instead of silently bypassing the backend.
