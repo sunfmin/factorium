@@ -92,12 +92,14 @@ impl Before {
     }
 }
 
-/// The entries of `dir` each process of the run user has open, or a file under them, or works in,
-/// as `lsof` lists them; why it cannot be told where it does not answer by [`LSOF_LIMIT`], or
-/// lists nothing, this process's own files among it.
+/// The entries of `dir` each process of the run user has open, or a file or unix socket under them,
+/// or works in, as `lsof` lists them; why it cannot be told where it does not answer by
+/// [`LSOF_LIMIT`], or lists nothing, this process's own files among it.
 pub fn holders(programs: &dyn Programs, dir: &Path) -> Holders {
-    // `lsof` names a file by its real path.
+    // `lsof` names a file by its real path, but a unix socket as it was bound (under `/tmp` on
+    // macOS, where `/tmp` links to `/private/tmp`).
     let dir = dir.canonicalize().map_err(|e| format!("{}: {e}", dir.display()))?;
+    let alias = (cfg!(target_os = "macos") && dir == Path::new("/private/tmp")).then_some(Path::new("/tmp"));
     let user = uid().to_string();
     let Some(said) = programs.run_within("lsof", &["-nPw", "-u", &user, "-F", "pn"], LSOF_LIMIT) else {
         return Err(format!("lsof did not answer within {} s", LSOF_LIMIT.as_secs()));
@@ -110,7 +112,8 @@ pub fn holders(programs: &dyn Programs, dir: &Path) -> Holders {
         if let Some(p) = line.strip_prefix('p') {
             pid = p.parse().ok();
         } else if let Some(pid) = pid
-            && let Some(under) = line.strip_prefix('n').and_then(|path| Path::new(path).strip_prefix(&dir).ok())
+            && let Some(path) = line.strip_prefix('n').map(Path::new)
+            && let Some(under) = path.strip_prefix(&dir).ok().or_else(|| alias.and_then(|a| path.strip_prefix(a).ok()))
             && let Some(name) = under.components().next()
         {
             held.push((pid, name.as_os_str().to_string_lossy().into()));

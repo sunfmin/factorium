@@ -65,6 +65,22 @@ fn holders_lsof_does_not_tell_are_unknown_never_none() {
 }
 
 #[test]
+#[cfg(target_os = "macos")]
+fn holders_reads_unix_sockets_bound_under_tmp_as_under_private_tmp() {
+    let listed = Said {
+        ok: true,
+        out: "p60013\nn/tmp/x.1/sock\nn/private/tmp/y.2/f\nn/tmp\nn/tmp2/other/sock\n".into(),
+        err: String::new(),
+    };
+    let held = tmp::holders(&Lsof(Some(listed.clone())), std::path::Path::new("/private/tmp")).unwrap();
+    assert_eq!(held, vec![(60013, "x.1".into()), (60013, "y.2".into())]);
+
+    let other = dir("not-private-tmp");
+    assert_eq!(tmp::holders(&Lsof(Some(listed)), &other), Ok(Vec::new()));
+    std::fs::remove_dir_all(&other).unwrap();
+}
+
+#[test]
 fn an_entry_made_before_the_run_is_not_its_even_when_the_start_listing_lacks_it() {
     let (dir, aside) = (dir("born"), dir("born-aside"));
     std::fs::create_dir(aside.join("s-nSZJvQJf")).unwrap();
