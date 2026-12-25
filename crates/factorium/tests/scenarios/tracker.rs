@@ -45,13 +45,106 @@ async fn a_checkout_is_refused_twice_without_a_path_an_origin_or_a_good_name_or_
 async fn a_removed_checkout_leaves_the_list_takes_no_issues_and_can_come_back() {
     let w = World::new();
     w.checkout("web").await;
-    w.app.checkout_remove("web").await.unwrap();
+    let role = w.dir.join("role");
+    std::fs::create_dir_all(&role).unwrap();
+    w.app.checkout_name_role("web", Some(role.to_str().unwrap())).await.unwrap();
+    let removed = w.app.checkout_remove("web").await.unwrap();
+    assert_eq!((&removed["name"], &removed["removed"]), (&json!("web"), &json!(true)));
+    let back = removed["bring_back"].as_str().unwrap();
+    assert!(back.starts_with("factorium checkout add web ") && back.contains("--role "), "{removed}");
     assert_eq!(w.app.checkout_list().await.unwrap(), json!([]));
     refused(w.app.checkout_remove("web").await, "not_listed");
     refused(w.app.issue_add("web", "t", "body", false, &[]).await, "no_checkout");
     let again = w.repo("web2");
     w.app.checkout_add("web", &again, "main", "proving", None).await.unwrap();
     assert_eq!(w.app.checkout_list().await.unwrap()[0]["path"], json!(std::fs::canonicalize(again).unwrap()));
+}
+
+#[tokio::test]
+async fn removing_a_checkout_ends_its_live_workers_and_running_gate_keeps_work_and_clears_findings() {
+    let w = World::new();
+    let repo = w.checkout("web").await;
+    w.kit().await;
+    let hold = w.dir.join("slow-gate");
+    let tmp = w.dir.join("tmp");
+    std::fs::create_dir_all(&tmp).unwrap();
+    // Fast gate leaves a tmp entry (`tmp:web`); slow gate blocks until ended.
+    let fast = format!("d=$(mktemp -d {}/web-test.XXXXXX) && echo x > $d/f", tmp.display());
+    let slow = format!("echo $$ > {}/pid; {}", hold.display(), w.holds(&hold));
+    w.land_by_hand("web", "factorium.toml", &format!("[gate]\nfast = \"{fast}\"\nslow = \"{slow}\"\n"));
+    // Land issue #1 to trigger a promotion slow gate and record a `tmp:web` leftover.
+    w.app.issue_add("web", "first", "body", false, &[]).await.unwrap();
+    w.tick().await;
+    w.lands("web", 1, "a").await;
+    assert!(w.finding("tmp:web").await.is_some(), "tmp:web finding stands before removal");
+
+    // Start a worker on a new issue (the tmp leftover auto-filed #2, so this is #3)
+    // with uncommitted changes and an unlanded commit.
+    let second = w.app.issue_add("web", "second", "body", false, &[]).await.unwrap()["number"].as_u64().unwrap();
+    w.app
+        .goal_add("目标", "words", &[factorium::Part::new(factorium_domain::issue::IssueRef::new("web", second), None)])
+        .await
+        .unwrap();
+    w.tick().await;
+    w.tick().await;
+    let wk = w.worker_on("web", second).await;
+    let worker_id: factum::Uuid = wk["worker"].as_str().unwrap().parse().unwrap();
+    let res = factorium_domain::settings::Resource { slots: 1, ..Default::default() };
+    w.app.resource_declare("DEV", Some(res), false).await.unwrap();
+    w.app.worker_hold(worker_id, &["DEV".into()], 600_000, None).await.unwrap();
+    w.app.issue_add("web", "waiting ask", "body", true, &[]).await.unwrap();
+    let tree = std::path::PathBuf::from(wk["worktree"].as_str().unwrap());
+    let terminal = wk["terminal"].as_str().unwrap().to_string();
+    std::fs::write(tree.join("committed.txt"), "saved commit").unwrap();
+    w.git(&tree, &["add", "committed.txt"]).unwrap();
+    w.git(&tree, &["commit", "-m", "wip"]).unwrap();
+    std::fs::write(tree.join("uncommitted.txt"), "half done").unwrap();
+
+    // Advance past promote_bound so the slow gate starts running beside the ticks.
+    w.advance(31);
+    w.app.fetch_of_before_tick(|_| true).await.unwrap();
+    w.tick_alone().await;
+    crate::fixture::until_file(&hold.join("started")).await;
+    let pid: u32 = std::fs::read_to_string(hold.join("pid")).unwrap().trim().parse().unwrap();
+    assert!(factorium::host::procs::alive(pid), "slow gate runs before removal");
+
+    // Remove the checkout from another CLI run.
+    let ans = w.run().checkout_remove("web").await.unwrap();
+    assert_eq!((&ans["name"], &ans["removed"]), (&json!("web"), &json!(true)), "{ans}");
+    let stopped_workers = ans["stopped"]["workers"].as_array().unwrap();
+    assert_eq!(stopped_workers.len(), 2, "{ans}");
+    assert!(stopped_workers.iter().any(|w| w["issue"] == format!("web#{second}")), "{ans}");
+    let heavy = ans["stopped"]["heavy"].as_array().unwrap();
+    assert!(heavy.iter().any(|h| h["running"] == true && h["ended"] == true), "{ans}");
+    assert_eq!(ans["kept"]["open_issues"], 3, "{ans}");
+    assert!(ans["kept"]["worktrees"].as_array().unwrap().contains(&json!(tree.to_string_lossy())), "{ans}");
+    assert_eq!(ans["kept"]["goals"], json!([1]), "{ans}");
+    let back = ans["bring_back"].as_str().unwrap();
+    assert!(back.contains("factorium checkout add web ") && back.contains("--base main --proving proving"), "{back}");
+
+    // Neither worker nor gate runs unseen; uncommitted work is kept intact.
+    assert_eq!(w.app.workers(false).await.unwrap()["workers"], json!([]));
+    assert!(w.host.programs.backend.terminals.lock().unwrap()[&terminal].closed, "worker terminal closed");
+    assert!(!factorium::host::procs::alive(pid), "running slow gate process ended");
+    assert_eq!(w.app.heavy_depth().await.unwrap()["entries"], json!([]));
+    assert_eq!(std::fs::read_to_string(tree.join("uncommitted.txt")).unwrap(), "half done");
+    assert_eq!(std::fs::read_to_string(tree.join("committed.txt")).unwrap(), "saved commit");
+
+    // Next daemon tick collects the ended flight cleanly and doctor shows no finding or ask for web.
+    w.tick().await;
+    assert_eq!(w.doctor().await["asks"], json!([]), "removed checkout's ask does not nag");
+    assert!(w.finding("tmp:web").await.is_none(), "tmp:web cleared");
+    assert!(w.finding("goal:1").await.is_none(), "goal:1 cleared");
+    assert!(w.finding("failing:web").await.is_none(), "no failing:web");
+
+    // Bringing the checkout back resumes the open issue in its kept worktree.
+    std::fs::write(hold.join("release"), "").unwrap();
+    w.app.checkout_add("web", &repo, "main", "proving", None).await.unwrap();
+    w.tick().await;
+    w.tick().await;
+    let resumed = w.worker_on("web", second).await;
+    assert_eq!(resumed["worktree"], tree.to_string_lossy().as_ref(), "resumed in kept worktree: {resumed}");
+    assert_eq!(std::fs::read_to_string(tree.join("uncommitted.txt")).unwrap(), "half done");
 }
 
 #[tokio::test]

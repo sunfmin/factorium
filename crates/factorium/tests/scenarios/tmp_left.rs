@@ -469,8 +469,11 @@ fn growth_sums_the_runs_of_the_last_two_days_and_the_disk_line_names_the_largest
          /private/tmp/web.* 2 entries, 2.0 GiB"
     );
     let mut f = Vec::new();
-    s.findings(SHOWN + 2, &mut f);
+    s.findings(SHOWN + 2, |_| true, &mut f);
     assert_eq!(f.iter().map(|f| f.key.as_str()).collect::<Vec<_>>(), ["tmp:cli", "tmp:web", "tmp:unjudged:web"]);
+    let mut only_cli = Vec::new();
+    s.findings(SHOWN + 2, |c| c == "cli", &mut only_cli);
+    assert_eq!(only_cli.iter().map(|f| f.key.as_str()).collect::<Vec<_>>(), ["tmp:cli"]);
     assert!(f[0].what.contains("the last: `gate of cli` left "), "{}", f[0].what);
     assert!(f[1].what.contains("the last: `last gate of web` left "), "{}", f[1].what);
     assert!(f[2].what.contains("`unjudged of web` ended beside new "), "{}", f[2].what);

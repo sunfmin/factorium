@@ -228,10 +228,13 @@ impl App {
     /// nothing that is nowhere else, set aside now and removed beside the
     /// ticks ([`App::tree_ending`]), its branch forgotten once it is.
     pub(crate) async fn release_worker(&self, st: &Started, remove: bool) -> Answer<()> {
+        if !remove {
+            return Ok(());
+        }
         let c = self.checkout(&st.checkout).await?;
         let git = self.host.git(&c.path);
         let path = Path::new(&st.worktree);
-        if !remove || holds_own(&git, path, &st.branch, tip(&git, &c).as_deref(), &[]) {
+        if holds_own(&git, path, &st.branch, tip(&git, &c).as_deref(), &[]) {
             return Ok(());
         }
         // A nested worktree holding work holds this one, as its own work does: doctor names it.

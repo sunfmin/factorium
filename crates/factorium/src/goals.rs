@@ -5,6 +5,7 @@
 
 use std::collections::BTreeMap;
 
+use factorium_domain::checkout::Checkouts;
 use factorium_domain::goal::{
     self, At, Facts, Goal, GoalEvent, GoalList, Goals, Pace, Part, Seen, Stand, Standing, State, goals_id,
 };
@@ -14,7 +15,7 @@ use factorium_domain::line::{self, Landing, Line, LineEvent, Lines, NoCut};
 use factorium_domain::notice::{Key, Notice, Notices};
 use factorium_domain::settings::{Settings, Time};
 use factorium_domain::worker::{Status as WorkerStatus, Waiting, Workers};
-use factorium_domain::{issue_id, line_id, tracker, watch};
+use factorium_domain::{checkout_id, issue_id, line_id, tracker, watch};
 use factum::{Aggregate, StreamId};
 use serde_json::{Value, json};
 
@@ -29,12 +30,13 @@ pub enum Share {
     Beside,
 }
 
-/// What a goal's reading asks of a checkout: its line, whether it cuts, and why it makes
-/// none as things are, if so.
+/// What a goal's reading asks of a checkout: its line, whether it cuts, why it makes
+/// none as things are, if so, and whether it is off the list.
 struct Cutting {
     line: Line,
     cuts: bool,
     never: Option<NoCut>,
+    removed: bool,
 }
 
 impl App {
@@ -166,7 +168,7 @@ impl App {
     }
 
     /// Goal `n` as it stands now, read from its issues and every one they wait for.
-    async fn standing(&self, n: u64, g: &Goal, s: &Settings) -> Answer<Standing> {
+    pub(crate) async fn standing(&self, n: u64, g: &Goal, s: &Settings) -> Answer<Standing> {
         let facts = self.goal_facts(g.parts.iter().map(|p| p.issue.clone()).collect(), s).await?;
         Ok(g.read(n, &facts))
     }
@@ -191,32 +193,48 @@ impl App {
             if !lines.contains_key(&at.checkout) {
                 lines.insert(at.checkout.clone(), self.cutting(&at.checkout, s).await?);
             }
-            let stand = self.stand(&i, &lines[&at.checkout], &queue).await?;
+            let cutting = &lines[&at.checkout];
+            let stand = self.stand(&i, cutting, &queue).await?;
             let done = matches!(stand, Stand::Closed { .. });
-            if !done && !facts.paces.contains_key(&at.checkout) {
+            if !done && !cutting.removed && !facts.paces.contains_key(&at.checkout) {
                 facts.paces.insert(at.checkout.clone(), self.pace(&at.checkout).await?);
             }
-            if matches!(stand, Stand::Waits) {
+            if matches!(stand, Stand::Waits) && !cutting.removed {
                 unread.extend(i.waits.iter().map(|a| IssueRef::new(&a.checkout, a.number)));
             }
             facts.issues.insert(at, Seen { title: i.title, stand, waits: i.waits, not_before: i.not_before });
         }
-        facts.cuts = lines.into_iter().filter(|(_, c)| c.cuts).map(|(name, _)| name).collect();
+        for (name, c) in lines {
+            if c.cuts {
+                facts.cuts.insert(name.clone());
+            }
+            if c.removed {
+                facts.removed.insert(name);
+            }
+        }
         Ok(facts)
     }
 
     /// An outstanding landing stays outstanding until the base is known
-    /// to require no cut, or the cut has been installed.
+    /// to require no cut, or the cut has been installed. A checkout off the
+    /// list falls back to whether it ever cut when its repo is gone, and
+    /// opens no `no_checkout` failure.
     async fn cutting(&self, checkout: &str, s: &Settings) -> Answer<Cutting> {
         let line = self.state::<Lines>(line_id(checkout)).await?;
-        let declared =
-            self.checkout(checkout).await.and_then(|c| crate::declared_at(&self.host.git(&c.path), &c.fetched_base()));
+        let c = self.state::<Checkouts>(checkout_id(checkout)).await?;
+        if !c.listed {
+            let cuts = crate::declared_at(&self.host.git(&c.path), &c.fetched_base())
+                .map_or_else(|_| line.cut.is_some(), |d| d.cut.is_some());
+            let never = Some(NoCut::Stopped(format!("{checkout} is off the list")));
+            return Ok(Cutting { line, cuts, never, removed: true });
+        }
+        let declared = crate::declared_at(&self.host.git(&c.path), &c.fetched_base());
         let (cuts, never) = match declared {
             Ok(d) => (d.cut.is_some(), line.no_cut(s.ms(Time::CutRetry))),
             Err(e) if e.of_store() => return Err(e),
             Err(e) => (true, Some(NoCut::Stopped(format!("cannot verify the cut of {checkout}: {e}")))),
         };
-        Ok(Cutting { line, cuts, never })
+        Ok(Cutting { line, cuts, never, removed: false })
     }
 
     /// `checkout`'s landings, oldest first, each with when its cut was made.

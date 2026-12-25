@@ -435,6 +435,7 @@ impl Feishu<'_> {
 fn cause(c: &Cause) -> String {
     match c {
         Cause::Unlanded { on, reason } => format!("在等 {on}，它没做就关了（{}）", cut(reason, 200)),
+        Cause::Removed { on } => format!("在等 {on}，它的 checkout {} 已不在列表中", on.checkout),
         Cause::Person { on, why } => {
             let why = why.as_ref().map(|w| format!("（{}）", cut(w, 200))).unwrap_or_default();
             format!("在等 {on}，它在等你决定{why}")

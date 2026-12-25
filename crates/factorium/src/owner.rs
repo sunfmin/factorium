@@ -2,11 +2,13 @@
 //! the kit, the accounts, the settings, holds, and the heavy queue's unqueue.
 //! The tracker is `issues.rs`; doctor is `doctor.rs` (docs/adr/0001).
 
+use std::collections::BTreeSet;
 use std::path::Path;
 
 use factorium_domain::checkout::{
-    Add, AddCheckout, NameCheckoutRole, NameRole, RemoveCheckout, TurnCheckoutIdle, TurnIdle,
+    Add, AddCheckout, Checkout, Checkouts, NameCheckoutRole, NameRole, RemoveCheckout, TurnCheckoutIdle, TurnIdle,
 };
+use factorium_domain::goal::State as GoalState;
 use factorium_domain::issue::{IssueRef, Issues, Status};
 use factorium_domain::kit::*;
 use factorium_domain::line::{CutsHold, Hold, HoldCuts, HoldLandings, Lines};
@@ -14,8 +16,8 @@ use factorium_domain::settings::{
     Declare, DeclareResource, Resource, Set, SetSetting, SetText, SetTextValue, Setting, Text,
 };
 use factorium_domain::tracker::{self, shown};
-use factorium_domain::{declared, heavy};
-use factorium_domain::{issue_id, line_id};
+use factorium_domain::worker::Workers;
+use factorium_domain::{checkout_id, declared, heavy, issue_id, line_id};
 use factorium_harness::Harness;
 use factum::Uuid;
 use serde_json::json;
@@ -106,9 +108,99 @@ impl App {
         Ok(json!(self.checkout(name).await?))
     }
 
+    /// `checkout remove`: takes `name` off the list, stops its heavy queue
+    /// entries, kept cut release and live workers (keeping every worktree and
+    /// its uncommitted work), unstacks any landings, and answers what was
+    /// stopped, what was kept and the `checkout add` command to bring it back.
     pub async fn checkout_remove(&self, name: &str) -> Answer {
+        let c = self.state::<Checkouts>(checkout_id(name)).await?;
         self.submit::<RemoveCheckout>(name.to_string()).await?;
-        Ok(json!({ "name": name, "removed": true }))
+        let stopped_heavy = self.stop_checkout_heavy(name).await?;
+        let kept_release = self.data().cut_release(name);
+        let stopped_release = self.kept_by(&kept_release).is_some();
+        self.end_kept(&kept_release).await;
+        let mut stopped_workers = Vec::new();
+        let why = format!("checkout {name} was removed");
+        for w in self.live_workers().await?.into_iter().filter(|w| w.checkout == name) {
+            self.end_worker(w.worker, crate::life::End::because(why.clone(), true)).await?;
+            stopped_workers.push(json!({
+                "worker": w.worker, "issue": format!("{name}#{}", w.number),
+                "worktree": w.worktree, "branch": w.branch,
+            }));
+        }
+        if !stopped_workers.is_empty() {
+            self.note_halt().await?;
+        }
+        let open = self.rows(tracker::issues(Some(name), false)).await?;
+        let mut worktrees = BTreeSet::new();
+        for r in &open {
+            if let Some(st) = self.left(&self.issue(name, r.number).await?).await? {
+                worktrees.insert(st.worktree);
+            }
+        }
+        let settings = self.settings().await?;
+        let mut kept_goals = Vec::new();
+        for (n, g) in self.goals().await?.all.iter() {
+            if g.kept.dropped.is_none()
+                && g.parts.iter().any(|p| p.issue.checkout == name)
+                && self.standing(*n, g, &settings).await?.state == GoalState::Open
+            {
+                kept_goals.push(*n);
+            }
+        }
+        Ok(json!({
+            "name": name,
+            "removed": true,
+            "stopped": {
+                "workers": stopped_workers,
+                "heavy": stopped_heavy,
+                "release": stopped_release,
+            },
+            "kept": {
+                "open_issues": open.len(),
+                "worktrees": worktrees.into_iter().collect::<Vec<_>>(),
+                "goals": kept_goals,
+            },
+            "bring_back": bring_back(&c),
+        }))
+    }
+
+    /// Unqueues and ends every heavy queue entry of checkout `name`, commands before holds.
+    async fn stop_checkout_heavy(&self, name: &str) -> Answer<Vec<serde_json::Value>> {
+        let mut entries = Vec::new();
+        for entry in self.state::<heavy::Heavy>(heavy::queue_id()).await?.entries {
+            if self.heavy_of(&entry, name).await? {
+                entries.push(entry);
+            }
+        }
+        entries.sort_by_key(|e| e.is_hold());
+        let mut stopped = Vec::new();
+        for entry in entries {
+            self.end_heavy(heavy::End { id: entry.ask.id, ..heavy::End::default() }).await?;
+            if let Some(session) = entry.session {
+                let end = tokio::task::spawn_blocking(move || factorium_host::end(session));
+                end.await.map_err(|e| Refusal::new("internal", e.to_string()))?;
+            }
+            stopped.push(json!({
+                "id": entry.ask.id,
+                "what": entry.ask.what,
+                "running": entry.started_at.is_some(),
+                "ended": entry.session.is_some(),
+            }));
+        }
+        Ok(stopped)
+    }
+
+    async fn heavy_of(&self, entry: &heavy::Entry, name: &str) -> Answer<bool> {
+        let of_checkout = entry.ask.asker.line().is_some_and(|(c, _)| c == name)
+            || matches!(&entry.ask.asker, heavy::Asker::Idle { checkout } if checkout == name);
+        if of_checkout {
+            return Ok(true);
+        }
+        match entry.ask.asker.worker() {
+            Some(w) => Ok(self.state::<Workers>(w).await?.started.is_some_and(|st| st.checkout == name)),
+            None => Ok(false),
+        }
     }
 
     pub async fn checkout_list(&self) -> Answer {
@@ -256,4 +348,10 @@ fn known(harness: &str) -> Answer<()> {
     }
     let keys: Vec<&str> = Harness::all().iter().map(|h| h.key()).collect();
     Err(Refusal::new("no_harness", format!("{harness} is none of {}", keys.join(", "))))
+}
+
+/// The `checkout add` command that puts `c` back on the list.
+fn bring_back(c: &Checkout) -> String {
+    let role = c.role.as_deref().map_or(String::new(), |r| format!(" --role {r}"));
+    format!("factorium checkout add {} {} --base {} --proving {}{role}", c.name, c.path, c.base, c.proving)
 }

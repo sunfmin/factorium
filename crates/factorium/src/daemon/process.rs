@@ -205,10 +205,14 @@ impl App {
     pub(crate) async fn daemon_findings(
         &self,
         operator: bool,
+        checkouts: &[factorium_domain::checkout::Checkout],
         s: &Settings,
         f: &mut Vec<Found>,
     ) -> Answer<Option<daemon::SlowTick>> {
-        let kept = self.state::<daemon::Daemons>(daemon::daemon_id()).await?;
+        let mut kept = self.state::<daemon::Daemons>(daemon::daemon_id()).await?;
+        let listed = |c: &str| checkouts.iter().any(|x| x.name == c);
+        kept.failed.retain(|f| listed(&f.checkout));
+        kept.gate_lacks.retain(|c, _| listed(c));
         let zombies = if operator {
             self.daemon_pid().map_or(0, |pid| crate::load::zombies_of(&self.host.processes(), pid))
         } else {

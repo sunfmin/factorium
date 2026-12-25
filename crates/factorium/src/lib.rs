@@ -469,6 +469,10 @@ impl App {
         if c.listed { Ok(c) } else { Err(Refusal::new("no_checkout", format!("{name} is not on the list"))) }
     }
 
+    pub(crate) async fn is_listed(&self, name: &str) -> Answer<bool> {
+        Ok(self.state::<Checkouts>(checkout_id(name)).await?.listed)
+    }
+
     /// The fits configured at the repo's root at `rev`, and whether the gate
     /// `declared` there runs each ([`declared::Gate::fits`]); none where `rev` does not read.
     fn fits(&self, git: &Git, rev: &str, declared: &Declared) -> Vec<declared::Fitted> {

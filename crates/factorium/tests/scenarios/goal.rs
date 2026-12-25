@@ -433,3 +433,106 @@ async fn a_goal_s_time_is_its_longest_line_of_waits_at_its_checkouts_pace() {
     assert!(told.iter().any(|c| c.contains("**web#7** the form：已经做了 ")), "{told:?}");
     assert!(told.iter().any(|c| c.contains("最近 5 次最长的也只用了 ")), "{told:?}");
 }
+
+#[tokio::test]
+async fn after_a_checkout_is_removed_a_goal_of_its_issues_alone_is_no_finding_and_starts_no_watch_round() {
+    let w = World::new();
+    w.checkout("web").await;
+    w.kit().await;
+    // A checkout with no `[cut]`, like boltdisplay: its landed issues stay done after removal.
+    w.land_by_hand("web", "factorium.toml", "[gate]\nfast = \"true\"\n");
+    file(&w, "web", "first", &[]).await;
+    file(&w, "web", "second", &[]).await;
+    file(&w, "web", "third", &[wait("2")]).await;
+    w.app.goal_add("单仓目标", WORDS, &[part("web#1"), part("web#2"), part("web#3")]).await.unwrap();
+    w.tick().await;
+    w.lands("web", 1, "a").await;
+    // Close #2 without landing so #3 would be stuck while listed.
+    w.app.issue_close("web", 2, "not wanted").await.unwrap();
+    assert_eq!(issues(&show(&w).await["done"]), ["web#1", "web#2"]);
+    assert_eq!(issues(&show(&w).await["stuck"]), ["web#3"]);
+
+    let removed = w.app.checkout_remove("web").await.unwrap();
+    assert_eq!(removed["kept"]["goals"], json!([1]), "{removed}");
+
+    let g = show(&w).await;
+    assert_eq!(g["state"], "open", "{g}");
+    assert_eq!(issues(&g["done"]), ["web#1", "web#2"], "landed issue of no-cut repo stays done: {g}");
+    assert_eq!(g["stuck"], json!([]), "removed checkout's own issues are not stuck: {g}");
+    assert_eq!(g["when"]["why"], "web is off the list", "{g}");
+
+    w.advance(5);
+    w.tick().await;
+    assert!(w.finding("goal:1").await.is_none(), "no finding for goal of removed checkout alone");
+    assert!(w.app.watch_next().await.unwrap()["episodes"]["goal:1"].is_null(), "no watch round opens");
+}
+
+#[tokio::test]
+async fn a_goal_with_issues_of_a_removed_and_a_listed_checkout_still_goes_by_the_listed_one() {
+    let w = World::new();
+    two_checkouts(&w).await;
+    file(&w, "web", "removed side", &[]).await;
+    file(&w, "api", "listed side", &[]).await;
+    file(&w, "api", "prereq", &[]).await;
+    file(&w, "api", "blocked on api", &[wait("2")]).await;
+    file(&w, "api", "waits on removed", &[wait("web#1")]).await;
+    w.app.goal_add("跨仓目标", WORDS, &[part("web#1"), part("api#1"), part("api#3")]).await.unwrap();
+    w.app.goal_add("跨仓阻塞", WORDS, &[part("api#4")]).await.unwrap();
+    w.app.checkout_remove("web").await.unwrap();
+
+    // Still goes by api: no stuck from web#1, and `when` judges api alone.
+    let g = show(&w).await;
+    assert_eq!(g["stuck"], json!([]), "{g}");
+    assert!(g["when"]["why"].as_str().unwrap().contains("api has"), "when goes by listed checkout: {g}");
+    assert!(w.finding("goal:1").await.is_none(), "{g}");
+
+    // When api's issue gets stuck, the goal IS a finding naming api's issue.
+    w.app.issue_close("api", 2, "dropped").await.unwrap();
+    let g = show(&w).await;
+    assert_eq!(issues(&g["stuck"]), ["api#3"], "{g}");
+    let found = w.finding("goal:1").await.expect("stuck on listed checkout is a finding");
+    assert!(found["what"].as_str().unwrap().contains("api#3"), "{found}");
+
+    // A listed issue explicitly waiting on an open issue of the removed checkout reports `removed`.
+    let g2 = w.app.goal_show(2).await.unwrap();
+    assert_eq!(issues(&g2["stuck"]), ["api#4"], "{g2}");
+    assert_eq!(g2["stuck"][0]["cause"], json!({ "removed": { "on": "web#1" } }), "{g2}");
+    w.tick().await;
+    for _ in 0..4 {
+        w.advance(61);
+        w.tick().await;
+    }
+    assert!(cards(&w).iter().any(|c| c.contains("在等 web#1，它的 checkout web 已不在列表中")), "{:?}", cards(&w));
+}
+
+#[tokio::test]
+async fn an_issue_that_landed_and_was_cut_before_removal_still_counts_as_done() {
+    let w = World::new();
+    two_checkouts(&w).await;
+    file(&w, "web", "cut before removal", &[]).await;
+    file(&w, "api", "finishes later", &[]).await;
+    w.app.goal_add("先切后移", WORDS, &[part("web#1: web 已发布"), part("api#1: api 已发布")]).await.unwrap();
+
+    w.tick().await;
+    w.tick().await;
+    w.lands("web", 1, "a").await;
+    w.run().promote("web").await.unwrap();
+    w.run().cut("web").await.unwrap();
+    assert_eq!(issues(&show(&w).await["done"]), ["web#1"]);
+
+    // Remove web and even delete its repo directory on disk.
+    w.app.checkout_remove("web").await.unwrap();
+    std::fs::remove_dir_all(w.dir.join("repos/web")).unwrap();
+
+    let g = show(&w).await;
+    assert_eq!(issues(&g["done"]), ["web#1"], "landed and cut before removal still counts as done: {g}");
+    assert_eq!(g["done"][0]["finished"], true, "{g}");
+    assert_eq!(g["stuck"], json!([]), "{g}");
+
+    // Once api#1 lands and is cut, the whole goal is done.
+    w.lands("api", 1, "b").await;
+    w.run().promote("api").await.unwrap();
+    w.run().cut("api").await.unwrap();
+    let g = show(&w).await;
+    assert_eq!((&g["state"], issues(&g["done"])), (&json!("done"), vec!["web#1", "api#1"]), "{g}");
+}
