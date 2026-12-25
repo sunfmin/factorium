@@ -2811,6 +2811,15 @@
       "function": "App::roles_checked (closure)",
       "hash": "baf15de697c84f46",
       "reason": "The unwrap_or_else branch in roles_checked only runs if the spawn_blocking task running check_role panics or is cancelled; check_role catches errors without panicking and cannot be forced to panic through App without adding test-only hooks."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/host/src/follow.rs",
+      "start": 94,
+      "end": 95,
+      "function": "Running::drop",
+      "hash": "abd63721bc1edeb6",
+      "reason": "Dropping a listener whose program goes on past its stdin's end kills and reaps it only after the real 2 s GRACE it is given to end by itself: a test that reaches these lines waits those 2 s, too slow for a fast test, and the grace is what it would check."
     }
   ],
   "kept_mutants": [
