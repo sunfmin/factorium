@@ -2532,14 +2532,6 @@
   "kept_files": [
     {
       "suite": "rust",
-      "file": "crates/factorium/src/heavy.rs",
-      "prod_lines": 489,
-      "commits_90d": 58,
-      "commits_total": 58,
-      "reason": "Deep still (kept before at 293 lines, factorium#206): callers (gate.rs, line/cut.rs, line/stack.rs, idle.rs, work.rs, daemon, doctor) use one runner, heavy(Job, Turn), Job's per-kind constructors (gate, cut, exclusive, hold, idle), the beside hooks keyed by a pick over For (beside, beside_runs, unqueue_beside, beside_ended) and the tick hooks (asking_once, adopt_queued, note_rules, give_back). Behind them sit queueing, place-keeping, stale-rules exec, dead-pid cleanup, session noting, hold-bound/give-way/halt ending, runs beside the ticks and resource holds. Growth to 489 is feature work on the queue (resources and holds factorium#284/#286, urgent #393, stacked landing gates #383, work dirs #377, gate resources #435), each landing its rules in factorium_domain::heavy and only its use here. Splitting holds or the beside bookkeeping into files would move private helpers of the same runner, not deepen it; no test reaches past the interface (queue/admission/stall scenarios). factorium#442"
-    },
-    {
-      "suite": "rust",
       "file": "crates/domain/src/issue.rs",
       "prod_lines": 714,
       "commits_90d": 48,
@@ -2857,6 +2849,14 @@
       "commits_90d": 31,
       "commits_total": 31,
       "reason": "Cohesive session-delivery module behind tell/give/hand_brief/retry_held/flush_beside/typed_beside/outbox_of and comment-visibility helpers, hiding message formatting, parallel scoped flushing, beside-the-ticks typing serialization, brief-file appending when held, engine-limit holds, queued-turn grace confirmation against session files, and lost-message escalation to Wait. Churn is delivery rules landing in one home with no tests reaching past App."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/factorium/src/heavy.rs",
+      "prod_lines": 597,
+      "commits_90d": 117,
+      "commits_total": 117,
+      "reason": "Deep already: a caller hands App::heavy a Job and how it waits, and the turn's queueing, rejoining, running, stopping, giving back and recording stay behind it. Its churn is that lifecycle gaining cases (a run ended without a verdict, the memory guard, worker holds), each in one place; splitting it would spread the queue entry's state over modules that must change together."
     }
   ],
   "kept_spans": [
