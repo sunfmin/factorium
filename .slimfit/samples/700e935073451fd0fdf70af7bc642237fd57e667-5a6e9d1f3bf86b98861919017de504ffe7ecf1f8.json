@@ -1,0 +1,59 @@
+{
+  "tip": "700e935073451fd0fdf70af7bc642237fd57e667",
+  "from": "5a6e9d1f3bf86b98861919017de504ffe7ecf1f8",
+  "pool": 147,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/session/mod.rs:336:9: replace App::close_watch_session -> Answer<Option<String>> with Answer::from(None)",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/service.rs:59:9: replace App::launchd -> Launchctl<'_> with Default::default()",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/line/stack.rs:386:9: replace App::landing_gates -> Answer<()> with Answer::new(())",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/domain/src/watch.rs:314:9: replace <impl Aggregate for Watches>::code -> &'static str with \"xyzzy\"",
+        "outcome": "killed",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/line.rs:336:5: replace amended -> Answer<String> with Answer::from(String::new())",
+        "outcome": "unviable",
+        "at": "2:5"
+      },
+      {
+        "name": "crates/factorium/src/accounts.rs:56:9: replace App::running -> Answer<BTreeMap<String, u32>> with Answer::new(BTreeMap::from_iter([(String::new(), 0)]))",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/watch.rs:140:9: replace App::watch_status -> Answer<(Running, Option<Session>)> with Answer::from((Default::default(), None))",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/session/mod.rs:336:9: replace App::close_watch_session -> Answer<Option<String>> with Answer::from(Some(String::new()))",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/line.rs:232:9: replace App::promote_gated -> Answer<Stage> with Answer::new()",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/session/mod.rs:350:9: replace App::session_findings -> Answer<Vec<Found>> with Answer::from_iter([vec![Default::default()]])",
+        "outcome": "unviable",
+        "at": "7:9"
+      }
+    ]
+  }
+}

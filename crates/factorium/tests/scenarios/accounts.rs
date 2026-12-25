@@ -82,12 +82,20 @@ async fn a_worker_starts_on_stablehand_s_pick_its_secret_off_the_command_line_an
     w.app.worker_escalate(crate::fixture::id(&wk), "which API version?").await.unwrap();
     w.advance(5);
     w.tick().await;
-    let t = w.host.programs.backend.terminals.lock().unwrap();
-    let watch = t.values().find(|t| t.title == "factorium watch").expect("the watch's terminal");
+    let watch = {
+        let t = w.host.programs.backend.terminals.lock().unwrap();
+        t.values().find(|t| t.title == "factorium watch").cloned().expect("the watch's terminal")
+    };
     let wparts: Vec<&str> = watch.line.splitn(3, " && ").collect();
     let wfile = quoted_word(wparts[0], 2);
     let reads = watch.line.starts_with(". ") && wfile.starts_with(&secrets.to_string_lossy().into_owned());
     assert!(reads && !watch.line.contains("sk-ant"), "it reads its secret from a file first: {}", watch.line);
+
+    // It counts on its account from then on, beside the worker.
+    w.advance(5);
+    w.tick().await;
+    let both = format!("pick --machine {} --running team=2", this_machine());
+    assert!(asked(&w).contains(&both), "{:?}", asked(&w));
 }
 
 #[tokio::test]

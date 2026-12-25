@@ -679,6 +679,11 @@ async fn a_watch_whose_harness_fell_back_to_its_shell_is_started_again_and_takes
     let second = t["watch"].as_str().unwrap().to_string();
     assert_ne!(second, first, "a fresh session: {t}");
     assert!(w.terminal(&first).closed, "the fallen one is closed");
+    // At a shell still, just as long after its start as a start may take: it is let come up.
+    w.set_screen(&second, &[crate::fixture::SHELL]);
+    w.advance(5);
+    let t = w.tick().await.watch.unwrap();
+    assert_eq!(t["watch"].as_str(), Some(second.as_str()), "kept: {t}");
     w.watch_session(false);
     w.advance(5);
     w.tick().await;

@@ -1,0 +1,133 @@
+{
+  "tree": "700e935073451fd0fdf70af7bc642237fd57e667+e93f8102b71af8c8",
+  "picker": "claude-code:agent-a302f529e5213d64b:claude-opus-5-6",
+  "author": "claude-code:ad000cd6-0c91-5707-8339-e143472e236c:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/accounts.rs:62:48: replace += with *= in App::running",
+        "why": "The watch's account would count 0 instead of 1 with no panic; only a test that weighs the watch's own session when choosing an account notices.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/factorium/src/line/stack.rs:416:9: replace App::layer_dir_done with ()",
+        "why": "The new shared ending of a layer's work dir ignores its result and leaves failures to the sweep, so the sweep may hide that three callers no longer remove it.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/service.rs:116:9: replace App::check_domain -> Result<(), Refusal> with Ok(())",
+        "why": "The refusal for a missing login domain is an error path; without it bootstrap may still fail or pass in a way the tests accept.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/service.rs:164:16: delete ! in App::service_unload",
+        "why": "Unload would answer done while launchd still holds the target; only a test with a slow drop after bootout tells them apart.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/watch.rs:34:69: replace - with + in App::ensure_watch",
+        "why": "This voids the start-up grace now read from the session's own `at`; a session down just after its start would be replaced at once.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/factorium/src/watch.rs:34:77: replace > with >= in App::ensure_watch",
+        "why": "The exact UP_BOUND_MS boundary on the moved start time is easily left unasserted.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/factorium/src/watch.rs:37:68: replace - with + in App::ensure_watch",
+        "why": "This voids the second half of the unheard guard, so a fresh session inherits the old one's unheard time and is replaced again; it needs a test just after a replacement.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/watch.rs:45:52: replace || with && in App::ensure_watch",
+        "why": "A session would be kept only with a round running and its rules matching; this checks that an idle session on current rules stays, and one mid-round on old rules stays.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/watch.rs:141:50: replace && with || in App::watch_status",
+        "why": "The condition now reads `session.is_none()`; with || a watch never opened, or one with a recorded session, is said to have no free harness instead of Unknown.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/watch.rs:204:9: replace App::brief_watch -> Result<(), String> with Ok(())",
+        "why": "The outage brief now reads a whole Started from the reach file; Ok without typing survives unless a test reads what was typed, or the error, during a store outage.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/host/src/backend.rs:298:9: replace Backend<'a>::ready -> Result<(), String> with Ok(())",
+        "why": "A terminal that never gets ready would be silently accepted; stand-in backends are usually always ready.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/host/src/backend.rs:308:9: replace Backend<'a>::press -> Result<(), String> with Ok(())",
+        "why": "Raw key presses are a rarely asserted side effect, and their failure path even less so.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/host/src/backend.rs:469:60: delete ! in Backend<'a>::parse_terminal_run",
+        "why": "The rewritten fallback would replace a real complaint with `unreadable answer`, or give an empty one; only a test of the exact detail text sees it.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/host/src/shell.rs:180:9: delete field signal from struct SessionRan expression in wait_session",
+        "why": "The signal now reaches run, rejoin and run_session only through this field; losing it changes just the reason given for a run killed by a signal.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/host/src/shell.rs:181:9: delete field cpu_ms from struct SessionRan expression in wait_session",
+        "why": "cpu_ms is newly carried by SessionRan and is optional, so its silent loss as None may go unasserted.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/host/src/shell.rs:182:9: delete field took_ms from struct SessionRan expression in wait_session",
+        "why": "The elapsed time is now measured only here for all three callers; a constant 0 passes any test that does not check a real run's duration.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/host/src/shell.rs:294:16: delete field err from struct Said expression in Said::failed",
+        "why": "The new constructor carries why a program never started; tests may check only that it failed, not the reason.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/host/src/shell.rs:299:65: delete ! in Said::complaint",
+        "why": "The new shared choice of stderr, else stdout, would pick the empty one; it needs a test of the message with only one stream filled.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/host/src/shell.rs:492:22: delete field said from struct SessionRan expression in <impl Programs for System>::run_session",
+        "why": "With `..ran` a dropped `said` falls back to an empty default; scenarios use a stand-in host, so only a test of the real System's session output catches it.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "removed_tests": {
+    "rust": [
+      "crates/factorium/tests/scenarios/global_sync.rs:198: a_sync_that_finds_rolesmith_missing_as_brew_installs_it_is_tried_again_and_is_no_finding",
+      "crates/factorium/tests/scenarios/global_sync.rs:211: a_sync_that_finds_rolesmith_missing_with_no_install_under_way_is_a_finding_at_once",
+      "crates/factorium/tests/scenarios/memguard.rs:284: a_refused_read_of_the_log_starts_one_round_and_stays_in_doctor",
+      "crates/factorium/tests/scenarios/memguard.rs:309: a_refused_read_that_clears_and_returns_starts_no_second_round_and_stays_in_doctor_and_reds",
+      "crates/factorium/tests/scenarios/memguard.rs:370: past_memory_used_max_no_worker_starts_and_off_by_default"
+    ]
+  },
+  "added_lines": 107
+}
