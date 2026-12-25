@@ -1843,6 +1843,7 @@ says = "granted all at once or not at all: one waiting for a resource whose slot
 source = "docs/adr/0011-resources-queue-shortest-hold-first.md:23"
 check = ["test one_asking_for_two_resources_never_holds_one_while_it_waits_for_the_other"]
 why = "factorium has no `truefit sim`, and models/HeavyQueue.tla has no named resource; the grant is one decision of one tick over every resource asked for, and resource.rs runs one asking for two while another holds one of them"
+why_until = "2027-01-31"
 
 [[promise]]
 name = "hold-window-and-release"
