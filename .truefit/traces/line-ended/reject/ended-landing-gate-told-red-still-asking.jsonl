@@ -1,0 +1,3 @@
+{"event":"Done","state":{"asks":[1],"closed":[],"fast":[],"promoted":[0],"proving":[],"red":[0],"status":["landing"],"uncut":[],"unpromoted":[]},"step":1}
+{"event":"StackOn","state":{"asks":[1],"closed":[],"fast":[],"promoted":[0],"proving":[],"red":[0],"status":["landing"],"uncut":[],"unpromoted":[]},"step":2}
+{"event":"GateEnded","state":{"asks":[1],"closed":[],"fast":[],"promoted":[0],"proving":[],"red":[0],"status":["working"],"uncut":[],"unpromoted":[]},"step":3}

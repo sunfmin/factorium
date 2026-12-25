@@ -1,7 +1,7 @@
 {
-  "commit": "3c6620d3a78d1de6f7856408be31321ff2139b21",
+  "commit": "cea2f28aa8ef079d59d1c60dfb82f4ad13d94b58",
   "date": "2026-12-25",
-  "inputs": "a72f20fcc8eeda18509cf1a9ef67bfe430e1b62b34d22019b19efd08b766e59f",
+  "inputs": "73a3611cac9528b6b75b27c61fc659344dfb93c698e3490223d8a1a2100e2710",
   "result": "passes",
   "traces": {
     "accept": [
@@ -12,6 +12,19 @@
         "step": null
       }
     ],
-    "reject": []
+    "reject": [
+      {
+        "breaks": "LandingMoves",
+        "file": ".truefit/traces/line-ended/reject/ended-landing-gate-told-red-still-asking.jsonl",
+        "result": "disallowed",
+        "step": 3
+      },
+      {
+        "breaks": "PromotionMoves",
+        "file": ".truefit/traces/line-ended/reject/ended-promotion-gate-taken-for-green.jsonl",
+        "result": "disallowed",
+        "step": 10
+      }
+    ]
   }
 }
