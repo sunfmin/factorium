@@ -1,10 +1,16 @@
 {
-  "commit": "e10acdd933682b684cfaf7fa75350d49039fcc46",
-  "date": "2026-12-24",
-  "inputs": "66036190c682ca1b4c179ef303af52ebc0e8af1c55207851060436c491d368ee",
+  "commit": "1c9b7c677141dde9c423ec64f585f3bf57908d45",
+  "date": "2026-12-25",
+  "inputs": "92776680cccd285c7b379772493068130a13783123ccfeb463e9754993e0702a",
   "result": "passes",
   "traces": {
     "accept": [
+      {
+        "breaks": null,
+        "file": ".truefit/traces/line/accept/ended-promotion-gate-runs-again.jsonl",
+        "result": "allowed",
+        "step": null
+      },
       {
         "breaks": null,
         "file": ".truefit/traces/line/accept/lost-answer-lands-again.jsonl",

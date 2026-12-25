@@ -1,0 +1,12 @@
+{"event":"Done","state":{"asks":[1],"closed":[],"fast":[],"promoted":[0],"proving":[],"red":[0],"status":["landing"],"uncut":[],"unpromoted":[]},"step":1}
+{"event":"StackOn","state":{"asks":[1],"closed":[],"fast":[],"promoted":[0],"proving":[],"red":[0],"status":["landing"],"uncut":[],"unpromoted":[]},"step":2}
+{"event":"StackGate","state":{"asks":[1],"closed":[],"fast":[[1]],"promoted":[0],"proving":[],"red":[0],"status":["landing"],"uncut":[],"unpromoted":[]},"step":3}
+{"event":"StackPush","state":{"asks":[1],"closed":[],"fast":[[1]],"promoted":[0],"proving":[1],"red":[0],"status":["landing"],"uncut":[],"unpromoted":[]},"step":4}
+{"event":"LandRecord","state":{"asks":[1],"closed":[],"fast":[[1]],"promoted":[0],"proving":[1],"red":[0],"status":["landing"],"uncut":[],"unpromoted":[[1]]},"step":5}
+{"event":"LandEnd","state":{"asks":[],"closed":[],"fast":[[1]],"promoted":[0],"proving":[1],"red":[0],"status":["landed"],"uncut":[],"unpromoted":[[1]]},"step":6}
+{"event":"LandClose","state":{"asks":[],"closed":[1],"fast":[[1]],"promoted":[0],"proving":[1],"red":[0],"status":["landed"],"uncut":[],"unpromoted":[[1]]},"step":7}
+{"event":"StackLanded","state":{"asks":[],"closed":[1],"fast":[[1]],"promoted":[0],"proving":[1],"red":[0],"status":["landed"],"uncut":[],"unpromoted":[[1]]},"step":8}
+{"event":"PromRead","state":{"asks":[],"closed":[1],"fast":[[1]],"promoted":[0],"proving":[1],"red":[0],"status":["landed"],"uncut":[],"unpromoted":[[1]]},"step":9}
+{"event":"PromGate","state":{"asks":[],"closed":[1],"fast":[[1]],"promoted":[0],"proving":[1],"red":[0],"status":["landed"],"uncut":[],"unpromoted":[[1]]},"step":10}
+{"event":"PromRead","state":{"asks":[],"closed":[1],"fast":[[1]],"promoted":[0],"proving":[1],"red":[0],"status":["landed"],"uncut":[],"unpromoted":[[1]]},"step":11}
+{"event":"PromGate","state":{"asks":[],"closed":[1],"fast":[[1]],"promoted":[0],"proving":[1],"red":[0],"status":["landed"],"uncut":[],"unpromoted":[[1]]},"step":12}

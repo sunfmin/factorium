@@ -58,6 +58,8 @@ struct Layer {
     /// Once its gate is green: the commit it lands as, and its name.
     green: Option<(String, Vec<i64>)>,
     red: bool,
+    /// Its gate ended without a verdict.
+    ended: bool,
 }
 
 #[derive(Default)]
@@ -217,6 +219,11 @@ impl Trace {
                 }
                 self.step("StackGate");
             }
+            "LayerEnded" => {
+                let Some(i) = self.layer_of(data) else { return };
+                self.stack[i].ended = true;
+                self.step("GateEnded");
+            }
             "Unstacked" => self.unstacked(data),
             "Landed" => {
                 self.push_to("pushed");
@@ -265,6 +272,12 @@ impl Trace {
                 self.step(if gated { "PromPush" } else { at });
                 self.prom = "idle";
             }
+            "PromotionGateEnded" => {
+                self.prom_to("read");
+                self.line(kind, data);
+                self.step("PromGate");
+                self.prom = "idle";
+            }
             "RedCleared" => {
                 self.line(kind, data);
                 self.step("ClearRed");
@@ -295,7 +308,7 @@ impl Trace {
             merged.push(slot as i64);
         }
         self.names.insert(data["merged"].as_str().unwrap().into(), merged.clone());
-        self.stack.push(Layer { slot, on, merged, green: None, red: false });
+        self.stack.push(Layer { slot, on, merged, green: None, red: false, ended: false });
         self.step("StackOn");
     }
 
@@ -307,6 +320,8 @@ impl Trace {
         let landable = self.landable();
         let action = if self.push == "stale" {
             "StackStale"
+        } else if self.stack[i].ended {
+            "StackEnded"
         } else if i == landable && self.stack[i].red {
             self.push = "red";
             "StackRed"
