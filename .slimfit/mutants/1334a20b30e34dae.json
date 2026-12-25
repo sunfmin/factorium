@@ -1,0 +1,7 @@
+{
+  "tree": "edea68f04577e2b4c7ec27622e280fa57e57a571+d1fba762150c532c",
+  "picker": "agy:64d5c089-228e-462c-ba39-d0f0b6fcd499:default",
+  "author": "agy:0b27b03b-8321-56e9-b97f-e673a0f11b6c:default",
+  "none": "Lines 101, 115, and 116 cannot build (Holders is a Result with no Default and || is invalid in let-chains), and both line 102 mutants are directly caught on macOS by the /private/tmp and not-private-tmp assertions in holders_reads_unix_sockets_bound_under_tmp_as_under_private_tmp.",
+  "added_lines": 3
+}
