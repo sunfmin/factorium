@@ -6,9 +6,8 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 use factorium_domain::checkout::{
-    Add, AddCheckout, Checkout, Checkouts, NameCheckoutRole, NameRole, RemoveCheckout, TurnCheckoutIdle, TurnIdle,
+    Add, AddCheckout, Checkouts, NameCheckoutRole, NameRole, RemoveCheckout, TurnCheckoutIdle, TurnIdle,
 };
-use factorium_domain::goal::State as GoalState;
 use factorium_domain::issue::{IssueRef, Issues, Status};
 use factorium_domain::kit::*;
 use factorium_domain::line::{CutsHold, Hold, HoldCuts, HoldLandings, Lines};
@@ -110,8 +109,8 @@ impl App {
 
     /// `checkout remove`: takes `name` off the list, stops its heavy queue
     /// entries, kept cut release and live workers (keeping every worktree and
-    /// its uncommitted work), unstacks any landings, and answers what was
-    /// stopped, what was kept and the `checkout add` command to bring it back.
+    /// its uncommitted work), and answers what was stopped, what was kept and
+    /// the `checkout add` command to bring it back.
     pub async fn checkout_remove(&self, name: &str) -> Answer {
         let c = self.state::<Checkouts>(checkout_id(name)).await?;
         self.submit::<RemoveCheckout>(name.to_string()).await?;
@@ -123,10 +122,9 @@ impl App {
         let why = format!("checkout {name} was removed");
         for w in self.live_workers().await?.into_iter().filter(|w| w.checkout == name) {
             self.end_worker(w.worker, crate::life::End::because(why.clone(), true)).await?;
-            stopped_workers.push(json!({
-                "worker": w.worker, "issue": format!("{name}#{}", w.number),
-                "worktree": w.worktree, "branch": w.branch,
-            }));
+            let issue = format!("{name}#{}", w.number);
+            stopped_workers
+                .push(json!({ "worker": w.worker, "issue": issue, "worktree": w.worktree, "branch": w.branch }));
         }
         if !stopped_workers.is_empty() {
             self.note_halt().await?;
@@ -138,30 +136,21 @@ impl App {
                 worktrees.insert(st.worktree);
             }
         }
-        let settings = self.settings().await?;
-        let mut kept_goals = Vec::new();
-        for (n, g) in self.goals().await?.all.iter() {
-            if g.kept.dropped.is_none()
-                && g.parts.iter().any(|p| p.issue.checkout == name)
-                && self.standing(*n, g, &settings).await?.state == GoalState::Open
-            {
-                kept_goals.push(*n);
-            }
-        }
+        let goals = self.goals().await?;
+        let kept_goals: Vec<u64> = self
+            .standings(false, &self.settings().await?)
+            .await?
+            .into_iter()
+            .filter(|s| goals.all.get(&s.goal).is_some_and(|g| g.parts.iter().any(|p| p.issue.checkout == name)))
+            .map(|s| s.goal)
+            .collect();
+        let role = c.role.as_deref().map_or(String::new(), |r| format!(" --role {r}"));
+        let bring_back =
+            format!("factorium checkout add {} {} --base {} --proving {}{role}", c.name, c.path, c.base, c.proving);
         Ok(json!({
-            "name": name,
-            "removed": true,
-            "stopped": {
-                "workers": stopped_workers,
-                "heavy": stopped_heavy,
-                "release": stopped_release,
-            },
-            "kept": {
-                "open_issues": open.len(),
-                "worktrees": worktrees.into_iter().collect::<Vec<_>>(),
-                "goals": kept_goals,
-            },
-            "bring_back": bring_back(&c),
+            "name": name, "removed": true, "bring_back": bring_back,
+            "stopped": { "workers": stopped_workers, "heavy": stopped_heavy, "release": stopped_release },
+            "kept": { "open_issues": open.len(), "worktrees": worktrees.into_iter().collect::<Vec<_>>(), "goals": kept_goals },
         }))
     }
 
@@ -169,38 +158,37 @@ impl App {
     async fn stop_checkout_heavy(&self, name: &str) -> Answer<Vec<serde_json::Value>> {
         let mut entries = Vec::new();
         for entry in self.state::<heavy::Heavy>(heavy::queue_id()).await?.entries {
-            if self.heavy_of(&entry, name).await? {
+            let of_checkout = entry.ask.asker.line().is_some_and(|(c, _)| c == name)
+                || matches!(&entry.ask.asker, heavy::Asker::Idle { checkout } if checkout == name);
+            let of_worker = match entry.ask.asker.worker() {
+                Some(w) if !of_checkout => {
+                    self.state::<Workers>(w).await?.started.is_some_and(|st| st.checkout == name)
+                }
+                _ => false,
+            };
+            if of_checkout || of_worker {
                 entries.push(entry);
             }
         }
         entries.sort_by_key(|e| e.is_hold());
         let mut stopped = Vec::new();
         for entry in entries {
-            self.end_heavy(heavy::End { id: entry.ask.id, ..heavy::End::default() }).await?;
-            if let Some(session) = entry.session {
-                let end = tokio::task::spawn_blocking(move || factorium_host::end(session));
-                end.await.map_err(|e| Refusal::new("internal", e.to_string()))?;
-            }
+            self.drop_heavy(&entry).await?;
             stopped.push(json!({
-                "id": entry.ask.id,
-                "what": entry.ask.what,
-                "running": entry.started_at.is_some(),
-                "ended": entry.session.is_some(),
+                "id": entry.ask.id, "what": entry.ask.what,
+                "running": entry.started_at.is_some(), "ended": entry.session.is_some(),
             }));
         }
         Ok(stopped)
     }
 
-    async fn heavy_of(&self, entry: &heavy::Entry, name: &str) -> Answer<bool> {
-        let of_checkout = entry.ask.asker.line().is_some_and(|(c, _)| c == name)
-            || matches!(&entry.ask.asker, heavy::Asker::Idle { checkout } if checkout == name);
-        if of_checkout {
-            return Ok(true);
+    async fn drop_heavy(&self, entry: &heavy::Entry) -> Answer<()> {
+        self.end_heavy(heavy::End { id: entry.ask.id, ..heavy::End::default() }).await?;
+        if let Some(session) = entry.session {
+            let end = tokio::task::spawn_blocking(move || factorium_host::end(session));
+            end.await.map_err(|e| Refusal::new("internal", e.to_string()))?;
         }
-        match entry.ask.asker.worker() {
-            Some(w) => Ok(self.state::<Workers>(w).await?.started.is_some_and(|st| st.checkout == name)),
-            None => Ok(false),
-        }
+        Ok(())
     }
 
     pub async fn checkout_list(&self) -> Answer {
@@ -332,11 +320,7 @@ impl App {
         let Some(entry) = q.entries.into_iter().find(|e| e.ask.id == id) else {
             return Err(Refusal::new("no_entry", format!("the heavy queue holds no entry {id}")));
         };
-        self.end_heavy(heavy::End { id, ..heavy::End::default() }).await?;
-        if let Some(session) = entry.session {
-            let end = tokio::task::spawn_blocking(move || factorium_host::end(session));
-            end.await.map_err(|e| Refusal::new("internal", e.to_string()))?;
-        }
+        self.drop_heavy(&entry).await?;
         Ok(json!({ "unqueued": entry, "ended": entry.session.is_some() }))
     }
 }
@@ -348,10 +332,4 @@ fn known(harness: &str) -> Answer<()> {
     }
     let keys: Vec<&str> = Harness::all().iter().map(|h| h.key()).collect();
     Err(Refusal::new("no_harness", format!("{harness} is none of {}", keys.join(", "))))
-}
-
-/// The `checkout add` command that puts `c` back on the list.
-fn bring_back(c: &Checkout) -> String {
-    let role = c.role.as_deref().map_or(String::new(), |r| format!(" --role {r}"));
-    format!("factorium checkout add {} {} --base {} --proving {}{role}", c.name, c.path, c.base, c.proving)
 }

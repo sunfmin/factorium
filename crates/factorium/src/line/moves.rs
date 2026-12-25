@@ -536,7 +536,9 @@ impl App {
                 if let Stage::Gating(run, _) = f.stage {
                     self.stop_turn(*run).await;
                 }
-                f.ticket.release_dir(self, &mut |_| ());
+                if let Some(here) = f.ticket.here.take() {
+                    let _ = self.work_dir_done(&f.ticket.backend, f.ticket.kind, &checkout, &here.dir);
+                }
                 continue;
             }
             let ready = match &mut f.stage {

@@ -101,7 +101,7 @@ impl App {
     }
 
     /// Every open goal as it stands; with `all`, each done or dropped too.
-    async fn standings(&self, all: bool, s: &Settings) -> Answer<Vec<Standing>> {
+    pub(crate) async fn standings(&self, all: bool, s: &Settings) -> Answer<Vec<Standing>> {
         let goals = self.goals().await?;
         let listed = goals.all.iter().filter(|(_, g)| all || g.kept.dropped.is_none());
         let roots = listed.clone().flat_map(|(_, g)| g.parts.iter().map(|p| p.issue.clone())).collect();
@@ -168,7 +168,7 @@ impl App {
     }
 
     /// Goal `n` as it stands now, read from its issues and every one they wait for.
-    pub(crate) async fn standing(&self, n: u64, g: &Goal, s: &Settings) -> Answer<Standing> {
+    async fn standing(&self, n: u64, g: &Goal, s: &Settings) -> Answer<Standing> {
         let facts = self.goal_facts(g.parts.iter().map(|p| p.issue.clone()).collect(), s).await?;
         Ok(g.read(n, &facts))
     }
