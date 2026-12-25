@@ -1,0 +1,7 @@
+{
+  "tree": "045a0f2f2a5dbd5d8f30978fccf48c59be1021ef+d1fba762150c532c",
+  "picker": "grok:01a2acc3-b91b-7232-b258-0b0ae1b9d262:grok-4.7-build",
+  "author": "claude-code:d08c1442-a01c-577b-b8bf-fb849cc354ac:opus",
+  "none": "Same-words, changed-what, changed-fix, close-then-report, and the schema snapshot already hold every listed decision.",
+  "added_lines": 51
+}
