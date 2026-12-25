@@ -1,0 +1,59 @@
+{
+  "tip": "410e21827b996b1054b758d9acbc1a058ea43b8d",
+  "from": "ddfaffd06d4ffb5fe555d89c4b3c8d91de2c5d57",
+  "pool": 109,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/domain/src/goal.rs:577:9: replace Facts::delay -> Delay with Default::default()",
+        "outcome": "killed",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/domain/src/goal.rs:593:22: replace match guard self.removed.contains(&a.checkout) with false in Facts::delay",
+        "outcome": "killed",
+        "at": "18:22"
+      },
+      {
+        "name": "crates/factorium/src/goals.rs:178:9: replace App::goal_facts -> Answer<Facts> with Answer::new(Default::default())",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/notices.rs:433:9: replace App::follow_text -> Answer<String> with Answer::from_iter([String::new()])",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/lib.rs:473:9: replace App::checkout_state -> Answer<Checkout> with Answer::new(Default::default())",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/goals.rs:227:50: delete ! in App::cutting",
+        "outcome": "killed",
+        "at": "13:50"
+      },
+      {
+        "name": "crates/factorium/src/notices.rs:88:9: replace App::ask_notices -> Answer<Vec<Ask>> with Answer::new(vec![Default::default()])",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/doctor.rs:41:9: replace App::diagnose_since -> Answer<Option<Value>> with Answer::from(None)",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/domain/src/goal.rs:593:22: replace match guard self.removed.contains(&a.checkout) with true in Facts::delay",
+        "outcome": "killed",
+        "at": "18:22"
+      },
+      {
+        "name": "crates/factorium/src/notices.rs:433:9: replace App::follow_text -> Answer<String> with Answer::new()",
+        "outcome": "unviable",
+        "at": "2:9"
+      }
+    ]
+  }
+}
