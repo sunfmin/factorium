@@ -302,6 +302,56 @@ async fn a_refused_read_of_the_log_starts_one_round_and_stays_in_doctor() {
     assert!(unresolved.iter().any(|u| u["key"] == "memguard:unread" && u["rounds"] == 1), "{d}");
 }
 
+/// An owner-only finding that clears and comes back in the same words after
+/// its round was reported starts no second round; doctor still shows it in
+/// findings and unresolved while it stands, and a red gate still names it.
+#[tokio::test]
+async fn a_refused_read_that_clears_and_returns_starts_no_second_round_and_stays_in_doctor_and_reds() {
+    let w = World::new();
+    w.host.programs.fault("log-refused", true);
+    w.checkout("web").await;
+    w.kit().await;
+    w.watch_session(false);
+    w.advance(5);
+    let look = w.tick().await.watch.unwrap();
+    assert_eq!(look["round"]["episode"], "memguard:unread", "{look}");
+    w.app.watch_report("the owner's to give", None).await.unwrap();
+
+    // A good read clears the episode.
+    w.host.programs.fault("log-refused", false);
+    w.advance(5);
+    let look = w.tick().await.watch.unwrap();
+    assert_eq!((look["episodes"].clone(), look["round"].clone()), (json!(0), json!(null)), "{look}");
+    let cleared = w.doctor().await;
+    assert!(!cleared["findings"].as_array().unwrap().iter().any(|f| f["key"] == "memguard:unread"), "{cleared}");
+    assert_eq!(cleared["unresolved"], json!([]), "{cleared}");
+
+    // Refused again in the same words: no second round, immediately or past round_again.
+    w.host.programs.fault("log-refused", true);
+    for step in [5, 35] {
+        w.advance(step);
+        let look = w.tick().await.watch.unwrap();
+        assert_eq!((look["episodes"].clone(), look["round"].clone()), (json!(1), json!(null)), "{look}");
+    }
+    let d = w.doctor().await;
+    assert!(d["findings"].as_array().unwrap().iter().any(|f| f["key"] == "memguard:unread"), "{d}");
+    let unresolved = d["unresolved"].as_array().unwrap();
+    assert!(
+        unresolved.iter().any(|u| {
+            u["key"] == "memguard:unread" && u["rounds"] == 1 && u["last_report"] == "the owner's to give"
+        }),
+        "{d}"
+    );
+    let ran = w.run().worker_exclusive(None, &w.dir, "exit 2").await.unwrap();
+    let tail = ran["tail"].as_str().unwrap();
+    assert!(
+        tail.contains(
+            "the host's memory guard's kills could not be read: log: Could not open local log store: Operation not permitted"
+        ),
+        "{tail}"
+    );
+}
+
 #[tokio::test]
 async fn a_host_with_no_log_program_says_nothing_of_the_guard() {
     let w = World::new();

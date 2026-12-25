@@ -3,7 +3,8 @@
 //! round — a brief, a bound, and the report the watch files — and, still
 //! standing `round_again` after one ended, another, at most `rounds_max`:
 //! then it is unresolved. One only the owner can mend starts one round, none
-//! again. One round runs at a time.
+//! again while its words stay the same — even if it clears and comes back —
+//! until its words change. One round runs at a time.
 
 use std::collections::BTreeMap;
 
@@ -68,6 +69,11 @@ impl Watch {
             .iter()
             .filter(move |(k, e)| e.ended.is_some() && e.rounds >= e.max(rounds_max) && running != Some(*k))
     }
+
+    /// The prior report of an owner-only finding whose words match `(what, fix)`.
+    fn reported_owner(&self, key: &str, what: &str, fix: &str, owner: bool) -> Option<&OwnerReported> {
+        owner.then(|| self.owner_reported.get(key).filter(|r| r.what == what && r.fix == fix)).flatten()
+    }
 }
 
 impl Episode {
@@ -122,6 +128,18 @@ pub struct Report {
     pub at: i64,
 }
 
+/// An owner-only finding whose round was reported: remembered by key until
+/// its words (`what`, `fix`) change, so one that clears and comes back in
+/// the same words starts no second round.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct OwnerReported {
+    pub what: String,
+    pub fix: String,
+    pub round: u64,
+    pub at: i64,
+    pub report: String,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Watch {
@@ -165,6 +183,14 @@ pub struct Watch {
     /// Since when it is not running, and why, as the looks found it; `None`:
     /// it runs, or no look has found otherwise.
     pub down: Option<Down>,
+    /// Owner-only findings whose round was reported, keyed by finding key:
+    /// remembered until their words change, so one that clears and comes back
+    /// in the same words starts no second round.
+    pub owner_reported: BTreeMap<String, OwnerReported>,
+    /// An owner-only finding whose episode closed while its round was still
+    /// running: `(key, what, fix)`, so its report still remembers it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub closed_owner_round: Option<(String, String, String)>,
 }
 
 /// The watch not running: since the first look that found it so (ms), and
@@ -296,6 +322,11 @@ impl Aggregate for Watches {
     type State = Watch;
     type Event = WatchEvent;
 
+    /// "2": remembers reported owner-only findings across episodes.
+    fn code() -> &'static str {
+        "2"
+    }
+
     fn evolve(s: &mut Watch, event: WatchEvent) {
         match event {
             WatchEvent::WatchStarted(Started { terminal, harness, account, home, rules, backend, at }) => {
@@ -318,7 +349,11 @@ impl Aggregate for Watches {
             }
             WatchEvent::WatchUp => s.down = None,
             WatchEvent::EpisodeOpened { found: Found { key, what, fix, heard, quiet, owner }, at } => {
-                let e = Episode { what, fix, opened_at: at, heard, quiet, owner, ..Episode::default() };
+                let mut e = Episode { what, fix, opened_at: at, heard, quiet, owner, ..Episode::default() };
+                if let Some(prev) = s.reported_owner(&key, &e.what, &e.fix, owner) {
+                    (e.round, e.rounds) = (Some(prev.round), 1);
+                    e.ended = Some(RoundEnd { at: prev.at, report: Some(prev.report.clone()) });
+                }
                 s.episodes.insert(key, e);
             }
             WatchEvent::EpisodeHeard { key, heard } => {
@@ -326,7 +361,14 @@ impl Aggregate for Watches {
                     e.heard = heard;
                 }
             }
-            WatchEvent::EpisodeClosed { key } => _ = s.episodes.remove(&key),
+            WatchEvent::EpisodeClosed { key } => {
+                if let Some(e) = s.episodes.remove(&key)
+                    && e.owner
+                    && s.round.as_ref().is_some_and(|r| r.episode == key)
+                {
+                    s.closed_owner_round = Some((key, e.what, e.fix));
+                }
+            }
             WatchEvent::EpisodeSaid { key, what, fix } => {
                 if let Some(e) = s.episodes.get_mut(&key) {
                     (e.what, e.fix) = (what, fix);
@@ -343,8 +385,10 @@ impl Aggregate for Watches {
                 }
                 s.rounds = n;
                 s.round = Some(Round { n, episode, at, ended: None });
+                s.closed_owner_round = None;
             }
             WatchEvent::RoundEnded { .. } => {
+                s.closed_owner_round = None;
                 if let Some(episode) = end_round(s, s.last_look)
                     && let Some(e) = s.episodes.get_mut(&episode)
                 {
@@ -357,8 +401,21 @@ impl Aggregate for Watches {
             WatchEvent::DecidedRead { at } => s.decided_read = at,
             WatchEvent::Reported(r) => {
                 end_round(s, r.at);
-                if let Some(e) = s.episodes.get_mut(&r.episode) {
+                let closed = s.closed_owner_round.take().filter(|(k, _, _)| *k == r.episode);
+                let owner_words = if let Some(e) = s.episodes.get_mut(&r.episode) {
+                    if e.round.is_none() {
+                        (e.round, e.rounds) = (Some(r.round), 1);
+                    }
                     e.ended = Some(RoundEnd { at: r.at, report: Some(r.text.clone()) });
+                    e.owner.then(|| (e.what.clone(), e.fix.clone()))
+                } else {
+                    closed.map(|(_, what, fix)| (what, fix))
+                };
+                if let Some((what, fix)) = owner_words {
+                    s.owner_reported.insert(
+                        r.episode.clone(),
+                        OwnerReported { what, fix, round: r.round, at: r.at, report: r.text.clone() },
+                    );
                 }
                 kept(&mut s.reports, r);
             }
@@ -413,9 +470,10 @@ pub struct Found {
     /// A doctor line the watch has nothing to do for: its episode starts no round.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub quiet: bool,
-    /// Only the owner can mend it, as its fix says: its episode starts one
-    /// round, which tells him, and none again while it stands; doctor shows
-    /// it unresolved meanwhile.
+    /// Only the owner can mend it, as its fix says: it starts one round,
+    /// which tells him, and none again while its words stay the same — even
+    /// if it clears and comes back — until its words change; doctor shows it
+    /// unresolved while it stands.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub owner: bool,
 }
@@ -497,7 +555,16 @@ command!(LookNow, "watch.look", Watches, Look, |_p| watch_id(), |s, p, now| {
             .filter(|(k, e)| e.due(now.0, p.again, p.rounds_max) && !gone.contains(k) && ended != Some(*k))
             .min_by_key(|(_, e)| (e.round.is_some(), e.ended.as_ref().map_or(e.opened_at, |d| d.at)))
             .map(|(k, _)| k.clone())
-            .or_else(|| p.found.iter().find(|f| !f.quiet && !s.episodes.contains_key(&f.key)).map(|f| f.key.clone()));
+            .or_else(|| {
+                p.found
+                    .iter()
+                    .find(|f| {
+                        !f.quiet
+                            && !s.episodes.contains_key(&f.key)
+                            && s.reported_owner(&f.key, &f.what, &f.fix, f.owner).is_none()
+                    })
+                    .map(|f| f.key.clone())
+            });
         if let Some(episode) = &next {
             ev.push(WatchEvent::RoundStarted { n: s.rounds + 1, episode: episode.clone(), at: now.0 });
         }
