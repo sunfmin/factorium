@@ -149,34 +149,17 @@ pub fn run(
         }
     };
     started(child.id());
-    let (waited, timed_out, ended) = wait_session(child.id(), at, limit, stop);
+    let SessionRan { code, signal, cpu_ms, took_ms, timed_out, ended, .. } = wait_session(child.id(), at, limit, stop);
     let said = read_lossy(&log);
     let _ = std::fs::remove_file(&log);
-    let code = waited.and_then(|(status, _)| status.code());
-    let signal = waited.and_then(|(status, _)| status.signal());
-    let cpu_ms = waited.filter(|_| !ended).map(|(_, cpu_ms)| cpu_ms);
-    let took_ms = at.elapsed().as_millis() as u64;
     let ended = ended_why(timed_out, ended, signal, code.is_none().then_some("ended with no exit code"));
-    Ran {
-        ok: ended.is_none() && !timed_out && code == Some(0),
-        code,
-        tail: tail(&said),
-        said,
-        took_ms,
-        cpu_ms,
-        timed_out,
-        ended,
-    }
+    let ok = ended.is_none() && !timed_out && code == Some(0);
+    Ran { ok, code, tail: tail(&said), said, took_ms, cpu_ms, timed_out, ended }
 }
 
 /// Polls session leader `pid` until it exits, ending its session at `limit`
-/// or when `stop` says so.
-fn wait_session(
-    pid: u32,
-    at: Instant,
-    limit: Duration,
-    stop: &dyn Fn() -> bool,
-) -> (Option<(ExitStatus, u64)>, bool, bool) {
+/// or when `stop` says so: how it ended, `at` its start; what it printed is the caller's to read.
+fn wait_session(pid: u32, at: Instant, limit: Duration, stop: &dyn Fn() -> bool) -> SessionRan {
     let (mut timed_out, mut ended) = (false, false);
     let waited = loop {
         match reaped(pid) {
@@ -191,7 +174,16 @@ fn wait_session(
         }
         std::thread::sleep(Duration::from_millis(20));
     };
-    (waited, timed_out, ended)
+    let (status, cpu_ms) = waited.unzip();
+    SessionRan {
+        code: status.and_then(|s: ExitStatus| s.code()),
+        signal: status.and_then(|s| s.signal()),
+        cpu_ms: cpu_ms.filter(|_| !ended),
+        took_ms: at.elapsed().as_millis() as u64,
+        timed_out,
+        ended,
+        ..SessionRan::default()
+    }
 }
 
 /// The child `pid`, if it ended: how, and the CPU time, ms, it and its
@@ -244,14 +236,11 @@ fn read_lossy(path: &Path) -> String {
 /// Waits for the kept run in `session` ([`Programs::run_kept`], its files in `kept`), a child of
 /// this process, though a program it ran before started it: ended after `limit` or once `stop`.
 pub fn rejoin(kept: &Path, session: u32, limit: Duration, stop: &dyn Fn() -> bool) -> SessionRan {
-    let at = Instant::now();
-    // Its status is read from its file: who waited for it may have been replaced since.
-    let (waited, timed_out, ended) = wait_session(session, at, limit, stop);
+    let ran = wait_session(session, Instant::now(), limit, stop);
     let (out, err) = (read_lossy(&kept.join("out")), read_lossy(&kept.join("err")));
+    // Its status is read from its file: who waited for it may have been replaced since.
     let code = std::fs::read_to_string(kept.join("code")).ok().and_then(|c| c.trim().parse().ok());
-    let signal = waited.and_then(|(status, _)| status.signal());
-    let said = Said { ok: !ended && code == Some(0), out, err };
-    SessionRan { said, code, signal, took_ms: at.elapsed().as_millis() as u64, timed_out, ended, spawn_err: None }
+    SessionRan { said: Said { ok: !ran.ended && code == Some(0), out, err }, code, ..ran }
 }
 
 /// Ends every process of session `session`, a run's: TERM, then KILL what
@@ -300,6 +289,16 @@ pub struct Said {
 }
 
 impl Said {
+    /// One of a program that never started, and why.
+    fn failed(err: String) -> Said {
+        Said { err, ..Said::default() }
+    }
+
+    /// What a failed one said of it: its stderr, or its stdout where that is empty.
+    pub fn complaint(&self) -> &str {
+        [self.err.trim(), self.out.trim()].into_iter().find(|s| !s.is_empty()).unwrap_or_default()
+    }
+
     /// What it printed, or why it failed (`program args: stderr`).
     pub fn result(self, program: &str, args: &[&str]) -> Result<String, String> {
         match self.ok {
@@ -334,6 +333,8 @@ pub struct SessionRan {
     pub said: Said,
     pub code: Option<i32>,
     pub signal: Option<i32>,
+    /// As [`Ran::cpu_ms`].
+    pub cpu_ms: Option<u64>,
     pub took_ms: u64,
     pub timed_out: bool,
     pub ended: bool,
@@ -441,7 +442,7 @@ impl Programs for System {
                 out: String::from_utf8_lossy(&out.stdout).into_owned(),
                 err: String::from_utf8_lossy(&out.stderr).into_owned(),
             },
-            Err(e) => Said { ok: false, out: String::new(), err: format!("{program}: {e}") },
+            Err(e) => Said::failed(format!("{program}: {e}")),
         }
     }
 
@@ -452,7 +453,7 @@ impl Programs for System {
     fn run_with_input(&self, program: &str, args: &[&str], limit: Duration, input: String) -> Option<Said> {
         let (mut child, out, err) = match spawn_piped(program, args, false, input) {
             Ok(started) => started,
-            Err(e) => return Some(Said { ok: false, out: String::new(), err: e }),
+            Err(e) => return Some(Said::failed(e)),
         };
         let at = Instant::now();
         let status = loop {
@@ -487,12 +488,8 @@ impl Programs for System {
             }
         };
         started(child.id());
-        let (waited, timed_out, ended) = wait_session(child.id(), at, limit, stop);
-        let code = waited.and_then(|(status, _)| status.code());
-        let signal = waited.and_then(|(status, _)| status.signal());
-        let took_ms = at.elapsed().as_millis() as u64;
-        let said = collect(!ended && code == Some(0), out, err);
-        SessionRan { said, code, signal, took_ms, timed_out, ended, spawn_err: None }
+        let ran = wait_session(child.id(), at, limit, stop);
+        SessionRan { said: collect(!ran.ended && ran.code == Some(0), out, err), ..ran }
     }
 }
 
