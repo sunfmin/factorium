@@ -2503,6 +2503,30 @@
       "test": "factorium::scenarios_host::memguard::kills_reads_local_timestamps_at_a_non_zero_utc_offset",
       "hash": "16e0e425436be641",
       "reason": "It alone reads the log at an offset east of UTC, both the window asked for and the time each kill is given; every scenario's host is at UTC."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::stall::a_cut_owed_again_by_a_newer_promotion_is_no_finding_until_a_tick_had_time_to_start_it",
+      "hash": "7e90da4e8c170329",
+      "reason": "A failed cut is owed again by a newer promotion, and no stall finding opens until a tick had time to start it; finish.rs's test lands past the bound as a cut is made, with no failed cut."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::stall::an_overdue_promotion_names_the_queues_oldest_and_how_long_it_has_waited",
+      "hash": "6e3cdca95a70e6f2",
+      "reason": "Without a swap the finding names the heavy queue's oldest entry and how long it has waited; the swap's test asserts the words of a drain instead, which take their place."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::stall::a_stalled_queue_names_why_its_first_is_held_when_a_why_was_kept",
+      "hash": "4f8d8df1f48e4de1",
+      "reason": "The queue's finding gives the kept why its first is held, and none when it is empty; the bounds' test keeps no why and asserts only when the finding opens."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::stall::an_overdue_cut_queued_and_held_by_room_opens_no_finding_until_the_stall_bound",
+      "hash": "7f99f822c457c90b",
+      "reason": "A queued cut held by room opens no finding until the stall bound; one_cut.rs's test asks for a cut by hand and never reads the findings."
     }
   ],
   "kept_files": [
