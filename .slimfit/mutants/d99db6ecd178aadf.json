@@ -1,0 +1,7 @@
+{
+  "tree": "edea68f04577e2b4c7ec27622e280fa57e57a571+d1fba762150c532c",
+  "picker": "agy:a38009e6-ebc6-4df8-8486-aac760f6aa4a:gemini-4-neon-high",
+  "author": "claude-code:b5cf831c-98f8-5806-ac30-c7b6ce36460e:opus",
+  "none": "Three candidates cannot build (Default::default() for Result and || in let-chains), and the two on line 102 are directly killed by holders_reads_unix_sockets_bound_under_tmp_as_under_private_tmp testing both /private/tmp and another directory against /tmp/x.1/sock.",
+  "added_lines": 3
+}

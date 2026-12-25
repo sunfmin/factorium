@@ -1,0 +1,34 @@
+{
+  "tip": "edea68f04577e2b4c7ec27622e280fa57e57a571",
+  "from": "655e55993053af8e676815a04629e2ba510efe29",
+  "pool": 5,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/host/src/tmp.rs:102:51: replace == with != in holders",
+        "outcome": "killed",
+        "at": "5:51"
+      },
+      {
+        "name": "crates/host/src/tmp.rs:115:13: replace && with || in holders",
+        "outcome": "unviable",
+        "at": "18:13"
+      },
+      {
+        "name": "crates/host/src/tmp.rs:116:13: replace && with || in holders",
+        "outcome": "unviable",
+        "at": "19:13"
+      },
+      {
+        "name": "crates/host/src/tmp.rs:101:5: replace holders -> Holders with Default::default()",
+        "outcome": "unviable",
+        "at": "4:5"
+      },
+      {
+        "name": "crates/host/src/tmp.rs:102:44: replace && with || in holders",
+        "outcome": "killed",
+        "at": "5:44"
+      }
+    ]
+  }
+}
