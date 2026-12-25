@@ -6,7 +6,7 @@
       "tests": 1160,
       "failures": 0,
       "test_seconds": 186.755,
-      "covered_lines": 20095,
+      "covered_lines": 20097,
       "uncovered_lines": 107
     }
   },
@@ -94,6 +94,13 @@
       "from": 0.0,
       "to": 1.0,
       "reason": "App::alike is private and only called by send_beside and flush_beside, neither of which touches the heavy queue or reads App.rules, so deleting rules from App::alike is unobservable through the outermost scenarios (ADR 0032; factorium#127)."
+    },
+    {
+      "suite": "rust",
+      "metric": "survived_mutants",
+      "from": 0.0,
+      "to": 1.0,
+      "reason": "App::goal_facts: replacing && with || in !done && !facts.paces.contains_key(&at.checkout) only recomputes identical checkout pace for open issues or inserts unused pace entries for closed issues; Goal::read never consults pace for closed issues, so the guard only spares store reads (factorium#138)."
     }
   ],
   "kept": [
@@ -2831,8 +2838,8 @@
   "mutants_from": "aecedfe95ea64c2ffd1051647d481738087a510c",
   "measured": {
     "rust": {
-      "uncovered_lines": 281,
-      "test_seconds": 902.013
+      "uncovered_lines": 279,
+      "test_seconds": 935.262
     }
   }
 }

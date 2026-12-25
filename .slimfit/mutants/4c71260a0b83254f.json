@@ -1,0 +1,16 @@
+{
+  "tree": "869acb4502c01e49c99570cb45738ee98f7d5a5f+d1fba762150c532c",
+  "picker": "agy:de4d796a-98f9-4e1b-813a-cbfb6a229060:default",
+  "author": "agy:57249dd3-5e50-568c-acaa-42a331a5e1d7:default",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/goals.rs:198:22: replace && with || in App::goal_facts",
+        "why": "With ||, open issues redundantly recompute and overwrite the same checkout pace while closed issues only add unused entries to facts.paces, neither of which tests are likely to observe.",
+        "outcome": "survived",
+        "first_outcome": "survived"
+      }
+    ]
+  },
+  "added_lines": 10
+}
