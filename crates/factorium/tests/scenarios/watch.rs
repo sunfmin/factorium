@@ -818,3 +818,105 @@ async fn a_new_watch_session_unreadable_is_not_marked_down_and_one_that_exited_i
     let not_running = w.app.doctor().await.unwrap()["watch"]["not_running"].as_str().unwrap_or_default().to_string();
     assert!(not_running.contains("its session's terminal is gone"), "{not_running}");
 }
+
+/// A finding that is not the owner's, after its round is reported and it
+/// clears, starts a new round when it comes back in the same words.
+#[tokio::test]
+async fn a_non_owner_finding_that_clears_and_returns_in_the_same_words_starts_a_new_round() {
+    let w = World::new();
+    let wk = escalated(&w).await;
+    w.advance(5);
+    assert_eq!(w.tick().await.watch.unwrap()["round"]["n"], 1);
+    w.app.watch_report("Answered: v2.", None).await.unwrap();
+    w.app.watch_restart(id(&wk), "Use v2.", false).await.unwrap();
+    w.advance(5);
+    w.tick().await;
+    assert_eq!(w.app.watch_next().await.unwrap()["episodes"], json!({}));
+
+    // Same worker escalates with the exact same words again: starts round 2.
+    w.advance(1);
+    escalate(&w, &wk, "which API version?").await;
+    assert_eq!(w.tick().await.watch.unwrap()["round"]["n"], 2);
+}
+
+/// Owner-only findings in general: once reported, coming back in the same
+/// words starts no second round and stays unresolved in doctor; changed
+/// words (`what` or `fix`), or an unreported round, starts a new round.
+#[test]
+fn an_owner_finding_coming_back_in_the_same_words_starts_no_round_until_its_words_change() {
+    use factorium_domain::watch::{FileReport, Filed, Found, Look, LookNow, Watch, Watches};
+    use factum::{Aggregate, By, Command, Instant};
+    let by = By::Principal("test".into());
+    let look = |s: &mut Watch, at: i64, found: Vec<Found>, ready: bool| {
+        let p = Look { found, bound: 1_000, again: 100, rounds_max: 3, ready, running: Default::default() };
+        let events = LookNow::decide(s, &p, &by, Instant(at)).unwrap().events;
+        events.into_iter().for_each(|e| Watches::evolve(s, e));
+        s.round.as_ref().map(|r| (r.n, r.episode.clone()))
+    };
+    let report = |s: &mut Watch, at: i64, text: &str| {
+        let p = Filed { text: text.into(), human: None };
+        let events = FileReport::decide(s, &p, &by, Instant(at)).unwrap().events;
+        events.into_iter().for_each(|e| Watches::evolve(s, e));
+    };
+    let owner = |key: &str, what: &str, fix: &str| Found { owner: true, ..Found::new(key.into(), what.into(), fix) };
+
+    let mut s = Watch::default();
+    assert_eq!(look(&mut s, 10, vec![owner("host:perm", "denied A", "grant it")], true), Some((1, "host:perm".into())));
+    report(&mut s, 20, "told owner A");
+
+    // Clears, then returns in the same words (first while watch is not ready, then ready, then past `again`).
+    assert_eq!(look(&mut s, 30, vec![], true), None);
+    assert_eq!(s.unresolved(3).count(), 0);
+    assert_eq!(look(&mut s, 40, vec![owner("host:perm", "denied A", "grant it")], false), None);
+    assert_eq!(look(&mut s, 50, vec![owner("host:perm", "denied A", "grant it")], true), None);
+    assert_eq!(look(&mut s, 500, vec![owner("host:perm", "denied A", "grant it")], true), None);
+    assert_eq!(s.unheard_since(100, 3), None);
+    let unresolved: Vec<_> = s.unresolved(3).collect();
+    assert_eq!(unresolved.len(), 1);
+    assert_eq!(unresolved[0].0, "host:perm");
+    assert_eq!(unresolved[0].1.rounds, 1);
+    assert_eq!(unresolved[0].1.ended.as_ref().and_then(|e| e.report.as_deref()), Some("told owner A"));
+
+    // Returning alongside a new finding does not block the new finding's round.
+    assert_eq!(look(&mut s, 510, vec![], true), None);
+    let both = vec![owner("host:perm", "denied A", "grant it"), Found::new("other:1".into(), "broke".into(), "mend")];
+    assert_eq!(look(&mut s, 520, both, true), Some((2, "other:1".into())));
+    report(&mut s, 530, "mended");
+
+    // Clears and returns with changed `what`: starts a round.
+    assert_eq!(look(&mut s, 540, vec![], true), None);
+    assert_eq!(
+        look(&mut s, 550, vec![owner("host:perm", "denied B", "grant it")], true),
+        Some((3, "host:perm".into()))
+    );
+    report(&mut s, 560, "told owner B");
+    assert_eq!(look(&mut s, 570, vec![], true), None);
+    assert_eq!(look(&mut s, 580, vec![owner("host:perm", "denied B", "grant it")], true), None);
+
+    // Clears and returns with changed `fix`: starts a round.
+    assert_eq!(look(&mut s, 590, vec![], true), None);
+    assert_eq!(
+        look(&mut s, 600, vec![owner("host:perm", "denied B", "grant it in settings")], true),
+        Some((4, "host:perm".into()))
+    );
+    report(&mut s, 610, "told owner C");
+    assert_eq!(look(&mut s, 620, vec![], true), None);
+
+    // An owner finding whose round timed out unreported still starts a round when it returns.
+    assert_eq!(look(&mut s, 700, vec![owner("host:cert", "expired", "renew")], true), Some((5, "host:cert".into())));
+    assert_eq!(look(&mut s, 1_800, vec![owner("host:cert", "expired", "renew")], true), None);
+    assert_eq!(look(&mut s, 1_900, vec![], true), None);
+    assert_eq!(look(&mut s, 2_000, vec![owner("host:cert", "expired", "renew")], true), Some((6, "host:cert".into())));
+
+    // Closing while its round is still running still remembers it once that round is reported.
+    assert_eq!(look(&mut s, 2_050, vec![], true), Some((6, "host:cert".into())));
+    report(&mut s, 2_060, "told owner cert");
+    assert_eq!(look(&mut s, 2_100, vec![owner("host:cert", "expired", "renew")], true), None);
+
+    // Closing and reopening while its round is still running ends with that round reported.
+    assert_eq!(look(&mut s, 2_200, vec![owner("host:flap", "flapped", "fix it")], true), Some((7, "host:flap".into())));
+    assert_eq!(look(&mut s, 2_210, vec![], true), Some((7, "host:flap".into())));
+    assert_eq!(look(&mut s, 2_220, vec![owner("host:flap", "flapped", "fix it")], true), Some((7, "host:flap".into())));
+    report(&mut s, 2_230, "told owner flap");
+    assert_eq!(look(&mut s, 2_400, vec![owner("host:flap", "flapped", "fix it")], true), None);
+}
