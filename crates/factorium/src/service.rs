@@ -55,6 +55,10 @@ impl Session {
 }
 
 impl App {
+    fn launchd(&self) -> Launchctl<'_> {
+        Launchctl(self.host.programs())
+    }
+
     fn service_file(&self) -> PathBuf {
         self.host.home().join("Library/LaunchAgents").join(format!("{LABEL}.plist"))
     }
@@ -82,7 +86,7 @@ impl App {
     }
 
     fn loaded_targets(&self, session: Session) -> impl Iterator<Item = String> {
-        let launchd = Launchctl(self.host.programs());
+        let launchd = self.launchd();
         [session, session.spec().3].into_iter().map(|s| self.service_target(s)).filter(move |t| launchd.loaded(t))
     }
 
@@ -105,11 +109,11 @@ impl App {
     }
 
     fn service_bootout(&self, target: &str) -> Result<(), Refusal> {
-        Launchctl(self.host.programs()).bootout(target).map_err(crate::fail("launchctl"))
+        self.launchd().bootout(target).map_err(crate::fail("launchctl"))
     }
 
     fn check_domain(&self, session: Session) -> Result<(), Refusal> {
-        let launchd = Launchctl(self.host.programs());
+        let launchd = self.launchd();
         let gui = self.service_domain(Session::Login);
         if session == Session::Login
             && !launchd.loaded(&gui)
@@ -128,7 +132,7 @@ impl App {
 
     fn service_bootstrap(&self, file: &Path, session: Session) -> Result<(), Refusal> {
         self.check_domain(session)?;
-        Launchctl(self.host.programs()).bootstrap(&self.service_domain(session), file).map_err(crate::fail("launchctl"))
+        self.launchd().bootstrap(&self.service_domain(session), file).map_err(crate::fail("launchctl"))
     }
 
     /// Loads the installed agent again when launchd lost it: a boot loads no
@@ -157,7 +161,7 @@ impl App {
     fn service_unload(&self, target: &str) -> Result<(), Refusal> {
         self.service_bootout(target)?;
         for waited in 0..=DROP_TENTHS {
-            if !Launchctl(self.host.programs()).loaded(target) {
+            if !self.launchd().loaded(target) {
                 return Ok(());
             }
             if waited < DROP_TENTHS {
