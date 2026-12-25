@@ -2461,6 +2461,18 @@
       "test": "factorium::scenarios_owner::goal::after_a_checkout_is_removed_a_goal_of_its_issues_alone_is_no_finding_and_starts_no_watch_round",
       "hash": "0ed745f97d1a95ce",
       "reason": "It alone checks that a goal whose issues were all of a removed checkout is no finding and starts no watch round; the other ends an issue wait and asserts neither, and its waiting issues need the checkout this one removes."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_worker::terminals::line_idle_and_program_jobs_run_through_the_backend_while_worker_commands_stay_local",
+      "hash": "f194a04629f43133",
+      "reason": "It alone checks which jobs run through the backend's terminal run (the line's, idle work's and a program's) and which stay local (a worker's own); the other checks a close the backend ignores and runs no such job."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_worker::terminals::a_worker_s_terminal_is_never_an_orphan_while_it_closes",
+      "hash": "0d4e1a88ce9e979e",
+      "reason": "It needs a backend whose close takes, held while a sweep looks, to check that a terminal being closed is no orphan; the other's backend ignores the close, so its terminal is one that stays and doctor names it: the setups conflict."
     }
   ],
   "kept_files": [
