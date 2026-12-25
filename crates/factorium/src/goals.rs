@@ -5,7 +5,6 @@
 
 use std::collections::BTreeMap;
 
-use factorium_domain::checkout::Checkouts;
 use factorium_domain::goal::{
     self, At, Facts, Goal, GoalEvent, GoalList, Goals, Pace, Part, Seen, Stand, Standing, State, goals_id,
 };
@@ -15,7 +14,7 @@ use factorium_domain::line::{self, Landing, Line, LineEvent, Lines, NoCut};
 use factorium_domain::notice::{Key, Notice, Notices};
 use factorium_domain::settings::{Settings, Time};
 use factorium_domain::worker::{Status as WorkerStatus, Waiting, Workers};
-use factorium_domain::{checkout_id, issue_id, line_id, tracker, watch};
+use factorium_domain::{issue_id, line_id, tracker, watch};
 use factum::{Aggregate, StreamId};
 use serde_json::{Value, json};
 
@@ -204,14 +203,8 @@ impl App {
             }
             facts.issues.insert(at, Seen { title: i.title, stand, waits: i.waits, not_before: i.not_before });
         }
-        for (name, c) in lines {
-            if c.cuts {
-                facts.cuts.insert(name.clone());
-            }
-            if c.removed {
-                facts.removed.insert(name);
-            }
-        }
+        facts.cuts = lines.iter().filter(|(_, c)| c.cuts).map(|(n, _)| n.clone()).collect();
+        facts.removed = lines.into_iter().filter(|(_, c)| c.removed).map(|(n, _)| n).collect();
         Ok(facts)
     }
 
@@ -220,21 +213,18 @@ impl App {
     /// list falls back to whether it ever cut when its repo is gone, and
     /// opens no `no_checkout` failure.
     async fn cutting(&self, checkout: &str, s: &Settings) -> Answer<Cutting> {
-        let line = self.state::<Lines>(line_id(checkout)).await?;
-        let c = self.state::<Checkouts>(checkout_id(checkout)).await?;
-        if !c.listed {
-            let cuts = crate::declared_at(&self.host.git(&c.path), &c.fetched_base())
-                .map_or_else(|_| line.cut.is_some(), |d| d.cut.is_some());
-            let never = Some(NoCut::Stopped(format!("{checkout} is off the list")));
-            return Ok(Cutting { line, cuts, never, removed: true });
-        }
+        let (line, c) = (self.state::<Lines>(line_id(checkout)).await?, self.checkout_state(checkout).await?);
         let declared = crate::declared_at(&self.host.git(&c.path), &c.fetched_base());
-        let (cuts, never) = match declared {
-            Ok(d) => (d.cut.is_some(), line.no_cut(s.ms(Time::CutRetry))),
-            Err(e) if e.of_store() => return Err(e),
-            Err(e) => (true, Some(NoCut::Stopped(format!("cannot verify the cut of {checkout}: {e}")))),
+        let (cuts, never) = match (c.listed, declared) {
+            (false, d) => (
+                d.map_or_else(|_| line.cut.is_some(), |d| d.cut.is_some()),
+                Some(NoCut::Stopped(format!("{checkout} is off the list"))),
+            ),
+            (true, Ok(d)) => (d.cut.is_some(), line.no_cut(s.ms(Time::CutRetry))),
+            (true, Err(e)) if e.of_store() => return Err(e),
+            (true, Err(e)) => (true, Some(NoCut::Stopped(format!("cannot verify the cut of {checkout}: {e}")))),
         };
-        Ok(Cutting { line, cuts, never, removed: false })
+        Ok(Cutting { line, cuts, never, removed: !c.listed })
     }
 
     /// `checkout`'s landings, oldest first, each with when its cut was made.

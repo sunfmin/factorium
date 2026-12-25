@@ -757,20 +757,15 @@ impl Goal {
         };
         if g.state == State::Open {
             let none = |why| When { why: Some(why), ..When::default() };
-            let open = |p: &&Part| facts.issues.get(&p.issue).is_some_and(|s| !matches!(s.stand, Stand::Closed { .. }));
-            let listed: Vec<Part> =
-                self.parts.iter().filter(|p| !facts.removed.contains(&p.issue.checkout)).cloned().collect();
+            let open = |p: &Part| facts.issues.get(&p.issue).is_some_and(|s| !matches!(s.stand, Stand::Closed { .. }));
+            let (removed, listed): (Vec<Part>, Vec<Part>) =
+                self.parts.iter().cloned().partition(|p| facts.removed.contains(&p.issue.checkout));
             g.when = if g.of == 0 {
                 none("it has no issue yet".into())
-            } else if !listed.iter().any(|p| open(&p)) {
-                let gone: Vec<&str> = self
-                    .parts
-                    .iter()
-                    .filter(|p| facts.removed.contains(&p.issue.checkout) && open(p))
-                    .map(|p| p.issue.checkout.as_str())
-                    .collect::<BTreeSet<_>>()
-                    .into_iter()
-                    .collect();
+            } else if !listed.iter().any(open) {
+                let gone = Vec::from_iter(
+                    removed.iter().filter(|p| open(p)).map(|p| p.issue.checkout.as_str()).collect::<BTreeSet<_>>(),
+                );
                 let verb = if gone.len() == 1 { "is" } else { "are" };
                 none(format!("{} {verb} off the list", gone.join(", ")))
             } else {

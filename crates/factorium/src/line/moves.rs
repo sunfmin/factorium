@@ -532,7 +532,7 @@ impl App {
         let mut flights = self.beside_take::<Box<Flight>>(|_| true).into_iter();
         while let Some(mut f) = flights.next() {
             let (checkout, kind) = (f.ticket.c.name.clone(), f.ticket.kind);
-            if !self.is_listed(&checkout).await? {
+            if !self.checkout_state(&checkout).await?.listed {
                 if let Stage::Gating(run, _) = f.stage {
                     self.stop_turn(*run).await;
                 }

@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 use factorium_domain::checkout::{
-    Add, AddCheckout, Checkouts, NameCheckoutRole, NameRole, RemoveCheckout, TurnCheckoutIdle, TurnIdle,
+    Add, AddCheckout, NameCheckoutRole, NameRole, RemoveCheckout, TurnCheckoutIdle, TurnIdle,
 };
 use factorium_domain::issue::{IssueRef, Issues, Status};
 use factorium_domain::kit::*;
@@ -16,7 +16,7 @@ use factorium_domain::settings::{
 };
 use factorium_domain::tracker::{self, shown};
 use factorium_domain::worker::Workers;
-use factorium_domain::{checkout_id, declared, heavy, issue_id, line_id};
+use factorium_domain::{declared, heavy, issue_id, line_id};
 use factorium_harness::Harness;
 use factum::Uuid;
 use serde_json::json;
@@ -112,7 +112,7 @@ impl App {
     /// its uncommitted work), and answers what was stopped, what was kept and
     /// the `checkout add` command to bring it back.
     pub async fn checkout_remove(&self, name: &str) -> Answer {
-        let c = self.state::<Checkouts>(checkout_id(name)).await?;
+        let c = self.checkout_state(name).await?;
         self.submit::<RemoveCheckout>(name.to_string()).await?;
         let stopped_heavy = self.stop_checkout_heavy(name).await?;
         let kept_release = self.data().cut_release(name);
@@ -122,9 +122,10 @@ impl App {
         let why = format!("checkout {name} was removed");
         for w in self.live_workers().await?.into_iter().filter(|w| w.checkout == name) {
             self.end_worker(w.worker, crate::life::End::because(why.clone(), true)).await?;
-            let issue = format!("{name}#{}", w.number);
-            stopped_workers
-                .push(json!({ "worker": w.worker, "issue": issue, "worktree": w.worktree, "branch": w.branch }));
+            stopped_workers.push(json!({
+                "worker": w.worker, "issue": format!("{name}#{}", w.number),
+                "worktree": w.worktree, "branch": w.branch,
+            }));
         }
         if !stopped_workers.is_empty() {
             self.note_halt().await?;
@@ -158,15 +159,13 @@ impl App {
     async fn stop_checkout_heavy(&self, name: &str) -> Answer<Vec<serde_json::Value>> {
         let mut entries = Vec::new();
         for entry in self.state::<heavy::Heavy>(heavy::queue_id()).await?.entries {
-            let of_checkout = entry.ask.asker.line().is_some_and(|(c, _)| c == name)
-                || matches!(&entry.ask.asker, heavy::Asker::Idle { checkout } if checkout == name);
-            let of_worker = match entry.ask.asker.worker() {
-                Some(w) if !of_checkout => {
-                    self.state::<Workers>(w).await?.started.is_some_and(|st| st.checkout == name)
-                }
-                _ => false,
-            };
-            if of_checkout || of_worker {
+            let mine = entry.ask.asker.line().is_some_and(|(c, _)| c == name)
+                || matches!(&entry.ask.asker, heavy::Asker::Idle { checkout } if checkout == name)
+                || match entry.ask.asker.worker() {
+                    Some(w) => self.state::<Workers>(w).await?.started.is_some_and(|st| st.checkout == name),
+                    None => false,
+                };
+            if mine {
                 entries.push(entry);
             }
         }
