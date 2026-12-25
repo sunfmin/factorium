@@ -861,7 +861,7 @@ name = "heavy-urgent"
 spec = "models/HeavyQueue.tla"
 config = "models/HeavyUrgent.cfg"
 limit = 180
-commit = "e7c87374888ed486685ab5ecc4d3f5baed9744f6"
+commit = "4b5a622ce930271a21077813bc38246f6d50452b"
 covers = [
   { action = "Arrives", file = "crates/factorium/src/heavy.rs", function = "App::take_turn (EnqueueHeavy urgent)" },
   { action = "Arrives", file = "crates/domain/src/heavy.rs", function = "EnqueueHeavy" },
@@ -938,14 +938,14 @@ name = "heavy-ends"
 spec = "models/HeavyQueue.tla"
 config = "models/HeavyEnds.cfg"
 limit = 120
-commit = "18cb7a91ea7221ea758f4e0d436382efece3d46c"
+commit = "4b5a622ce930271a21077813bc38246f6d50452b"
 covers = [
   { action = "NoteRun", file = "crates/domain/src/heavy.rs", function = "NoteRun" },
   { action = "NoteRun", file = "crates/factorium/src/heavy.rs", function = "App::heavy (first session), App::run_held, App::look_at (NoteRun)" },
   { action = "Look", file = "crates/factorium/src/heavy.rs", function = "App::look_at" },
   { action = "Look", file = "crates/domain/src/heavy.rs", function = "Queue::ends, Queue::overheld, Queue::oldest, Queue::holders, Queue::contends" },
   { action = "Done", file = "crates/factorium/src/heavy.rs", function = "App::run_held, App::heavy (EndHeavy), App::beside, App::ready, App::collect_turn, App::ended" },
-  { action = "Unqueue", file = "crates/factorium/src/owner.rs", function = "App::unqueue" },
+  { action = "Unqueue", file = "crates/factorium/src/owner.rs", function = "App::unqueue, App::drop_heavy" },
   { action = "Unqueue", file = "crates/domain/src/heavy.rs", function = "EndHeavy" },
   { action = "NotCutShort", file = "crates/domain/src/heavy.rs", function = "Queue::ends" },
   { action = "HeldEnded", file = "crates/factorium/src/heavy.rs", function = "App::look_at" },
@@ -1026,7 +1026,7 @@ name = "line"
 spec = "models/Line.tla"
 config = "models/Line.cfg"
 limit = 60
-commit = "e10acdd933682b684cfaf7fa75350d49039fcc46"
+commit = "1c9b7c677141dde9c423ec64f585f3bf57908d45"
 covers = [
   { action = "Done", file = "crates/domain/src/worker.rs", function = "AskLanding" },
   { action = "StackOn", file = "crates/factorium/src/line/stack.rs", function = "App::advance_stack, App::stack_start, App::stack_merged, merge_each, merge_onto" },
@@ -1037,6 +1037,12 @@ covers = [
   { action = "StackGate", file = "crates/factorium/src/line/stack.rs", function = "App::ask_gate, App::layer_gated" },
   { action = "StackGate", file = "crates/factorium/src/line/stack.rs", function = "App::landing_gates" },
   { action = "StackGate", file = "crates/domain/src/stack.rs", function = "GreenLayer, RedLayer" },
+  { action = "GateEnded", file = "crates/factorium/src/line/stack.rs", function = "App::landing_gates, App::layer_ended" },
+  { action = "GateEnded", file = "crates/domain/src/stack.rs", function = "EndedLayer" },
+  { action = "GateEnded", file = "crates/domain/src/line.rs", function = "GateEnded::record" },
+  { action = "StackOn", file = "crates/factorium/src/line/stack.rs", function = "App::stack_seen (asks whose gate kept ending)" },
+  { action = "StackOn", file = "crates/domain/src/stack.rs", function = "Stack::gate_ended" },
+  { action = "StackEnded", file = "crates/domain/src/stack.rs", function = "Stack::decide (Leave::NoWorkDir)" },
   { action = "StackPush", file = "crates/factorium/src/line/stack.rs", function = "App::push_stack, App::stack_pushed (push_requiring, unstack)" },
   { action = "StackPush", file = "crates/domain/src/stack.rs", function = "Stack::landable, Stack::decide, Push::top, Unstack" },
   { action = "StackPush", file = "crates/host/src/git.rs", function = "Git::push_requiring" },
@@ -1056,6 +1062,7 @@ covers = [
   { action = "PromRead", file = "crates/domain/src/line.rs", function = "Line::due, Line::on_tip" },
   { action = "PromGate", file = "crates/factorium/src/line.rs", function = "App::prepare_promotion, App::promote_gated (slow gate, red)" },
   { action = "PromGate", file = "crates/factorium/src/line/moves.rs", function = "Ticket::step (Stage::Promote, Stage::Gating)" },
+  { action = "PromGate", file = "crates/domain/src/line.rs", function = "NoteGateEnded, Line::apply (PromotionGateEnded), GateEnded::record" },
   { action = "PromPush", file = "crates/factorium/src/line.rs", function = "App::promote_gated (push_requiring), App::promotion_pushed" },
   { action = "PromPush", file = "crates/domain/src/line.rs", function = "Promote" },
   { action = "PromRecord", file = "crates/domain/src/line.rs", function = "Promote" },
@@ -1099,10 +1106,12 @@ name = "line-live"
 spec = "models/Line.tla"
 config = "models/LineLive.cfg"
 limit = 60
-commit = "1d8d94b4bbfd5ed687b703c4ea540706bbfef835"
+commit = "1c9b7c677141dde9c423ec64f585f3bf57908d45"
 covers = [
   { action = "LandingMoves", file = "crates/domain/src/line.rs", function = "Stalls::landing" },
   { action = "PromotionMoves", file = "crates/domain/src/line.rs", function = "Stalls::moves (unpromoted)" },
+  { action = "PromotionMoves", file = "crates/domain/src/line.rs", function = "Line::promotion_ended" },
+  { action = "PromotionMoves", file = "crates/factorium/src/line/findings.rs", function = "failures, gate_ended_found" },
   { action = "PromotionMoves", file = "crates/factorium/src/line/findings.rs", function = "App::line_findings (open mutants wait)" },
   { action = "LandingMoves", file = "crates/factorium/src/line/findings.rs", function = "App::line_findings (landing and last stack move)" },
 ]
@@ -1127,7 +1136,7 @@ name = "line-cut"
 spec = "models/Line.tla"
 config = "models/LineCut.cfg"
 limit = 60
-commit = "0e5e2f2ef3ebb15e03866c208355b6b3b86ecbc5"
+commit = "1c9b7c677141dde9c423ec64f585f3bf57908d45"
 covers = [
   { action = "PromotedCut", file = "crates/domain/src/line.rs", function = "Line::apply (CutMade)" },
 ]
@@ -1153,9 +1162,10 @@ name = "line-amend"
 spec = "models/Line.tla"
 config = "models/LineAmend.cfg"
 limit = 60
-commit = "d6c624805ed340a2c69a4397c2e670086d57bdc3"
+commit = "1c9b7c677141dde9c423ec64f585f3bf57908d45"
 covers = [
   { action = "StackGate", file = "crates/factorium/src/line/stack.rs", function = "merge_onto (regenerated), App::layer_gated (amend)" },
+  { action = "StackGate", file = "crates/factorium/src/line.rs", function = "amended" },
   { action = "StackStale", file = "crates/factorium/src/line/stack.rs", function = "App::stack_landed (rest not on the pushed commit)" },
 ]
 
@@ -1169,7 +1179,7 @@ name = "line-outside"
 spec = "models/Line.tla"
 config = "models/LineOutside.cfg"
 limit = 60
-commit = "6494d0d19f8dc13a886f3011ffda91c77683b8b9"
+commit = "1c9b7c677141dde9c423ec64f585f3bf57908d45"
 covers = [
   { action = "MoveOutside", file = "crates/factorium/tests/scenarios/fixture/steps.rs", function = "World::push_by_hand" },
   { action = "PromMerge", file = "crates/factorium/src/line.rs", function = "App::prepare_promotion (Git::merge of the base)" },
@@ -1237,7 +1247,7 @@ spec = "models/Worktrees.tla"
 config = "models/Worktrees.cfg"
 limit = 60
 next = "TraceNext"
-commit = "f84a939269034355b9a7b55b0670939aa5dc1167"
+commit = "4b5a622ce930271a21077813bc38246f6d50452b"
 covers = [
   { action = "Take", file = "crates/factorium/src/life.rs", function = "App::start_worker (fetch, TakeIssue)" },
   { action = "Take", file = "crates/domain/src/issue.rs", function = "TakeIssue" },

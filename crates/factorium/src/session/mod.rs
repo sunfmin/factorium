@@ -18,7 +18,7 @@ use factorium_domain::kit::{HarnessNote, LimitHarness};
 use factorium_domain::outbox::{HoldTaken, HoldTakenMessages, Message, Sender};
 use factorium_domain::settings::{Settings, Time};
 use factorium_domain::tracker;
-use factorium_domain::watch::{EndWatch, Found, Watch, Watches, watch_id};
+use factorium_domain::watch::{self, EndWatch, Found, Watch, Watches, watch_id};
 use factorium_domain::when::{minutes, next_wall, utc};
 use factorium_domain::worker::{self as w, Started, Status, Worker};
 use factorium_harness::{Handed, Harness, Home, Stop, Turn, Which};
@@ -129,16 +129,16 @@ impl App {
         Handed::new(&self.data().worker_start(&name).to_string_lossy(), &st.worktree, &st.brief)
     }
 
-    /// The watch's session, if one was started.
-    pub(crate) fn watch_session(&self, watch: &Watch) -> Option<Session> {
+    /// The watch's session `st`; `None`: its harness is not known.
+    pub(crate) fn watch_session(&self, st: &watch::Started) -> Option<Session> {
         let (dir, brief) = self.watch_home();
-        let harness = watch.harness.as_deref().and_then(Harness::read)?;
+        let harness = Harness::read(&st.harness)?;
         Some(Session {
-            terminal: watch.terminal.clone()?,
-            backend: factorium_host::opened_on(watch.backend.as_deref()).into(),
+            terminal: st.terminal.clone(),
+            backend: factorium_host::opened_on(st.backend.as_deref()).into(),
             worker: None,
             harness,
-            home: self.recorded_home(harness, watch.account.as_deref(), watch.home.as_deref()),
+            home: self.recorded_home(harness, st.account.as_deref(), st.home.as_deref()),
             which: Which::Handed(Handed::new(&dir.to_string_lossy(), &dir.to_string_lossy(), &brief.to_string_lossy())),
         })
     }
@@ -333,11 +333,10 @@ impl App {
     /// Closes the watch's session's terminal, if it has one, and records it
     /// has no session; answers that terminal.
     pub(crate) async fn close_watch_session(&self) -> Answer<Option<String>> {
-        let watch = self.state::<Watches>(watch_id()).await?;
-        let Some(t) = &watch.terminal else { return Ok(None) };
-        let failed = self.close_terminal_on(watch.backend.as_deref(), t).err();
+        let Some(st) = self.state::<Watches>(watch_id()).await?.session else { return Ok(None) };
+        let failed = self.close_terminal_on(st.backend.as_deref(), &st.terminal).err();
         self.submit::<EndWatch>(failed).await?;
-        Ok(Some(t.clone()))
+        Ok(Some(st.terminal))
     }
 
     /// Orphans come before worktrees in a round. Unrecorded sessions and failed
@@ -360,7 +359,7 @@ impl App {
             }
             opened.push(r.terminal);
         }
-        held.extend(watch.terminal.clone());
+        held.extend(watch.session.as_ref().map(|st| st.terminal.clone()));
         // An unreadable list confirms no close and proves no orphan. Never
         // claim another database's terminal on the strength of its title.
         if let Ok(listed) = self.terminals_on(backend) {

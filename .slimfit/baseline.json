@@ -2,11 +2,11 @@
   "suites": {
     "rust": {
       "prod_lines": 31635,
-      "test_lines": 37764,
+      "test_lines": 37819,
       "tests": 1160,
       "failures": 0,
       "test_seconds": 186.755,
-      "covered_lines": 20097,
+      "covered_lines": 20101,
       "uncovered_lines": 107
     }
   },
@@ -1612,12 +1612,6 @@
     },
     {
       "suite": "rust",
-      "test": "factorium::scenarios_host::admission::memory_and_disk_each_hold_admission",
-      "hash": "dd48f362d233799c",
-      "reason": "Memory and disk each hold admission; on.rs's test names or clears a checkout's default role. Shared: a checkout and a worker start."
-    },
-    {
-      "suite": "rust",
       "test": "factorium::scenarios_host::admission::a_terminal_the_backend_no_longer_knows_is_gone",
       "hash": "0c608ce9da1e68e6",
       "reason": "A terminal the backend no longer knows (it restarted) is gone; the backend-failing test kills one the backend still knows, and first finds the backend down. Different ways a terminal is lost."
@@ -2443,17 +2437,99 @@
       "test": "factorium::scenarios_host::tmp_left::an_entrys_maker_is_the_pid_its_name_carries",
       "hash": "e8615e8f6e58b80a",
       "reason": "Pure unit test (7ms) asserting maker() boundary cases (valid pid, non-numeric, empty segment, leading pid, u32 overflow) that other_test never exercises; merging into a 2s async scenario saves 7ms while hiding maker() parsing failures."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_owner::goal::a_goal_over_two_checkouts_is_done_once_its_cuts_are_installed_and_told_once",
+      "hash": "97692992678b3b1b",
+      "reason": "It alone checks a goal over two checkouts from its first card to its last: the parts told as each cut is installed, the end told once, and a repo not read naming itself. The other removes one checkout and deletes its repo before the second lands, which would end what this one goes on to check."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_owner::goal::an_issue_that_landed_and_was_cut_before_removal_still_counts_as_done",
+      "hash": "b7b57bb131aad510",
+      "reason": "It alone checks that an issue landed and cut counts as done once its checkout is removed and its repo gone; the other follows a quoted Feishu reply through a landing and has no goal, so no assertion maps."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_owner::goal::after_a_checkout_is_removed_a_goal_of_its_issues_alone_is_no_finding_and_starts_no_watch_round",
+      "hash": "0ed745f97d1a95ce",
+      "reason": "It alone checks that a goal whose issues were all of a removed checkout is no finding and starts no watch round; the other ends an issue wait and asserts neither, and its waiting issues need the checkout this one removes."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_worker::terminals::line_idle_and_program_jobs_run_through_the_backend_while_worker_commands_stay_local",
+      "hash": "f194a04629f43133",
+      "reason": "It alone checks which jobs run through the backend's terminal run (the line's, idle work's and a program's) and which stay local (a worker's own); the other checks a close the backend ignores and runs no such job."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_worker::terminals::a_worker_s_terminal_is_never_an_orphan_while_it_closes",
+      "hash": "0d4e1a88ce9e979e",
+      "reason": "It needs a backend whose close takes, held while a sweep looks, to check that a terminal being closed is no orphan; the other's backend ignores the close, so its terminal is one that stays and doctor names it: the setups conflict."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::memguard::a_run_of_kills_is_one_finding_and_one_round_until_something_changes",
+      "hash": "aa7153ef42d894a1",
+      "reason": "It alone checks what opens a second round for a run of kills (a new kind of process, the setting given, the rate doubled); the other's log is refused, so it reads no kill."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::memguard::a_red_landing_names_the_kill_in_its_red",
+      "hash": "83ae03725298e164",
+      "reason": "It alone checks that a landing's red names the kill of its gate; the other ends a worker's limit and reads no kill."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::memguard::a_refused_read_of_the_log_is_said_in_a_red_and_one_finding_not_as_no_kills",
+      "hash": "0fff2dd690ab3358",
+      "reason": "It checks what is said while the log is refused, in a red and as one finding, and that a good read ends both; the other's host has no log program, where nothing may be said: the setups conflict."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::memguard::doctor_shows_the_run_of_kills_standing_with_what_it_killed",
+      "hash": "043fb39b6561dcec",
+      "reason": "It alone checks the finding's own words: the kills since the run began, an older run's left out, and which heavy command ran at the kill and runs still; the other asserts that nothing is said."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::memguard::a_red_run_names_each_kill_the_guard_made_as_it_ran_and_none_from_before",
+      "hash": "2cb73527589997d2",
+      "reason": "It alone checks that a red run's tail names the kill made as it ran, none from before, and that a green run names none; the other checks a command's priority."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::memguard::kills_reads_local_timestamps_at_a_non_zero_utc_offset",
+      "hash": "16e0e425436be641",
+      "reason": "It alone reads the log at an offset east of UTC, both the window asked for and the time each kill is given; every scenario's host is at UTC."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::stall::a_cut_owed_again_by_a_newer_promotion_is_no_finding_until_a_tick_had_time_to_start_it",
+      "hash": "7e90da4e8c170329",
+      "reason": "A failed cut is owed again by a newer promotion, and no stall finding opens until a tick had time to start it; finish.rs's test lands past the bound as a cut is made, with no failed cut."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::stall::an_overdue_promotion_names_the_queues_oldest_and_how_long_it_has_waited",
+      "hash": "6e3cdca95a70e6f2",
+      "reason": "Without a swap the finding names the heavy queue's oldest entry and how long it has waited; the swap's test asserts the words of a drain instead, which take their place."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::stall::a_stalled_queue_names_why_its_first_is_held_when_a_why_was_kept",
+      "hash": "4f8d8df1f48e4de1",
+      "reason": "The queue's finding gives the kept why its first is held, and none when it is empty; the bounds' test keeps no why and asserts only when the finding opens."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::stall::an_overdue_cut_queued_and_held_by_room_opens_no_finding_until_the_stall_bound",
+      "hash": "7f99f822c457c90b",
+      "reason": "A queued cut held by room opens no finding until the stall bound; one_cut.rs's test asks for a cut by hand and never reads the findings."
     }
   ],
   "kept_files": [
-    {
-      "suite": "rust",
-      "file": "crates/factorium/src/heavy.rs",
-      "prod_lines": 489,
-      "commits_90d": 58,
-      "commits_total": 58,
-      "reason": "Deep still (kept before at 293 lines, factorium#206): callers (gate.rs, line/cut.rs, line/stack.rs, idle.rs, work.rs, daemon, doctor) use one runner, heavy(Job, Turn), Job's per-kind constructors (gate, cut, exclusive, hold, idle), the beside hooks keyed by a pick over For (beside, beside_runs, unqueue_beside, beside_ended) and the tick hooks (asking_once, adopt_queued, note_rules, give_back). Behind them sit queueing, place-keeping, stale-rules exec, dead-pid cleanup, session noting, hold-bound/give-way/halt ending, runs beside the ticks and resource holds. Growth to 489 is feature work on the queue (resources and holds factorium#284/#286, urgent #393, stacked landing gates #383, work dirs #377, gate resources #435), each landing its rules in factorium_domain::heavy and only its use here. Splitting holds or the beside bookkeeping into files would move private helpers of the same runner, not deepen it; no test reaches past the interface (queue/admission/stall scenarios). factorium#442"
-    },
     {
       "suite": "rust",
       "file": "crates/domain/src/issue.rs",
@@ -2525,14 +2601,6 @@
       "commits_90d": 78,
       "commits_total": 78,
       "reason": "the effect side of doctor: one read of the store and host (seen) feeding the pure findings, and the owner's view of them; its churn follows each new finding's input, which belongs beside the read that gathers it"
-    },
-    {
-      "suite": "rust",
-      "file": "crates/domain/src/line.rs",
-      "prod_lines": 585,
-      "commits_90d": 41,
-      "commits_total": 41,
-      "reason": "Already deep: one aggregate (Lines/Line/LineEvent) with its 7 commands, its single due-check entry (Line::due, Line::landings, Line::owed), its own doctor stall findings (stalls, placed here by factorium#715 so each concept owns its findings), and pure queries (landings, next_version, look, why). Its 41 commits are new line rules landed in this one home (outside-moved base merge/cut, mutants listing failure, typed Phase/InFlight, goal cut-time fold); no pass-throughs, and no tests reach past the interface (crates/domain has test = false, ADR 0032). Splitting commands or stalls out would scatter one aggregate's state without deepening."
     },
     {
       "suite": "rust",
@@ -2688,14 +2756,6 @@
     },
     {
       "suite": "rust",
-      "file": "crates/factorium/src/session/mod.rs",
-      "prod_lines": 271,
-      "commits_90d": 40,
-      "commits_total": 40,
-      "reason": "Single session facade coordinating home resolution, screen+turn sight fusion, dialog dismissal readiness, confirmed terminal close, and orphan/unrecorded findings over its private submodules (health, launch, outbox, shell, tell)."
-    },
-    {
-      "suite": "rust",
       "file": "crates/domain/src/health.rs",
       "prod_lines": 380,
       "commits_90d": 32,
@@ -2773,6 +2833,30 @@
       "commits_90d": 31,
       "commits_total": 31,
       "reason": "Cohesive session-delivery module behind tell/give/hand_brief/retry_held/flush_beside/typed_beside/outbox_of and comment-visibility helpers, hiding message formatting, parallel scoped flushing, beside-the-ticks typing serialization, brief-file appending when held, engine-limit holds, queued-turn grace confirmation against session files, and lost-message escalation to Wait. Churn is delivery rules landing in one home with no tests reaching past App."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/factorium/src/heavy.rs",
+      "prod_lines": 597,
+      "commits_90d": 117,
+      "commits_total": 117,
+      "reason": "Deep already: a caller hands App::heavy a Job and how it waits, and the turn's queueing, rejoining, running, stopping, giving back and recording stay behind it. Its churn is that lifecycle gaining cases (a run ended without a verdict, the memory guard, worker holds), each in one place; splitting it would spread the queue entry's state over modules that must change together."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/domain/src/line.rs",
+      "prod_lines": 912,
+      "commits_90d": 69,
+      "commits_total": 69,
+      "reason": "Deep already: Line::due, landings, no_cut and Stalls answer what a checkout's line owes from its recorded events and one Look, and callers decide nothing of it themselves. Most of its lines are the events, commands and refusals it owns; it grew by facts of the line (ended gates, held and left cuts, listings), and splitting moves from their state would share Line across files."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/factorium/src/session/mod.rs",
+      "prod_lines": 435,
+      "commits_90d": 44,
+      "commits_total": 44,
+      "reason": "Deep already: it alone reads a session's screen, files and terminal, and answers callers a Sight, a turn or a confirmed close; launching, the outbox and telling are private modules under it. It grew by the workers' health, which reads the same sights, and by nothing passed through."
     }
   ],
   "kept_spans": [
@@ -2811,6 +2895,24 @@
       "function": "App::roles_checked (closure)",
       "hash": "baf15de697c84f46",
       "reason": "The unwrap_or_else branch in roles_checked only runs if the spawn_blocking task running check_role panics or is cancelled; check_role catches errors without panicking and cannot be forced to panic through App without adding test-only hooks."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/host/src/follow.rs",
+      "start": 94,
+      "end": 95,
+      "function": "Running::drop",
+      "hash": "abd63721bc1edeb6",
+      "reason": "Dropping a listener whose program goes on past its stdin's end kills and reaps it only after the real 2 s GRACE it is given to end by itself: a test that reaches these lines waits those 2 s, too slow for a fast test, and the grace is what it would check."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/host/src/tmp.rs",
+      "start": 217,
+      "end": 219,
+      "function": "Scratch::remove",
+      "hash": "37e90b2ee9667a4b",
+      "reason": "Reached only once every one of TRIES failed, after 1.25 s of real waits (0, 50, 200 and 1000 ms), for a directory whose removal goes on being refused: too slow for a fast test. What the tries decide, a directory not writable or still written to removed at a later try, is asserted in crates/host/tests/scratch.rs."
     }
   ],
   "kept_mutants": [
@@ -2838,8 +2940,8 @@
   "mutants_from": "aecedfe95ea64c2ffd1051647d481738087a510c",
   "measured": {
     "rust": {
-      "uncovered_lines": 279,
-      "test_seconds": 935.262
+      "uncovered_lines": 275,
+      "test_seconds": 932.113
     }
   }
 }

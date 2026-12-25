@@ -551,11 +551,10 @@ impl StandIn for FakeBackend {
         Some(factorium::host::SessionRan {
             said: said(true, answer),
             code: Some(0),
-            signal: None,
             took_ms: ran.took_ms,
             timed_out: ran.timed_out,
             ended,
-            spawn_err: None,
+            ..Default::default()
         })
     }
 }

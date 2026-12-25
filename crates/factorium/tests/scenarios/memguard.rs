@@ -279,9 +279,11 @@ async fn a_refused_read_of_the_log_is_said_in_a_red_and_one_finding_not_as_no_ki
 
 /// The log refused is the owner's alone to mend: its episode starts one
 /// round, none again while it stands (the watch rounded it three times, to
-/// no end, on 2026-12-14), and doctor still shows it, unresolved.
+/// no end, on 2026-12-14), nor once it clears and comes back in the same
+/// words; doctor shows it in findings and unresolved while it stands, and a
+/// red gate still names it.
 #[tokio::test]
-async fn a_refused_read_of_the_log_starts_one_round_and_stays_in_doctor() {
+async fn a_refused_read_starts_one_round_standing_or_back_again_and_stays_in_doctor_and_reds() {
     let w = World::new();
     w.host.programs.fault("log-refused", true);
     w.checkout("web").await;
@@ -291,31 +293,23 @@ async fn a_refused_read_of_the_log_starts_one_round_and_stays_in_doctor() {
     let look = w.tick().await.watch.unwrap();
     assert_eq!(look["round"]["episode"], "memguard:unread", "{look}");
     w.app.watch_report("the owner's to give", None).await.unwrap();
+    let in_doctor = async |when: &str| {
+        let d = w.doctor().await;
+        assert!(d["findings"].as_array().unwrap().iter().any(|f| f["key"] == "memguard:unread"), "{when}: {d}");
+        let unresolved = d["unresolved"].as_array().unwrap();
+        assert!(
+            unresolved.iter().any(|u| {
+                u["key"] == "memguard:unread" && u["rounds"] == 1 && u["last_report"] == "the owner's to give"
+            }),
+            "{when}: {d}"
+        );
+    };
     for _ in 0..13 {
         w.advance(5);
         let look = w.tick().await.watch.unwrap();
-        assert_eq!(look["round"], json!(null), "no round again: {look}");
+        assert_eq!(look["round"], json!(null), "no round again while it stands: {look}");
     }
-    let d = w.doctor().await;
-    assert!(d["findings"].as_array().unwrap().iter().any(|f| f["key"] == "memguard:unread"), "{d}");
-    let unresolved = d["unresolved"].as_array().unwrap();
-    assert!(unresolved.iter().any(|u| u["key"] == "memguard:unread" && u["rounds"] == 1), "{d}");
-}
-
-/// An owner-only finding that clears and comes back in the same words after
-/// its round was reported starts no second round; doctor still shows it in
-/// findings and unresolved while it stands, and a red gate still names it.
-#[tokio::test]
-async fn a_refused_read_that_clears_and_returns_starts_no_second_round_and_stays_in_doctor_and_reds() {
-    let w = World::new();
-    w.host.programs.fault("log-refused", true);
-    w.checkout("web").await;
-    w.kit().await;
-    w.watch_session(false);
-    w.advance(5);
-    let look = w.tick().await.watch.unwrap();
-    assert_eq!(look["round"]["episode"], "memguard:unread", "{look}");
-    w.app.watch_report("the owner's to give", None).await.unwrap();
+    in_doctor("standing").await;
 
     // A good read clears the episode.
     w.host.programs.fault("log-refused", false);
@@ -333,15 +327,7 @@ async fn a_refused_read_that_clears_and_returns_starts_no_second_round_and_stays
         let look = w.tick().await.watch.unwrap();
         assert_eq!((look["episodes"].clone(), look["round"].clone()), (json!(1), json!(null)), "{look}");
     }
-    let d = w.doctor().await;
-    assert!(d["findings"].as_array().unwrap().iter().any(|f| f["key"] == "memguard:unread"), "{d}");
-    let unresolved = d["unresolved"].as_array().unwrap();
-    assert!(
-        unresolved.iter().any(|u| {
-            u["key"] == "memguard:unread" && u["rounds"] == 1 && u["last_report"] == "the owner's to give"
-        }),
-        "{d}"
-    );
+    in_doctor("back again").await;
     let ran = w.run().worker_exclusive(None, &w.dir, "exit 2").await.unwrap();
     let tail = ran["tail"].as_str().unwrap();
     assert!(
@@ -364,28 +350,6 @@ async fn a_host_with_no_log_program_says_nothing_of_the_guard() {
         !d["findings"].as_array().unwrap().iter().any(|f| f["key"].as_str().unwrap().starts_with("memguard")),
         "{d}"
     );
-}
-
-#[tokio::test]
-async fn past_memory_used_max_no_worker_starts_and_off_by_default() {
-    /// A world with one ready issue, its host reading `used` MiB used.
-    async fn ready(used: u64) -> World {
-        let w = World::new();
-        w.checkout("web").await;
-        w.kit().await;
-        w.app.issue_add("web", "a", "body", false, &[]).await.unwrap();
-        w.host.reading.lock().unwrap().memory_used_mib = used;
-        w
-    }
-    let off = ready(63_540).await;
-    assert_eq!(off.tick().await.held, None, "off by default");
-    let w = ready(0).await;
-    w.app.settings_set(Some("memory_used_max_mib"), Some(61_440)).await.unwrap();
-    w.host.reading.lock().unwrap().memory_used_mib = 61_441;
-    assert_eq!(w.tick().await.held.unwrap(), "memory: 61441 MiB used, over 61440 MiB");
-    w.host.reading.lock().unwrap().memory_used_mib = 61_440;
-    let t = w.tick().await;
-    assert!(t.held.is_none() && t.started.is_some(), "at the bound it starts");
 }
 
 #[tokio::test]

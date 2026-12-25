@@ -142,18 +142,8 @@ pub struct OwnerReported {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Watch {
-    pub terminal: Option<String>,
-    pub harness: Option<String>,
-    /// The account its session started on, if its harness takes one.
-    pub account: Option<String>,
-    /// Where its session keeps its files ([`Started::home`]).
-    pub home: Option<String>,
-    /// The hash of the rules its session was briefed with ([`Started::rules`]);
-    /// `None`: briefed before rules were recorded.
-    pub rules: Option<String>,
-    /// The backend CLI that opened its terminal (ADR 0070).
-    #[serde(default)]
-    pub backend: Option<String>,
+    /// Its session, as it started; `None`: none is recorded.
+    pub session: Option<Started>,
     pub episodes: BTreeMap<String, Episode>,
     /// The round running now.
     pub round: Option<Round>,
@@ -177,8 +167,6 @@ pub struct Watch {
     /// Terminals of its sessions whose close failed, with why: the backend
     /// refused, or lists them still.
     pub unclosed: Vec<(String, String)>,
-    /// When (ms) its session started; 0: before starts were timed.
-    pub started_at: i64,
     /// Since when it is not running, and why, as the looks found it; `None`:
     /// it runs, or no look has found otherwise.
     pub down: Option<Down>,
@@ -321,23 +309,19 @@ impl Aggregate for Watches {
     type State = Watch;
     type Event = WatchEvent;
 
-    /// "2": remembers reported owner-only findings across episodes.
+    /// "3": its session is kept as it started, whole.
     fn code() -> &'static str {
-        "2"
+        "3"
     }
 
     fn evolve(s: &mut Watch, event: WatchEvent) {
         match event {
-            WatchEvent::WatchStarted(Started { terminal, harness, account, home, rules, backend, at }) => {
-                kept(&mut s.opened, terminal.clone());
-                s.started_at = at;
-                (s.terminal, s.harness, s.account, s.home, s.rules, s.backend) =
-                    (Some(terminal), Some(harness), account, home, rules, backend)
+            WatchEvent::WatchStarted(st) => {
+                kept(&mut s.opened, st.terminal.clone());
+                s.session = Some(st);
             }
             WatchEvent::BriefHanded | WatchEvent::RoundSent { .. } => {}
-            WatchEvent::WatchEnded => {
-                (s.terminal, s.harness, s.account, s.home, s.rules, s.backend) = (None, None, None, None, None, None)
-            }
+            WatchEvent::WatchEnded => s.session = None,
             WatchEvent::WatchCloseFailed { terminal, why } => {
                 s.unclosed.retain(|(t, _)| *t != terminal);
                 kept(&mut s.unclosed, (terminal, why));
@@ -420,8 +404,10 @@ impl Aggregate for Watches {
     }
 }
 
-/// The watch's session started: the command's params and the event alike.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+/// The watch's session as it started: the command's params, the event and the
+/// watch's own record of it alike; kept outside the store too, where the
+/// daemon reaches it when the store cannot be read.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Started {
     pub terminal: String,
     pub harness: String,
@@ -447,7 +433,7 @@ command!(StartWatch, "watch.start", Watches, Started, |_p| watch_id(), |s, p, no
 // The watch's session was closed: the next look starts a fresh one.
 // Params: why its terminal is not closed; `None`: the backend no longer lists it.
 command!(EndWatch, "watch.end", Watches, Option<String>, |_p| watch_id(), |s, p, _now| {
-    let Some(terminal) = &s.terminal else { return Ok(Vec::new()) };
+    let Some(Started { terminal, .. }) = &s.session else { return Ok(Vec::new()) };
     let mut events = vec![WatchEvent::WatchEnded];
     if let Some(why) = p {
         events.push(WatchEvent::WatchCloseFailed { terminal: terminal.clone(), why: why.clone() });
@@ -614,17 +600,6 @@ command!(MarkDecidedRead, "watch.decided_read", Watches, (), |_p| watch_id(), |_
 
 /// How long an outage goes on before the watch is briefed of it again, ms.
 const OUTAGE_REPEAT: i64 = crate::when::HOUR;
-
-/// The watch's session as a look last read it from the store: where the
-/// daemon reaches it when the store cannot be read.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct Reach {
-    pub terminal: String,
-    pub harness: String,
-    pub account: Option<String>,
-    #[serde(default)]
-    pub backend: Option<String>,
-}
 
 /// Looks failing in a row on the same store error, kept outside the store:
 /// one episode per error, one brief at its start and one each hour while it lasts.

@@ -268,7 +268,7 @@ fn a_worktree_is_removed_with_force_only_when_its_changes_are_discarded() {
     let backend = Backend::new(&rex, "factorium-rex");
     let kept = backend.remove(Path::new("/w"), Changes::Keep);
     assert_eq!(kept, Err("factorium-rex worktree remove: /w has uncommitted changes: a".into()));
-    assert_eq!(backend.remove_listed("/w", Changes::Discard), Ok(()));
+    assert_eq!(backend.remove(Path::new("/w"), Changes::Discard), Ok(()));
     assert_eq!(*rex.0.lock().unwrap(), ["worktree remove --path /w", "worktree remove --path /w --force"]);
 
     // As factorium-orca, which takes no `--force` (and discards): asked again without it.

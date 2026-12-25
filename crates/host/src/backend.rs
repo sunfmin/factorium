@@ -165,26 +165,28 @@ impl<'a> Backend<'a> {
 
     fn call(&self, args: &[&str], timed: bool) -> Result<Value, String> {
         let said = if timed {
-            let what = args.iter().take(2).copied().collect::<Vec<_>>().join(" ");
             self.programs
                 .run_within(&self.bin, args, READ_WAIT)
-                .ok_or_else(|| format!("{} {what}: timed out after {}s", self.bin, READ_WAIT.as_secs()))?
+                .ok_or_else(|| self.failed(args, &format!("timed out after {}s", READ_WAIT.as_secs())))?
         } else {
             self.programs.run(&self.bin, args)
         };
         self.read(args, said)
     }
 
+    /// Why the backend's command `args`, named by its first two words, failed.
+    fn failed(&self, args: &[&str], why: &str) -> String {
+        format!("{} {}: {why}", self.bin, args[..args.len().min(2)].join(" "))
+    }
+
     /// The backend's answer `said` to `args`: its JSON object, or why it refused.
     fn read(&self, args: &[&str], said: crate::shell::Said) -> Result<Value, String> {
-        let what = args.iter().take(2).copied().collect::<Vec<_>>().join(" ");
         let Ok(answer) = serde_json::from_str::<Value>(&said.out) else {
             let err = said.err.trim();
-            return Err(format!("{} {what}: {}", self.bin, if err.is_empty() { "unreadable answer" } else { err }));
+            return Err(self.failed(args, if err.is_empty() { "unreadable answer" } else { err }));
         };
         if !said.ok || answer.get("error").is_some() {
-            let msg = answer["error"].as_str().unwrap_or("failed");
-            return Err(format!("{} {what}: {msg}", self.bin));
+            return Err(self.failed(args, answer["error"].as_str().unwrap_or("failed")));
         }
         Ok(answer)
     }
@@ -258,7 +260,8 @@ impl<'a> Backend<'a> {
         self.worktree_op("set", worktree, &["--comment", comment])
     }
 
-    /// Removes `worktree` and its terminals. With [`Changes::Keep`] a worktree
+    /// Removes `worktree`, its path or its listed identity (the backend answers
+    /// either through `--path`), and its terminals. With [`Changes::Keep`] a worktree
     /// holding uncommitted changes is refused and kept, if the backend refuses
     /// one so; with [`Changes::Discard`] it goes with them (`--force`). A
     /// backend that takes no `--force` (its `usage` refusal naming it) is asked
@@ -266,21 +269,14 @@ impl<'a> Backend<'a> {
     pub fn remove(&self, worktree: &Path, changes: Changes) -> Result<(), String> {
         let path_s = worktree.to_string_lossy();
         let kept = ["worktree", "remove", "--path", &path_s];
-        if changes == Changes::Keep {
-            return self.call(&kept, false).map(|_| ());
+        if changes == Changes::Discard {
+            let forced = [&kept[..], &["--force"]].concat();
+            let said = self.programs.run(&self.bin, &forced);
+            if !takes_no_force(&said) {
+                return self.read(&forced, said).map(drop);
+            }
         }
-        let forced = [&kept[..], &["--force"]].concat();
-        let said = self.programs.run(&self.bin, &forced);
-        if takes_no_force(&said) {
-            return self.call(&kept, false).map(|_| ());
-        }
-        self.read(&forced, said).map(|_| ())
-    }
-
-    /// Removes a worktree by its listed identity (its path, or the identity
-    /// the backend listed); the backend answers either through `--path`.
-    pub fn remove_listed(&self, identity: &str, changes: Changes) -> Result<(), String> {
-        self.remove(Path::new(identity), changes)
+        self.call(&kept, false).map(drop)
     }
 
     /// Opens a terminal in `worktree` running `line`, optionally placed in session `group`.
@@ -299,17 +295,17 @@ impl<'a> Backend<'a> {
 
     /// Waits up to 60s for `terminal`'s program to be ready.
     pub fn ready(&self, terminal: &str) -> Result<(), String> {
-        self.call(&["terminal", "ready", "--handle", terminal, "--timeout", "60"], false).map(|_| ())
+        self.call(&["terminal", "ready", "--handle", terminal, "--timeout", "60"], false).map(drop)
     }
 
     /// Types `text` and Enter into `terminal`.
     pub fn send(&self, terminal: &str, text: &str) -> Result<(), String> {
-        self.call(&["terminal", "send", "--handle", terminal, "--text", text], false).map(|_| ())
+        self.call(&["terminal", "send", "--handle", terminal, "--text", text], false).map(drop)
     }
 
     /// Types raw `key` without Enter into `terminal` and settles briefly.
     pub fn press(&self, terminal: &str, key: &str) -> Result<(), String> {
-        self.call(&["terminal", "press", "--handle", terminal, "--key", key], false).map(|_| ())
+        self.call(&["terminal", "press", "--handle", terminal, "--key", key], false).map(drop)
     }
 
     /// Delivers `text` (and Enter) to `terminal`, optionally interrupting first.
@@ -349,7 +345,7 @@ impl<'a> Backend<'a> {
 
     /// Closes `terminal`.
     pub fn close(&self, terminal: &str) -> Result<(), String> {
-        self.call(&["terminal", "close", "--handle", terminal], false).map(|_| ())
+        self.call(&["terminal", "close", "--handle", terminal], false).map(drop)
     }
 
     /// Runs `spec.command` in `spec.dir` through `<backend> terminal run` (ADR 0070)
@@ -470,10 +466,7 @@ impl<'a> Backend<'a> {
         }
         // Unreadable or non-JSON exit (e.g. older backend lacking `terminal run` or
         // crash): surface a clear error instead of silently bypassing the backend.
-        let detail = [run.said.err.trim(), run.said.out.trim()]
-            .into_iter()
-            .find(|s| !s.is_empty())
-            .unwrap_or("unreadable answer");
+        let detail = Some(run.said.complaint()).filter(|s| !s.is_empty()).unwrap_or("unreadable answer");
         err(run.code, detail, false)
     }
 }

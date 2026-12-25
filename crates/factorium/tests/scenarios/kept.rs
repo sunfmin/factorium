@@ -8,7 +8,8 @@ use std::path::PathBuf;
 use serde_json::json;
 
 use crate::fixture::{
-    BackendCall, CLAUDE, KeptTrace, World, bounded, comments, findings, id, keyed, paused, worker, worktree,
+    BackendCall, CLAUDE, KeptTrace, LOOK, STUCK, TAPS, World, bounded, comments, findings, id, keyed, paused, tap,
+    worker, worktree,
 };
 
 /// The branch a comment of factorium's names, in backticks, which a git
@@ -37,6 +38,16 @@ impl Unreachable {
     fn back(self) {
         std::fs::rename(&self.away, &self.at).unwrap();
     }
+}
+
+/// Runs `line` as an abandon of a worktree of `web` keeps its branch: its work is committed, and
+/// the abandon has not looked at the worktree again.
+fn once_kept(w: &World, line: &str) {
+    let hook = w.dir.join("repos/web/.git/hooks/reference-transaction");
+    std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
+    let kept = "[ \"$1\" = committed ] && grep -q -- '-abandoned$' || exit 0";
+    std::fs::write(&hook, format!("#!/bin/sh\n{kept}\n{line}\n")).unwrap();
+    std::fs::set_permissions(&hook, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
 }
 
 /// `web` with issue 1 waiting for a human, its worker's worktree holding `own` commits
@@ -613,6 +624,66 @@ async fn a_discard_between_a_closed_start_s_record_and_its_last_look_leaves_the_
     assert!(tree.exists(), "its worktree stays");
     let d = w.app.doctor().await.unwrap();
     assert!(findings(&d).iter().any(|f| f["key"].as_str().unwrap().ends_with("web-1-1")), "ended, doctor finds it");
+}
+
+/// A start on an issue closed under it holds no claim: it records its worker, and ends it, while a
+/// discard that found the worktree before that record keeps its work.
+#[tokio::test]
+async fn a_discard_whose_worktree_a_worker_started_in_since_it_began_leaves_it() {
+    let w = World::new();
+    w.checkout("web").await;
+    w.kit().await;
+    w.app.issue_add("web", "t", "body", false, &[]).await.unwrap();
+    let held = w.dir.join("held");
+    once_kept(&w, &w.holds(&held));
+    let (db, host, tree) = (w.db.clone(), w.host.clone(), w.dir.join("worktrees/web-1-1"));
+    let (at, begun) = (tree.clone(), held.join("started"));
+    let (says, said) = std::sync::mpsc::channel();
+    let mut once = Some(says);
+    w.host.programs.backend.on(BackendCall::Open, move |_: &str| {
+        let Some(says) = once.take() else { return };
+        let closed = crate::fixture::another(&db, &host, |app| async move { app.issue_close("web", 1, "no").await });
+        closed.unwrap().expect("never refused for a start");
+        let (db, host, at) = (db.clone(), host.clone(), at.clone());
+        std::thread::spawn(move || {
+            let discarded =
+                crate::fixture::another(&db, &host, move |app| async move { app.discard_orphaned(&at).await });
+            let _ = says.send(discarded.unwrap());
+        });
+        let since = std::time::Instant::now();
+        while !begun.exists() {
+            assert!(since.elapsed() < STUCK, "the discard keeps the branch");
+            std::thread::sleep(LOOK);
+        }
+    });
+    let started = w.tick().await.started.expect("the start goes on");
+    assert_eq!(started["ended"], json!("its issue closed: no"), "no worker works in it now: {started}");
+    std::fs::write(tree.join("late.txt"), "the worker's").unwrap();
+    std::fs::write(held.join("release"), "").unwrap();
+    let refused = said.recv_timeout(STUCK).expect("the discard ends").unwrap_err();
+    assert_eq!(refused.code, "started_since", "{refused:?}");
+    assert_eq!(std::fs::read_to_string(tree.join("late.txt")).unwrap(), "the worker's", "its worktree stays");
+}
+
+/// What writes in a worktree as its close abandons it is not in the commit that keeps its work:
+/// the worktree is not moved aside with it, and the close, answered on Feishu, says why.
+#[tokio::test]
+async fn a_worktree_written_to_after_its_work_was_kept_stays_and_the_close_says_so() {
+    let w = World::new();
+    let tree = waiting_for_human(&w, true).await;
+    std::fs::write(tree.join("wip.txt"), "half done").unwrap();
+    w.owner_set().await;
+    w.tick().await;
+    w.tick().await;
+    once_kept(&w, &format!("echo late >'{}/late.txt'", tree.display()));
+    w.feed(TAPS, &tap("e1", &w.card_of(1), json!({"act": "close", "issue": "web#1"}), None));
+    let t = w.tick().await;
+    let refused: Vec<_> = t.heard.iter().filter_map(|h| h["refused"].as_str()).collect();
+    assert!(refused.len() == 1 && refused[0].contains("changed since its work was committed: it is kept"), "{t:?}");
+    assert_eq!(std::fs::read_to_string(tree.join("late.txt")).unwrap(), "late\n", "what came late is where it was");
+    let kept = |file: &str| w.git(&w.dir.join("repos/web"), &["show", &format!("factorium/web-1-1-abandoned:{file}")]);
+    assert_eq!(kept("wip.txt").unwrap(), "half done", "what was there is kept on the branch");
+    assert!(kept("late.txt").is_err(), "and what came late is not");
 }
 
 /// `issue close` while a start opens its worker's session,

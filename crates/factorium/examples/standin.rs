@@ -212,8 +212,8 @@ fn backend(backend: &Backend, method: &str, a: &[String]) -> Value {
                 return json!({ "err": e.to_string() });
             }
             let (removed, again) = (
-                unit(backend.remove_listed(&identity, Changes::Discard)),
-                unit(backend.remove_listed(&identity, Changes::Discard)),
+                unit(backend.remove(std::path::Path::new(&identity), Changes::Discard)),
+                unit(backend.remove(std::path::Path::new(&identity), Changes::Discard)),
             );
             let _ = std::fs::remove_dir_all(arg(1));
             json!({ "identity": !identity.is_empty(), "removed": removed, "again": again })

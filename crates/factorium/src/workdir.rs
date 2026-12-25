@@ -387,7 +387,7 @@ impl Dirs {
                 return Ending::Aside { backend, placement, identity: Some(identity), trash, changes };
             }
             // A sweep's retry after the path went, or a rename across volumes.
-            return Ending::Ended(backend.remove_listed(&identity, changes));
+            return Ending::Ended(backend.remove(Path::new(&identity), changes));
         }
         Ending::Ended(backend.remove(dir, changes))
     }
@@ -409,7 +409,7 @@ impl Ending {
         match self {
             Ending::Ended(ended) => ended,
             Ending::Aside { backend, identity, placement, trash, changes } => {
-                let removed = identity.map_or(Ok(()), |i| host.backend(&backend).remove_listed(&i, changes));
+                let removed = identity.map_or(Ok(()), |i| host.backend(&backend).remove(Path::new(&i), changes));
                 drop(placement);
                 let deleted = std::fs::remove_dir_all(&trash).map_err(|e| format!("{}: {e}", trash.display()));
                 removed.and(deleted)

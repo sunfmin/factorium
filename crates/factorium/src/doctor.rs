@@ -278,7 +278,7 @@ impl App {
         let last_round = (w.round.as_ref().or(w.last_round.as_ref()))
             .map(|r| json!({ "n": r.n, "episode": r.episode, "at": r.at, "utc": factorium_domain::when::utc(r.at), "ended": r.ended }));
         view["watch"] = json!({
-            "terminal": w.terminal, "round": w.round, "last_round": last_round, "episodes": w.episodes.len(),
+            "terminal": w.session.as_ref().map(|st| &st.terminal), "round": w.round, "last_round": last_round, "episodes": w.episodes.len(),
             "not_running": not_running,
         });
         // Ready issues wait and admission starts none: each reason it holds now. Absent while one could start.

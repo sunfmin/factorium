@@ -141,8 +141,7 @@ impl Lightbox<'_> {
             .run_within(LIGHTBOX, &["inbox"], LIGHTBOX_LIMIT)
             .ok_or_else(|| format!("`lightbox inbox` did not answer within {}s", LIGHTBOX_LIMIT.as_secs()))?;
         if !said.ok {
-            let out = [said.err.trim(), said.out.trim()].into_iter().find(|s| !s.is_empty()).unwrap_or_default();
-            return Err(format!("`lightbox inbox` failed: {out}"));
+            return Err(format!("`lightbox inbox` failed: {}", said.complaint()));
         }
         read_inbox(&said.out)
     }

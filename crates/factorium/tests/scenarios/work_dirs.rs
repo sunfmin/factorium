@@ -646,6 +646,23 @@ async fn a_leftover_that_holds_a_file_not_ignored_is_named_and_a_live_worktree_o
     assert!(found["what"].as_str().unwrap().contains(".slimfit/notes.txt"), "{found}");
 }
 
+/// One with a directory nobody may read may hold anything: it is left, its finding saying why.
+#[tokio::test]
+async fn a_leftover_that_cannot_be_read_is_left_and_named_with_why() {
+    let w = World::new();
+    let at = landed_once(&w).await;
+    comes_back(&at, ".slimfit/out/a.profraw");
+    let mode = |m| std::fs::set_permissions(at.join(".slimfit"), std::os::unix::fs::PermissionsExt::from_mode(m));
+    mode(0o000).unwrap();
+    let t = w.tick_alone().await;
+    let found = w.finding(&format!("work_dir:{}", at.display())).await;
+    mode(0o755).unwrap();
+    assert_eq!(t.work_dirs, Vec::<Value>::new());
+    assert!(at.join(".slimfit/out/a.profraw").exists(), "left whole");
+    let what = found.expect("a finding")["what"].to_string();
+    assert!(what.contains("what it holds cannot be judged: ") && what.contains("Permission denied"), "{what}");
+}
+
 /// What a process its gate left running wrote at the next landing's path, no `.git` in it, holds up
 /// no landing: another number is taken in the same tick, and what is there is left as it is.
 #[tokio::test]

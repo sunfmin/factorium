@@ -178,7 +178,7 @@ impl App {
     pub async fn outbox_of(&self, worker: Option<Uuid>) -> Answer {
         let terminal = match worker {
             Some(id) => self.state::<w::Workers>(id).await?.started.map(|st| st.terminal),
-            None => self.state::<Watches>(watch_id()).await?.terminal,
+            None => self.state::<Watches>(watch_id()).await?.session.map(|st| st.terminal),
         };
         let terminal = terminal.ok_or_else(|| Refusal::new("no_session", "no such session"))?;
         let messages = self.state::<Outboxes>(outbox_id(&terminal)).await?.messages;

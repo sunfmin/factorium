@@ -55,8 +55,17 @@ async fn memory_and_disk_each_hold_admission() {
         disk_free: 5 * GIB,
     };
     assert!(w.tick().await.held.unwrap().starts_with("disk"));
+    let used = |mib: u64| w.host.reading.lock().unwrap().memory_used_mib = mib;
     w.host.reading.lock().unwrap().disk_free = 500 * GIB;
-    assert!(w.tick().await.started.is_some(), "room in both: it starts");
+    used(63_540);
+    assert!(w.tick().await.started.is_some(), "room in both, and no bound on memory used by default: it starts");
+
+    w.app.settings_set(Some("memory_used_max_mib"), Some(61_440)).await.unwrap();
+    used(61_441);
+    assert_eq!(w.tick().await.held.unwrap(), "memory: 61441 MiB used, over 61440 MiB");
+    used(61_440);
+    let t = w.tick().await;
+    assert!(t.held.is_none() && t.started.is_some(), "at the bound it starts: {t:?}");
 }
 
 #[tokio::test]
