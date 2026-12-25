@@ -326,9 +326,15 @@ fn terminal_run_tells_ended_runs_from_failed_and_timed_out_ones() {
     assert!(!gone.ok && !gone.timed_out && gone.code.is_none());
     assert_eq!(gone.ended.as_deref(), Some("the backend's run went away with no answer"));
 
-    // Killed by a signal before printing JSON.
+    // Killed by a signal before printing JSON (named and unnamed).
     let sig = run(SessionRan { signal: Some(libc::SIGKILL), ..SessionRan::default() });
     assert_eq!(sig.ended.as_deref(), Some("killed by signal 9 (SIGKILL)"));
+    let other_sig = run(SessionRan { signal: Some(libc::SIGUSR1), ..SessionRan::default() });
+    assert_eq!(other_sig.ended.as_deref(), Some(format!("killed by signal {}", libc::SIGUSR1)).as_deref());
+
+    // Timed out before printing JSON is still timed_out, never ended.
+    let raw_to = run(SessionRan { timed_out: true, ended: true, ..SessionRan::default() });
+    assert!(!raw_to.ok && raw_to.timed_out && raw_to.ended.is_none());
 
     // Stopped by caller's stop().
     let stopped = run(SessionRan { ended: true, signal: Some(libc::SIGTERM), ..SessionRan::default() });

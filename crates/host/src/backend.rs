@@ -447,19 +447,14 @@ impl<'a> Backend<'a> {
         if let Ok(a) = serde_json::from_str::<Value>(&run.said.out) {
             if let (Some(to), Some(out)) = (a["timed_out"].as_bool(), a["output"].as_str()) {
                 let code = a["exit_code"].as_i64().and_then(|c| i32::try_from(c).ok());
-                let sig = a["signal"].as_i64().and_then(|s| i32::try_from(s).ok());
                 let to = to || run.timed_out;
-                let ended = if to {
-                    None
-                } else if run.ended {
-                    Some("stopped".into())
-                } else if let Some(s) = sig {
-                    Some(signal_said(s))
-                } else if code.is_none() {
-                    Some("ended by a signal or with no exit code".into())
-                } else {
-                    None
-                };
+                let ended = (!to)
+                    .then(|| match (run.ended, code) {
+                        (true, _) => Some("stopped".into()),
+                        (false, None) => Some("ended by a signal or with no exit code".into()),
+                        (false, Some(_)) => None,
+                    })
+                    .flatten();
                 return mk(!run.ended && !to && code == Some(0), code, out.into(), to, ended);
             }
             if let Some(msg) = a["error"].as_str() {
@@ -471,14 +466,17 @@ impl<'a> Backend<'a> {
             return mk(false, run.code, raw(), true, None);
         }
         // Ended before the backend printed a JSON summary: keep what is known of the end.
-        if run.ended {
-            return mk(false, run.code, raw(), false, Some("stopped".into()));
-        }
-        if let Some(sig) = run.signal {
-            return mk(false, run.code, raw(), false, Some(signal_said(sig)));
-        }
-        if run.code.is_none() && run.said.out.trim().is_empty() && run.said.err.trim().is_empty() {
-            return mk(false, None, String::new(), false, Some("the backend's run went away with no answer".into()));
+        let ended = if run.ended {
+            Some("stopped".into())
+        } else if let Some(sig) = run.signal {
+            Some(signal_said(sig))
+        } else if run.code.is_none() && run.said.out.trim().is_empty() && run.said.err.trim().is_empty() {
+            Some("the backend's run went away with no answer".into())
+        } else {
+            None
+        };
+        if ended.is_some() {
+            return mk(false, run.code, raw(), false, ended);
         }
         // Unreadable or non-JSON exit (e.g. older backend lacking `terminal run` or
         // crash): surface a clear error instead of silently bypassing the backend.

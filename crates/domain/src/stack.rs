@@ -343,11 +343,9 @@ impl Aggregate for Stacks {
                 s.moved = s.moved.max(at);
             }
             StackEvent::LayerEnded { worker, head, why } => {
-                let g = s.ended.entry(worker).or_insert_with(|| GateEnded { tip: head.clone(), ends: Vec::new() });
-                if g.tip != head {
-                    *g = GateEnded { tip: head, ends: Vec::new() };
-                }
-                g.ends.push(why);
+                let mut slot = s.ended.remove(&worker);
+                GateEnded::record(&mut slot, head, why);
+                s.ended.insert(worker, slot.unwrap());
             }
             StackEvent::Unstacked { worker, at } => {
                 let n = place(s, worker).unwrap_or(s.layers.len());

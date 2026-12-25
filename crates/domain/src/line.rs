@@ -42,6 +42,13 @@ pub struct GateEnded {
 }
 
 impl GateEnded {
+    /// Records one ended run on `tip`, resetting the count when the tip moves.
+    pub fn record(slot: &mut Option<GateEnded>, tip: String, why: String) {
+        let mut g = slot.take().filter(|g| g.tip == tip).unwrap_or_else(|| GateEnded { tip, ends: Vec::new() });
+        g.ends.push(why);
+        *slot = Some(g);
+    }
+
     /// What is known of the ended runs, collapsed when every one ended the same way.
     pub fn summary(&self) -> String {
         match self.ends.first() {
@@ -321,13 +328,7 @@ impl Line {
                 s.red = Some((tip, why));
                 s.gate_ended = None;
             }
-            LineEvent::PromotionGateEnded { tip, why } => {
-                let g = s.gate_ended.get_or_insert_with(|| GateEnded { tip: tip.clone(), ends: Vec::new() });
-                if g.tip != tip {
-                    *g = GateEnded { tip, ends: Vec::new() };
-                }
-                g.ends.push(why);
-            }
+            LineEvent::PromotionGateEnded { tip, why } => GateEnded::record(&mut s.gate_ended, tip, why),
             LineEvent::RedCleared => {
                 s.red = None;
                 s.gate_ended = None;

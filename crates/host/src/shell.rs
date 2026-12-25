@@ -50,21 +50,16 @@ impl Ran {
 
 /// Human-readable description of a terminating Unix signal.
 pub(crate) fn signal_said(sig: i32) -> String {
-    let name = match sig {
-        libc::SIGHUP => Some("SIGHUP"),
-        libc::SIGINT => Some("SIGINT"),
-        libc::SIGQUIT => Some("SIGQUIT"),
-        libc::SIGILL => Some("SIGILL"),
-        libc::SIGABRT => Some("SIGABRT"),
-        libc::SIGKILL => Some("SIGKILL"),
-        libc::SIGSEGV => Some("SIGSEGV"),
-        libc::SIGPIPE => Some("SIGPIPE"),
-        libc::SIGALRM => Some("SIGALRM"),
-        libc::SIGTERM => Some("SIGTERM"),
-        _ => None,
-    };
-    match name {
-        Some(n) => format!("killed by signal {sig} ({n})"),
+    const NAMES: [(i32, &str); 6] = [
+        (libc::SIGHUP, "SIGHUP"),
+        (libc::SIGINT, "SIGINT"),
+        (libc::SIGABRT, "SIGABRT"),
+        (libc::SIGKILL, "SIGKILL"),
+        (libc::SIGSEGV, "SIGSEGV"),
+        (libc::SIGTERM, "SIGTERM"),
+    ];
+    match NAMES.iter().find(|&&(s, _)| s == sig) {
+        Some(&(_, n)) => format!("killed by signal {sig} ({n})"),
         None => format!("killed by signal {sig}"),
     }
 }
@@ -160,17 +155,14 @@ pub fn run(
     let signal = waited.and_then(|(status, _)| status.signal());
     let cpu_ms = waited.filter(|_| !ended).map(|(_, cpu_ms)| cpu_ms);
     let took_ms = at.elapsed().as_millis() as u64;
-    let ended_why = if timed_out {
-        None
-    } else if ended {
-        Some("stopped".into())
-    } else if let Some(sig) = signal {
-        Some(signal_said(sig))
-    } else if code.is_none() {
-        Some("ended with no exit code".into())
-    } else {
-        None
-    };
+    let ended_why = (!timed_out)
+        .then(|| match (ended, signal, code) {
+            (true, _, _) => Some("stopped".into()),
+            (false, Some(sig), _) => Some(signal_said(sig)),
+            (false, None, None) => Some("ended with no exit code".into()),
+            (false, None, Some(_)) => None,
+        })
+        .flatten();
     Ran { ok: !ended && code == Some(0), code, tail: tail(&said), said, took_ms, cpu_ms, timed_out, ended: ended_why }
 }
 
