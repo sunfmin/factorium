@@ -82,9 +82,11 @@ impl App {
         let Some(ran) = g.ran else {
             return Ok(json!({ "green": g.green, "tree": g.tree, "recorded": g.recorded, "ran": false }));
         };
-        Ok(
-            json!({ "green": ran.ok, "tree": g.tree, "recorded": g.recorded, "took_ms": ran.took_ms, "tail": ran.tail, "timed_out": ran.timed_out, "load": g.load }),
-        )
+        let mut out = json!({ "green": ran.ok, "code": ran.code, "tree": g.tree, "recorded": g.recorded, "took_ms": ran.took_ms, "tail": ran.tail, "timed_out": ran.timed_out, "load": g.load });
+        if let Some(ended) = g.ended {
+            out["ended"] = json!(ended);
+        }
+        Ok(out)
     }
 
     /// Asks to land: the worktree must be committed, with commits of its own.

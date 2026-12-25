@@ -13,6 +13,7 @@ use std::collections::BTreeMap;
 use factum_core::{Aggregate, Uuid};
 use serde::{Deserialize, Serialize};
 
+use crate::line::{GATE_ENDED_MAX, GateEnded};
 use crate::worker::RedKind;
 use crate::{command, id, no};
 
@@ -66,9 +67,18 @@ pub struct Stack {
     /// those above ended with it, ms: a move of its line, as a gate's start is.
     /// None once layers landed: the line's own `moved` says so.
     pub moved: Option<i64>,
+    /// Consecutive landing gate runs per worker that ended without a verdict on
+    /// the same branch head (never red of its tree).
+    #[serde(default)]
+    pub ended: BTreeMap<Uuid, GateEnded>,
 }
 
 impl Stack {
+    /// Consecutive ended fast-gate runs for `worker` on `head` once at least
+    /// [`GATE_ENDED_MAX`] have occurred without a verdict.
+    pub fn gate_ended(&self, worker: Uuid, head: Option<&str>) -> Option<&GateEnded> {
+        self.ended.get(&worker).filter(|g| head.is_none_or(|h| g.tip == h) && g.ends.len() >= GATE_ENDED_MAX)
+    }
     /// The layers that land now: from the bottom, each whose gate is green,
     /// up to the first that is not. Proving moves to the last one's commit.
     pub fn landable(&self) -> &[Layer] {
@@ -288,6 +298,12 @@ pub enum StackEvent {
         #[serde(default)]
         at: Option<i64>,
     },
+    /// The gate of `worker`'s layer on `head` ended without a verdict.
+    LayerEnded {
+        worker: Uuid,
+        head: String,
+        why: String,
+    },
     /// The layer of `worker` left, with every layer above it.
     Unstacked {
         worker: Uuid,
@@ -316,14 +332,17 @@ impl Aggregate for Stacks {
                 if let Some(l) = s.layers.iter_mut().find(|l| l.worker == worker) {
                     l.green = Some(commit);
                 }
+                s.ended.remove(&worker);
                 s.moved = s.moved.max(at);
             }
             StackEvent::LayerRed { worker, why, kind, at } => {
                 if let Some(l) = s.layers.iter_mut().find(|l| l.worker == worker) {
                     l.red = Some((why, kind));
                 }
+                s.ended.remove(&worker);
                 s.moved = s.moved.max(at);
             }
+            StackEvent::LayerEnded { worker, head, why } => s.ended.entry(worker).or_default().record(head, why),
             StackEvent::Unstacked { worker, at } => {
                 let n = place(s, worker).unwrap_or(s.layers.len());
                 s.layers.truncate(n);
@@ -331,7 +350,9 @@ impl Aggregate for Stacks {
             }
             StackEvent::StackLanded { worker } => {
                 let n = place(s, worker).map_or(0, |i| i + 1);
-                s.layers.drain(..n);
+                for l in s.layers.drain(..n) {
+                    s.ended.remove(&l.worker);
+                }
                 // Its line, which recorded the landing first, keeps that move.
                 s.moved = None;
             }
@@ -400,6 +421,25 @@ command!(RedLayer, "stack.red", Stacks, Red, |p| stack_id(&p.checkout), |s, p, n
         why: p.why.clone(),
         kind: p.kind,
         at: Some(now.0),
+    }))
+});
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Ended {
+    pub checkout: String,
+    pub worker: Uuid,
+    /// The merge its gate ran on.
+    pub merged: String,
+    /// The worker's branch head its gate ran on.
+    pub head: String,
+    pub why: String,
+}
+
+command!(EndedLayer, "stack.ended", Stacks, Ended, |p| stack_id(&p.checkout), |s, p, now| {
+    Ok(gated(s, p.worker, &p.merged, || StackEvent::LayerEnded {
+        worker: p.worker,
+        head: p.head.clone(),
+        why: p.why.clone(),
     }))
 });
 

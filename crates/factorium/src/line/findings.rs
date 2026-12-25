@@ -61,6 +61,18 @@ fn stacked(stack: &Stack, worker: Uuid, queue: &Queue, lacks: &[GateLack]) -> Va
     json!({ "depth": at + 1, "on": layer.on, "merge": layer.merged, "gate": gate })
 }
 
+/// Finding for a gate that ended without a verdict past its retry bound.
+fn gate_ended_found(key: String, what: String, ended: &line::GateEnded, next: &str) -> Found {
+    Found::new(
+        key,
+        format!("{what} ended without a verdict {} times: {}", ended.ends.len(), ended.summary()),
+        format!(
+            "no gate run finished, so this is not a red of the commit; inspect why the runs ended \
+             (the backend, the host's memory guard, `hold_bound`, or an unqueue), fix that, and {next}"
+        ),
+    )
+}
+
 /// The line's last failures, until cleared, retried or disabled here.
 fn failures(c: &Checkout, git: &Git, line: &Line, work: &Idle, (s, now): (&Settings, i64), f: &mut Vec<Found>) {
     let checkout = &c.name;
@@ -72,6 +84,16 @@ fn failures(c: &Checkout, git: &Git, line: &Line, work: &Idle, (s, now): (&Setti
             format!("promotion:{checkout}:{tip}"),
             format!("{checkout}: the slow gate is red on proving tip {tip}: {why}"),
             "find the landing that broke it; open an issue to fix it, or hold landings with `factorium hold`",
+        ));
+    }
+    if let Some(ended) = line.promotion_ended()
+        && !super::fetch::red_reached(c, git, &ended.tip)
+    {
+        f.push(gate_ended_found(
+            format!("promotion-ended:{checkout}:{}", ended.tip),
+            format!("{checkout}: the slow gate on proving tip {}", ended.tip),
+            ended,
+            &format!("run `factorium promote {checkout}`"),
         ));
     }
     if let Some(Run { tip, tail, .. }) = work.red().filter(|_| !c.idle_off) {
@@ -218,9 +240,22 @@ impl App {
             let issue = IssueRef::new(&w.checkout, w.number);
             let current = lines.get(&w.checkout);
             let line = current.map(|(line, _)| line);
-            let moved = current.and_then(|(_, stack)| stack.moved);
+            let stack_ref = current.map(|(_, stack)| stack);
+            let moved = stack_ref.and_then(|stack| stack.moved);
             let lacks = lacks(&w.checkout);
-            if lacks.is_empty() {
+            let head = checkouts
+                .iter()
+                .find(|c| c.name == w.checkout)
+                .and_then(|c| self.host.git(&c.path).sha(&w.branch).ok());
+            let gate_ended = stack_ref.and_then(|s| s.gate_ended(w.worker, head.as_deref()));
+            if let Some(ended) = gate_ended {
+                f.push(gate_ended_found(
+                    format!("landing-ended:{}:{}", w.worker, ended.tip),
+                    format!("{issue}: its fast gate on {}", ended.tip),
+                    ended,
+                    "retry the landing",
+                ));
+            } else if lacks.is_empty() {
                 found.extend(stalls.landing(&w.worker.to_string(), &issue, w.state.since, line, moved));
             }
             if view.is_some() {

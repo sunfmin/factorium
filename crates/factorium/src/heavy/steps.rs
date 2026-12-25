@@ -159,14 +159,20 @@ impl App {
         self.off_queue_ran(off).await;
     }
 
-    /// How `steps` ran, once they ended. The last, if it failed, says it was `ended`, when it was
-    /// before its time, or else ran out of it past the deadline.
+    /// How `steps` ran, once they ended. The last, if it failed and did not time out,
+    /// says it was `ended`, when it was before its time, or else ran out of it past the deadline.
     pub(super) async fn steps_ran(&self, steps: StepsRun, ended: Option<String>) -> Result<Ended, JoinError> {
         let (mut rans, measured) = steps.run.result().await?;
-        if let Some(last) = rans.last_mut().filter(|l| !l.ok) {
+        if let Some(last) = rans.last_mut().filter(|l| !l.ok && !l.timed_out) {
             match ended {
-                Some(why) => last.tail = format!("{}\nended: {why}", last.tail),
-                None => last.timed_out |= steps.deadline.is_some_and(|d| self.awake() >= d),
+                Some(why) => {
+                    last.tail = format!("{}\nended: {why}", last.tail);
+                    last.ended = Some(why);
+                }
+                None if steps.deadline.is_some_and(|d| self.awake() >= d) => {
+                    (last.timed_out, last.ended) = (true, None);
+                }
+                None => {}
             }
         }
         Ok((rans, measured))

@@ -231,6 +231,10 @@ impl App {
     async fn promote_gated(&self, c: &Checkout, here: &Git, of: Promoting, gated: Gated) -> Answer<Stage> {
         let Promoting { mut promotion, merged, gating } = of;
         let load = gated.load;
+        if let Some(why) = gated.ended {
+            let tip = promotion.merged.as_ref().map_or(&promotion.tip, |m| &m.onto).clone();
+            return Ok(Stage::Record(Record::GateEnded(line::GateEnd { checkout: c.name.clone(), tip, why })));
+        }
         if !gated.green {
             let why = format!("{}: {}", promotion.gated, gated.why());
             promotion.red = Some(why.clone());

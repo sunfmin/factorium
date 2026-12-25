@@ -1,0 +1,10 @@
+{
+  "tree": "cf400a8ebda23bfe0fe4e86aac4ef78fbb71e353+0e3defa7c0e84596",
+  "lines": 251,
+  "serves": "factorium#133",
+  "considered": "Reusing existing Line/Stack event-sourced aggregates, Ends enum, and GateRan/finding helpers rather than adding a new aggregate or duplicating end-reason parsing across shell and backend.",
+  "reviewer": "agy:7052dd60-8aa0-4d07-8003-a6453bcc4b36:default",
+  "author": "agy:94bb9332-c972-587f-a515-23682f3eb968:default",
+  "cut": "crates/host/src/shell.rs & crates/host/src/backend.rs: derive Default on Ran to keep Ran::failed one line, and extract one ended_why(timed_out, ended, signal, no_code) helper in shell.rs to replace the three repeated ended-reason checks across shell::run and both branches of Backend::parse_terminal_run (merging the timed_out and ended returns without the raw closure); crates/domain/src/line.rs & crates/domain/src/stack.rs: wrap GateEnded directly in NotDue::GateEnded(GateEnded) to drop duplicate fields and the throwaway GateEnded in line::why, and make GateEnded::record take &mut self using its derived Default so stack.rs can use entry(worker).or_default().record(...) instead of remove/record/insert; crates/factorium/src/heavy.rs: collapse the three to_string() arms in App::ran via r.why.map(|w| match w { Ends::Held => ..., w => w.to_string() }); crates/factorium/src/heavy/steps.rs: simplify the None arm in steps_ran with a deadline guard since last.timed_out is already filtered false.",
+  "answer": "Applied all four cuts: derived Default on Ran and extracted ended_why in shell.rs used by both shell::run and Backend::parse_terminal_run; wrapped GateEnded directly in NotDue::GateEnded and changed GateEnded::record to &mut self for get_or_insert_default/or_default in line.rs and stack.rs; collapsed App::ran via r.why.map; and simplified steps_ran None arm with a deadline guard."
+}

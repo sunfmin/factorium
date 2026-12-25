@@ -7,6 +7,9 @@
         "regenerated": ["Cargo.lock"], "dir": "/work/web-1", "backend": "factorium-rex", "slot": 1, "green": "m3", "red": ["a test failed", "gate_red"]
       }
     ],
-    "moved": 1800000000000
+    "moved": 1800000000000,
+    "ended": {
+      "01900000-0000-7000-8000-000000000001": { "tip": "h3", "ends": ["the backend's run went away with no answer"] }
+    }
   }
 }

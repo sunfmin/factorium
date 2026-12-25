@@ -15,7 +15,7 @@ async fn a_gate_run_holding_others_up_past_the_hold_bound_is_ended() {
     let w = World::new();
     w.working(CLAUDE, "a").await;
     let started = w.dir.join("gate-started");
-    let toml = format!("[gate]\nfast = \"touch {} && sleep 30\"\n", started.display());
+    let toml = format!("[gate]\nfast = \"if [ ! -e {s} ]; then touch {s} && sleep 30; fi\"\n", s = started.display());
     w.done(&worker(&w.app).await, "factorium.toml", &toml).await;
     // No room for a second heavy command beside the gate.
     w.host.reading.lock().unwrap().cpu_busy = 99;
@@ -35,7 +35,8 @@ async fn a_gate_run_holding_others_up_past_the_hold_bound_is_ended() {
         };
         tokio::join!(waiter, again).0
     };
-    // The gate runs beside the ticks: a tick that looks at it ends it, the next records it.
+    // The gate runs beside the ticks: ended by the hold bound, it leaves no red verdict on its
+    // tree, the waiter runs, and the next tick asks for the gate again and lands it.
     let ticks = async {
         let mut t = w.tick_alone().await;
         while t.landed.is_empty() {
@@ -46,10 +47,11 @@ async fn a_gate_run_holding_others_up_past_the_hold_bound_is_ended() {
     };
     let (t, after) =
         tokio::time::timeout(STUCK, async { tokio::join!(ticks, others) }).await.expect("the gate is ended");
-    let red = t.landed[0]["red"].as_str().unwrap();
-    assert!(red.contains("held others up past the hold bound of 1800s"), "{red}");
-    assert!(!red.contains("past its limit"), "ended by the hold bound, not its own limit: {red}");
     assert_eq!(after.unwrap()["ok"], true, "the waiting command runs once the gate is ended");
+    assert_eq!(t.landed[0]["landed"], "web#1", "retried and landed after hold_bound end: {:?}", t.landed);
+    assert_eq!(w.recorded("LayerRed"), 0, "hold_bound end is not red of the branch");
+    assert_eq!(w.recorded("LayerEnded"), 1, "hold_bound end is recorded as ended");
+    assert_eq!(w.recorded("GateRan"), 1, "only the completed run records a gate verdict");
 }
 
 #[tokio::test]

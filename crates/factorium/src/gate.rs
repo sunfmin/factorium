@@ -44,16 +44,25 @@ pub(crate) struct Gated {
     /// The host's readings at the run's start and end, as the heavy queue read them: none when
     /// it did not run through the queue.
     pub load: Option<Loads>,
+    /// Why the gate run was ended without a verdict (never recorded as a red of its tree).
+    pub ended: Option<String>,
 }
 
 /// How many gate runs' whole outputs a checkout keeps, the newest.
 pub const OUTPUTS_KEPT: usize = 20;
 
 impl Gated {
-    /// Why it is red: the tail of its run, the host's readings as it ran, and the file that keeps all of it.
+    /// Why it is red: its limit or exit code, the tail of its run, the host's readings as it ran,
+    /// and the file that keeps all of it.
     pub fn why(&self) -> String {
         let Some(ran) = &self.ran else { return String::new() };
-        let tail = if ran.timed_out { format!("past its limit\n{}", ran.tail) } else { ran.tail.clone() };
+        let tail = if ran.timed_out {
+            format!("past its limit\n{}", ran.tail)
+        } else if let Some(code) = ran.code {
+            if ran.tail.is_empty() { format!("exited {code}") } else { format!("exited {code}\n{}", ran.tail) }
+        } else {
+            ran.tail.clone()
+        };
         // The file that keeps the whole output stays last: its readers take the path from the end.
         let load = self.load.map_or(String::new(), |l| format!("\nthe host as it ran: {}", serde_json::json!(l)));
         format!("{tail}{load}\n{}", self.kept)
@@ -128,8 +137,9 @@ impl App {
         self.gate_ran(checkout, here, rev, dirty, kind, done).await.map(Took::Ran)
     }
 
-    /// Records how the `kind` gate of `checkout` ran on `rev` in `here` (unless `dirty`: its tree
-    /// is no commit's), and keeps its whole output; answers what it says, with the host's readings.
+    /// Records how the `kind` gate of `checkout` ran on `rev` in `here` (unless `dirty` or the
+    /// run was ended without a verdict), and keeps its whole output; answers what it says, with
+    /// the host's readings.
     pub(crate) async fn gate_ran(
         &self,
         checkout: &str,
@@ -140,7 +150,8 @@ impl App {
         done: Done,
     ) -> Answer<Gated> {
         let (ran, load) = (done.rans.into_iter().next().expect("one step"), Some(done.load));
-        let (tree, recorded) = (here.tree(rev).map_err(fail("git"))?, !dirty);
+        let ended = ran.ended.clone();
+        let (tree, recorded) = (here.tree(rev).map_err(fail("git"))?, !dirty && ended.is_none());
         if recorded {
             let record = GateRan {
                 checkout: checkout.into(),
@@ -152,11 +163,14 @@ impl App {
             };
             self.submit::<RecordGate>(record).await?;
         }
-        let commit = here.sha(rev).map(|sha| if dirty { format!("{sha}-dirty") } else { sha });
-        let kept = commit.and_then(|commit| self.keep_output(checkout, kind, &commit, &ran.said));
-        let kept =
-            kept.map_or_else(|e| format!("whole output not kept: {e}"), |p| format!("whole output: {}", p.display()));
-        Ok(Gated { green: ran.ok, tree, recorded, ran: Some(ran), kept, load })
+        let kept = if ended.is_some() && ran.said.is_empty() {
+            String::new()
+        } else {
+            let commit = here.sha(rev).map(|sha| if dirty { format!("{sha}-dirty") } else { sha });
+            let kept = commit.and_then(|commit| self.keep_output(checkout, kind, &commit, &ran.said));
+            kept.map_or_else(|e| format!("whole output not kept: {e}"), |p| format!("whole output: {}", p.display()))
+        };
+        Ok(Gated { green: ran.ok, tree, recorded, ran: Some(ran), kept, load, ended })
     }
 
     /// Keeps `said`, the whole output of `checkout`'s `kind` gate on
@@ -182,7 +196,7 @@ impl App {
     /// it started, or is installing now, whoever ran it: a cut's steps publish its formula, so
     /// another brew may install it before factorium does. It is run again, not recorded.
     pub(crate) fn spoilt(&self, dir: &Path, done: &Done) -> Option<String> {
-        let red = done.rans.last().filter(|r| !r.ok && !r.timed_out)?;
+        let red = done.rans.last().filter(|r| !r.ok && !r.timed_out && r.ended.is_none())?;
         let said = format!("{}\n{}", red.said, logs(dir, &red.said));
         Some(format!("its run {}: it runs again", self.host.brew().installed_over(done.started_at?, &said)?))
     }
