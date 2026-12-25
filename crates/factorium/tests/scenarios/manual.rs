@@ -339,6 +339,7 @@ fn the_help_says_what_agents_read_the_source_for() {
         (command(&["watch", "next"]), "no command closes one"),
         (manual.index().unwrap(), "`/private/tmp`"),
         (command(&["doctor"]), "Whose an entry is"),
+        (command(&["doctor"]), "lsof -nPw -U | grep"),
         (command(&["doctor"]), "`sample` and `spindump`"),
         (command(&["doctor"]), "factorium changes --kind tmp"),
         (command(&["issue", "show"]), "tag --contains <commit>"),
