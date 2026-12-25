@@ -1,0 +1,44 @@
+{
+  "tree": "410e21827b996b1054b758d9acbc1a058ea43b8d+aac191488c57c4b2",
+  "picker": "agy:f9a5088b-a8b3-4058-a653-fb314935213a:default",
+  "author": "agy:8b4fa17c-9b15-5914-a518-594d28a979ae:default",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/owner.rs:163:101: replace == with != in App::stop_checkout_heavy",
+        "why": "The checkout_remove test only checks that the running slow gate is in stopped.heavy (not the worker's DEV hold), and end_worker may already clear worker holds.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/goals.rs:198:22: replace && with || in App::goal_facts",
+        "why": "Computing pace for open issues of a removed checkout only inserts an unused entry into facts.paces, which is not consulted for removed checkouts.",
+        "outcome": null,
+        "first_outcome": "survived",
+        "gone": true
+      },
+      {
+        "name": "crates/factorium/src/goals.rs:201:46: replace && with || in App::goal_facts",
+        "why": "Walking waits of removed checkouts or non-waiting listed issues only adds extra entries to facts.issues that Goal::read ignores, which no test checks.",
+        "outcome": null,
+        "first_outcome": "survived",
+        "gone": true
+      },
+      {
+        "name": "crates/factorium/src/goals.rs:224:31: replace match guard e.of_store() with false in App::cutting",
+        "why": "declared now comes solely from git/TOML declared_at after checkout_state was hoisted with ?, so e.of_store() is unreachable and false should survive.",
+        "outcome": null,
+        "first_outcome": "survived",
+        "gone": true
+      },
+      {
+        "name": "crates/factorium/src/owner.rs:130:12: delete ! in App::checkout_remove",
+        "why": "Inverting the !stopped_workers.is_empty() guard only changes when note_halt() is called, and none of the checkout_remove tests assert halt state.",
+        "outcome": null,
+        "first_outcome": "survived",
+        "gone": true
+      }
+    ]
+  },
+  "added_lines": 156
+}

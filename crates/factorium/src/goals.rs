@@ -195,7 +195,7 @@ impl App {
             let cutting = &lines[&at.checkout];
             let stand = self.stand(&i, cutting, &queue).await?;
             let done = matches!(stand, Stand::Closed { .. });
-            if !done && !cutting.removed && !facts.paces.contains_key(&at.checkout) {
+            if !done && !facts.paces.contains_key(&at.checkout) {
                 facts.paces.insert(at.checkout.clone(), self.pace(&at.checkout).await?);
             }
             if matches!(stand, Stand::Waits) {

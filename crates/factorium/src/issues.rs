@@ -233,13 +233,17 @@ impl App {
     }
 
     /// Records which urgent issues halt the host now
-    /// (docs/adr/0015-an-urgent-issue-halts-the-host.md), read from the listed
-    /// checkouts' open issues.
+    /// (docs/adr/0015-an-urgent-issue-halts-the-host.md), read from the open issues
+    /// of listed checkouts.
     pub(crate) async fn note_halt(&self) -> Answer<()> {
         let listed = self.listed().await?;
         let mut urgent = Vec::new();
-        let counts = |r: &tracker::IssueRow| r.urgent && listed.iter().any(|c| c.name == r.checkout);
-        for r in self.rows(tracker::issues(None, false)).await?.into_iter().filter(counts) {
+        for r in self
+            .rows(tracker::issues(None, false))
+            .await?
+            .into_iter()
+            .filter(|r| r.urgent && listed.iter().any(|c| c.name == r.checkout))
+        {
             urgent.push(self.issue(&r.checkout, r.number).await?);
         }
         let by: Vec<String> = halts(&urgent).map(|i| format!("{}#{}", i.checkout, i.number)).collect();

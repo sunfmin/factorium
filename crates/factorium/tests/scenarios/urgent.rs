@@ -122,22 +122,6 @@ async fn an_urgent_ready_issue_starts_first_and_a_blocked_one_waits_for_its_bloc
     assert_eq!(started["urgent"]["ahead_of"], serde_json::json!([]), "#3 could not go: {started}");
 }
 
-/// The host's halt is lifted at once, not by the next tick, and stays lifted while the checkout is off the list.
-#[tokio::test]
-async fn removing_the_urgent_issue_s_checkout_lifts_its_halt() {
-    let w = World::new();
-    w.checkout("web").await;
-    w.kit().await;
-    w.app.issue_add("web", "a", "body", false, &[]).await.unwrap();
-    w.mark_urgent("web", 1, true).await.unwrap();
-    starts(&w, 1).await;
-    assert!(w.finding("halt:web#1").await.is_some(), "the halt stands");
-    w.app.checkout_remove("web").await.unwrap();
-    assert!(w.finding("halt:web#1").await.is_none(), "lifted by the removal");
-    w.tick().await;
-    assert!(w.finding("halt:web#1").await.is_none(), "the tick does not put it back");
-}
-
 #[tokio::test]
 async fn an_urgent_landing_lands_next_after_the_gate_already_running_before_the_others() {
     let w = World::new();

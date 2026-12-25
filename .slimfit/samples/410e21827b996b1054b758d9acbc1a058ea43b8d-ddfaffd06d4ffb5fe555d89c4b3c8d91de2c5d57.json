@@ -15,9 +15,9 @@
         "at": "18:22"
       },
       {
-        "name": "crates/factorium/src/goals.rs:198:16: delete ! in App::goal_facts",
-        "outcome": "killed",
-        "at": "22:16"
+        "name": "crates/factorium/src/goals.rs:178:9: replace App::goal_facts -> Answer<Facts> with Answer::new(Default::default())",
+        "outcome": "unviable",
+        "at": "2:9"
       },
       {
         "name": "crates/factorium/src/notices.rs:433:9: replace App::follow_text -> Answer<String> with Answer::from_iter([String::new()])",
@@ -40,7 +40,7 @@
         "at": "2:9"
       },
       {
-        "name": "crates/factorium/src/doctor.rs:41:9: replace App::diagnose_since -> Answer<Option<Value>> with Answer::from(Some(Default::default()))",
+        "name": "crates/factorium/src/doctor.rs:41:9: replace App::diagnose_since -> Answer<Option<Value>> with Answer::from(None)",
         "outcome": "unviable",
         "at": "2:9"
       },
@@ -48,12 +48,12 @@
         "name": "crates/domain/src/goal.rs:593:22: replace match guard self.removed.contains(&a.checkout) with true in Facts::delay",
         "outcome": "killed",
         "at": "18:22"
+      },
+      {
+        "name": "crates/factorium/src/notices.rs:433:9: replace App::follow_text -> Answer<String> with Answer::new()",
+        "outcome": "unviable",
+        "at": "2:9"
       }
-    ]
-  },
-  "failing_unmutated": {
-    "rust": [
-      "factorium::scenarios::work_dirs::a_step_that_reads_target_release_after_cargo_build_release_passes_in_a_landings_work_dir"
     ]
   }
 }

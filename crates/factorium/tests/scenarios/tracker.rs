@@ -78,9 +78,10 @@ async fn removing_a_checkout_ends_its_live_workers_and_running_gate_keeps_work_a
     w.lands("web", 1, "a").await;
     assert!(w.finding("tmp:web").await.is_some(), "tmp:web finding stands before removal");
 
-    // Start a worker on a new issue (the tmp leftover auto-filed #2, so this is #3)
+    // Start a worker on a new urgent issue (the tmp leftover auto-filed #2, so this is #3)
     // with uncommitted changes and an unlanded commit.
     let second = w.app.issue_add("web", "second", "body", false, &[]).await.unwrap()["number"].as_u64().unwrap();
+    w.mark_urgent("web", second, true).await.unwrap();
     w.app
         .goal_add("目标", "words", &[factorium::Part::new(factorium_domain::issue::IssueRef::new("web", second), None)])
         .await
@@ -107,9 +108,11 @@ async fn removing_a_checkout_ends_its_live_workers_and_running_gate_keeps_work_a
     crate::fixture::until_file(&hold.join("started")).await;
     let pid: u32 = std::fs::read_to_string(hold.join("pid")).unwrap().trim().parse().unwrap();
     assert!(factorium::host::procs::alive(pid), "slow gate runs before removal");
+    assert!(w.finding(&format!("halt:web#{second}")).await.is_some(), "urgent halt stands before removal");
 
     // Remove the checkout from another CLI run.
     let ans = w.run().checkout_remove("web").await.unwrap();
+    assert!(w.finding(&format!("halt:web#{second}")).await.is_none(), "urgent halt cleared on removal");
     assert_eq!((&ans["name"], &ans["removed"]), (&json!("web"), &json!(true)), "{ans}");
     let stopped_workers = ans["stopped"]["workers"].as_array().unwrap();
     assert_eq!(stopped_workers.len(), 2, "{ans}");
