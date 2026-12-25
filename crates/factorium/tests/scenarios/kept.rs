@@ -8,8 +8,8 @@ use std::path::PathBuf;
 use serde_json::json;
 
 use crate::fixture::{
-    BackendCall, CLAUDE, KeptTrace, LOOK, STUCK, World, bounded, comments, findings, id, keyed, paused, worker,
-    worktree,
+    BackendCall, CLAUDE, KeptTrace, LOOK, STUCK, TAPS, World, bounded, comments, findings, id, keyed, paused, tap,
+    worker, worktree,
 };
 
 /// The branch a comment of factorium's names, in backticks, which a git
@@ -663,6 +663,27 @@ async fn a_discard_whose_worktree_a_worker_started_in_since_it_began_leaves_it()
     let refused = said.recv_timeout(STUCK).expect("the discard ends").unwrap_err();
     assert_eq!(refused.code, "started_since", "{refused:?}");
     assert_eq!(std::fs::read_to_string(tree.join("late.txt")).unwrap(), "the worker's", "its worktree stays");
+}
+
+/// What writes in a worktree as its close abandons it is not in the commit that keeps its work:
+/// the worktree is not moved aside with it, and the close, answered on Feishu, says why.
+#[tokio::test]
+async fn a_worktree_written_to_after_its_work_was_kept_stays_and_the_close_says_so() {
+    let w = World::new();
+    let tree = waiting_for_human(&w, true).await;
+    std::fs::write(tree.join("wip.txt"), "half done").unwrap();
+    w.owner_set().await;
+    w.tick().await;
+    w.tick().await;
+    once_kept(&w, &format!("echo late >'{}/late.txt'", tree.display()));
+    w.feed(TAPS, &tap("e1", &w.card_of(1), json!({"act": "close", "issue": "web#1"}), None));
+    let t = w.tick().await;
+    let refused: Vec<_> = t.heard.iter().filter_map(|h| h["refused"].as_str()).collect();
+    assert!(refused.len() == 1 && refused[0].contains("changed since its work was committed: it is kept"), "{t:?}");
+    assert_eq!(std::fs::read_to_string(tree.join("late.txt")).unwrap(), "late\n", "what came late is where it was");
+    let kept = |file: &str| w.git(&w.dir.join("repos/web"), &["show", &format!("factorium/web-1-1-abandoned:{file}")]);
+    assert_eq!(kept("wip.txt").unwrap(), "half done", "what was there is kept on the branch");
+    assert!(kept("late.txt").is_err(), "and what came late is not");
 }
 
 /// `issue close` while a start opens its worker's session,
