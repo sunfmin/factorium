@@ -83,10 +83,12 @@ impl App {
         Ok(json!({"key":key, "status":log.receipt(key), "duplicate":false}))
     }
 
-    /// Every issue that waits for a person, oldest wait first, as its notice asks it.
+    /// Every issue of a listed checkout that waits for a person, oldest wait first, as its notice asks it.
     pub(crate) async fn ask_notices(&self, histories: &mut Histories) -> Answer<Vec<Ask>> {
+        let listed = self.listed().await?;
         let mut asks = Vec::new();
-        for r in self.rows(tracker::asking()).await? {
+        for r in self.rows(tracker::asking()).await?.into_iter().filter(|r| listed.iter().any(|c| c.name == r.checkout))
+        {
             let i = self.issue(&r.checkout, r.number).await?;
             let issue = IssueRef::new(&i.checkout, i.number);
             let (since, by) = cached(self, histories, &issue).await?.asked().unzip();
@@ -455,7 +457,7 @@ impl App {
                 format!("{on} 的 worker 回复：{shown}\n（全文：factorium issue show {checkout} {number}）")
             }
             (Part::End, Some(End::Landed(commit))) => {
-                let path = self.checkout(checkout).await?.path;
+                let path = self.checkout_state(checkout).await?.path;
                 let subject = self.host.git(&path).run(&["log", "-1", "--format=%s", commit]).unwrap_or_default();
                 let short: String = commit.chars().take(10).collect();
                 format!("{on} 已落地：{short} {}", subject.trim())

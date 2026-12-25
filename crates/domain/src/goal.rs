@@ -314,6 +314,8 @@ pub struct Facts {
     pub issues: BTreeMap<IssueRef, Seen>,
     pub paces: BTreeMap<String, Pace>,
     pub cuts: BTreeSet<String>,
+    /// Checkouts off the list (`checkout remove`): their own parts open no finding.
+    pub removed: BTreeSet<String>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -366,6 +368,8 @@ pub struct Stuck {
 pub enum Cause {
     /// It waits for an issue closed, its work not done.
     Unlanded { on: IssueRef, reason: String },
+    /// It waits for an open issue whose checkout is off the list.
+    Removed { on: IssueRef },
     /// It waits for an issue that waits for a person.
     Person { on: IssueRef, why: Option<String> },
     /// What it waits for waits for it.
@@ -404,6 +408,7 @@ impl std::fmt::Display for Cause {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Cause::Unlanded { on, reason } => write!(f, "it waits for {on}, closed without landing: {reason}"),
+            Cause::Removed { on } => write!(f, "it waits for {on}, whose checkout {} is off the list", on.checkout),
             Cause::Person { on, why } => {
                 let why = why.as_ref().map(|w| format!(": {w}")).unwrap_or_default();
                 write!(f, "it waits for {on}, which waits for a person{why}")
@@ -585,6 +590,10 @@ impl Facts {
                 Stand::Closed { finished: false, reason } => Some(Cause::Unlanded { on, reason: reason.clone() }),
                 Stand::Uncut { never: Some(never), .. } if a.cut => Some(Cause::no_cut(&a.checkout, never)),
                 Stand::Closed { .. } | Stand::Uncut { .. } => None,
+                _ if self.removed.contains(&a.checkout) => {
+                    delay.ahead = delay.ahead.max(1);
+                    Some(Cause::Removed { on })
+                }
                 Stand::Waits => {
                     let child = self.delay(&on, known);
                     delay.ahead = delay.ahead.max(1 + child.ahead);
@@ -711,6 +720,7 @@ impl Goal {
             let Some(s) = facts.issues.get(issue) else { continue };
             let (issue, title, sees) = (issue.clone(), s.title.clone(), sees.clone());
             let Delay { ahead, cause } = match s.stand {
+                _ if facts.removed.contains(&issue.checkout) => Delay::default(),
                 Stand::Waits => facts.delay(&issue, &mut BTreeMap::new()),
                 _ => Delay { ahead: 0, cause: facts.stuck(&issue, s) },
             };
@@ -747,9 +757,19 @@ impl Goal {
         };
         if g.state == State::Open {
             let none = |why| When { why: Some(why), ..When::default() };
-            g.when = match g.of {
-                0 => none("it has no issue yet".into()),
-                _ => facts.when(&self.parts, &g.stuck).unwrap_or_else(none),
+            let open = |p: &Part| facts.issues.get(&p.issue).is_some_and(|s| !matches!(s.stand, Stand::Closed { .. }));
+            let (removed, listed): (Vec<Part>, Vec<Part>) =
+                self.parts.iter().cloned().partition(|p| facts.removed.contains(&p.issue.checkout));
+            g.when = if g.of == 0 {
+                none("it has no issue yet".into())
+            } else if !listed.iter().any(open) {
+                let gone = Vec::from_iter(
+                    removed.iter().filter(|p| open(p)).map(|p| p.issue.checkout.as_str()).collect::<BTreeSet<_>>(),
+                );
+                let verb = if gone.len() == 1 { "is" } else { "are" };
+                none(format!("{} {verb} off the list", gone.join(", ")))
+            } else {
+                facts.when(&listed, &g.stuck).unwrap_or_else(none)
             };
         }
         g

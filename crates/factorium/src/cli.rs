@@ -407,7 +407,11 @@ pub enum CheckoutCmd {
         #[arg(long, verbatim_doc_comment)]
         no_idle: bool,
     },
-    /// Takes a repo off the list. Answers `{"name", "removed": true}`.
+    /// Takes a repo off the list: stops its live workers and running or waiting heavy commands (landing, promotion and worker gates, cuts, idle runs, holds) and any cut release waiting off the queue, ending their processes. Each stopped worker's terminal closes and its issue is released; its worktree and branch stay on disk with all commits and uncommitted changes kept.
+    ///
+    /// Kept in the store: its open issues (none start while it is off the list, and they can still be read or closed), its kept worktrees, and the goals it is part of (its issues alone open no finding and start no watch round; an issue that landed and was cut before removal still counts as done; a goal of other checkouts too still goes by those). Its findings (`tmp:<name>`, `failing:<name>`, `need:<name>:*`, line and worktree findings) clear while it is off the list. To bring it back with its open issues, kept worktrees and goals resumed, run the `checkout add` command answered in `bring_back` (`checkout edit --no-idle` again if idle work was off here).
+    ///
+    /// Answers `{"name", "removed": true, "stopped": {"workers", "heavy", "release"}, "kept": {"open_issues", "worktrees", "goals"}, "bring_back"}`. Refused `not_listed` when it is not on the list.
     #[command(verbatim_doc_comment)]
     Remove { name: String },
     /// Answers the checkouts on the list: a JSON array, by name, each an object of these fields (a removed checkout is not answered):
@@ -499,6 +503,7 @@ pub enum GoalCmd {
     ///
     /// `stuck` names each of those that does not move as things are, its `cause` and, said, `why`. A `cause` is an object of one key, its kind, which holds its fields; what it waits for may be however far down the line:
     /// - `unlanded`: it waits for an issue (`on`) closed without its work done, and the `reason` it closed with.
+    /// - `removed`: it waits for an open issue (`on`) whose checkout is off the list.
     /// - `person`: it waits for an issue (`on`) that waits for a person, and `why` (null: not said).
     /// - `circle`: it waits for an issue (`on`) that waits for it.
     /// - `circled`: it waits, outside it, for an issue in a circle of waits (`on`), which waits for `through`.

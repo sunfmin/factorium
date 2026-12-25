@@ -72,6 +72,9 @@ impl App {
         };
         let listed = self.listed().await?;
         let listed: Vec<&str> = listed.iter().map(|c| c.name.as_str()).collect();
+        if !listed.contains(&checkout.as_str()) {
+            return Ok(());
+        }
         let Since { count: after, mut new, unjudged } = since;
         new.retain(|e| tmp::of(&e.name, &checkout, &declared, &listed));
         let left = tmp::left(&dir, &new);

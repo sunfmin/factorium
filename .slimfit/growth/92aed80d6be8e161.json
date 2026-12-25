@@ -1,0 +1,10 @@
+{
+  "tree": "76314ee6a7f08a2239c2e75ae921745f6bae7fdc+dcb207dabaedc268",
+  "lines": 118,
+  "serves": "factorium#136",
+  "considered": "Reused App::drop_heavy with unqueue, App::standings in checkout_remove, App::checkout_state across lib/goals/notices/owner/moves, and App::end_worker/end_kept instead of duplicating worker, goal, or heavy-session teardown; avoided new aggregates or events.",
+  "reviewer": "agy:8e25e8c2-e08e-4bcb-98d7-f1e5f9031ba8:default",
+  "author": "agy:87a88cde-9390-5080-88d6-80663c1c76e4:default",
+  "cut": "crates/factorium/src/lib.rs (with goals.rs, notices.rs, owner.rs, line/moves.rs): replace single-use `is_listed` with a raw checkout loader reused by `checkout` and those four callers to remove repeated `state::<Checkouts>(checkout_id(...))` calls and imports; crates/factorium/src/goals.rs: call `declared_at` once in `cutting` before branching on `!c.listed` and replace the 8-line `for (name, c) in lines` loop with two `.collect()` lines for `facts.cuts` and `facts.removed`; crates/domain/src/goal.rs: `partition` `self.parts` once by `facts.removed` and join the `BTreeSet` via `Vec::from_iter` instead of re-iterating `self.parts` and double-collecting; crates/factorium/src/owner.rs: collapse `of_checkout`, `of_worker`, and the redundant `if !of_checkout` guard in `stop_checkout_heavy` into one short-circuiting `||` condition and inline `issue` in `checkout_remove`; crates/factorium/src/notices.rs: filter `self.rows(tracker::asking())` inline against `self.listed()` instead of building a `BTreeSet` and a 3-line `continue` block.",
+  "answer": "Applied all five cuts: replaced `is_listed` with `checkout_state` across `lib.rs`, `goals.rs`, `notices.rs`, `owner.rs`, and `line/moves.rs`; called `declared_at` once in `cutting` and collapsed the `lines` loop to two `.collect()` lines in `goals.rs`; partitioned `self.parts` once and joined via `Vec::from_iter` in `domain/src/goal.rs`; collapsed `of_checkout`/`of_worker` into one short-circuiting `||` and inlined `issue` in `owner.rs`; filtered `tracker::asking()` inline against `self.listed()` in `notices.rs`."
+}

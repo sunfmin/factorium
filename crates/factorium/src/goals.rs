@@ -29,12 +29,13 @@ pub enum Share {
     Beside,
 }
 
-/// What a goal's reading asks of a checkout: its line, whether it cuts, and why it makes
-/// none as things are, if so.
+/// What a goal's reading asks of a checkout: its line, whether it cuts, why it makes
+/// none as things are, if so, and whether it is off the list.
 struct Cutting {
     line: Line,
     cuts: bool,
     never: Option<NoCut>,
+    removed: bool,
 }
 
 impl App {
@@ -99,7 +100,7 @@ impl App {
     }
 
     /// Every open goal as it stands; with `all`, each done or dropped too.
-    async fn standings(&self, all: bool, s: &Settings) -> Answer<Vec<Standing>> {
+    pub(crate) async fn standings(&self, all: bool, s: &Settings) -> Answer<Vec<Standing>> {
         let goals = self.goals().await?;
         let listed = goals.all.iter().filter(|(_, g)| all || g.kept.dropped.is_none());
         let roots = listed.clone().flat_map(|(_, g)| g.parts.iter().map(|p| p.issue.clone())).collect();
@@ -191,32 +192,39 @@ impl App {
             if !lines.contains_key(&at.checkout) {
                 lines.insert(at.checkout.clone(), self.cutting(&at.checkout, s).await?);
             }
-            let stand = self.stand(&i, &lines[&at.checkout], &queue).await?;
+            let cutting = &lines[&at.checkout];
+            let stand = self.stand(&i, cutting, &queue).await?;
             let done = matches!(stand, Stand::Closed { .. });
-            if !done && !facts.paces.contains_key(&at.checkout) {
+            if !done && !cutting.removed && !facts.paces.contains_key(&at.checkout) {
                 facts.paces.insert(at.checkout.clone(), self.pace(&at.checkout).await?);
             }
-            if matches!(stand, Stand::Waits) {
+            if matches!(stand, Stand::Waits) && !cutting.removed {
                 unread.extend(i.waits.iter().map(|a| IssueRef::new(&a.checkout, a.number)));
             }
             facts.issues.insert(at, Seen { title: i.title, stand, waits: i.waits, not_before: i.not_before });
         }
-        facts.cuts = lines.into_iter().filter(|(_, c)| c.cuts).map(|(name, _)| name).collect();
+        facts.cuts = lines.iter().filter(|(_, c)| c.cuts).map(|(n, _)| n.clone()).collect();
+        facts.removed = lines.into_iter().filter(|(_, c)| c.removed).map(|(n, _)| n).collect();
         Ok(facts)
     }
 
     /// An outstanding landing stays outstanding until the base is known
-    /// to require no cut, or the cut has been installed.
+    /// to require no cut, or the cut has been installed. A checkout off the
+    /// list falls back to whether it ever cut when its repo is gone, and
+    /// opens no `no_checkout` failure.
     async fn cutting(&self, checkout: &str, s: &Settings) -> Answer<Cutting> {
-        let line = self.state::<Lines>(line_id(checkout)).await?;
-        let declared =
-            self.checkout(checkout).await.and_then(|c| crate::declared_at(&self.host.git(&c.path), &c.fetched_base()));
-        let (cuts, never) = match declared {
-            Ok(d) => (d.cut.is_some(), line.no_cut(s.ms(Time::CutRetry))),
-            Err(e) if e.of_store() => return Err(e),
-            Err(e) => (true, Some(NoCut::Stopped(format!("cannot verify the cut of {checkout}: {e}")))),
+        let (line, c) = (self.state::<Lines>(line_id(checkout)).await?, self.checkout_state(checkout).await?);
+        let declared = crate::declared_at(&self.host.git(&c.path), &c.fetched_base());
+        let (cuts, never) = match (c.listed, declared) {
+            (false, d) => (
+                d.map_or_else(|_| line.cut.is_some(), |d| d.cut.is_some()),
+                Some(NoCut::Stopped(format!("{checkout} is off the list"))),
+            ),
+            (true, Ok(d)) => (d.cut.is_some(), line.no_cut(s.ms(Time::CutRetry))),
+            (true, Err(e)) if e.of_store() => return Err(e),
+            (true, Err(e)) => (true, Some(NoCut::Stopped(format!("cannot verify the cut of {checkout}: {e}")))),
         };
-        Ok(Cutting { line, cuts, never })
+        Ok(Cutting { line, cuts, never, removed: !c.listed })
     }
 
     /// `checkout`'s landings, oldest first, each with when its cut was made.

@@ -465,8 +465,12 @@ impl App {
     }
 
     async fn checkout(&self, name: &str) -> Answer<Checkout> {
-        let c = self.state::<Checkouts>(checkout_id(name)).await?;
+        let c = self.checkout_state(name).await?;
         if c.listed { Ok(c) } else { Err(Refusal::new("no_checkout", format!("{name} is not on the list"))) }
+    }
+
+    pub(crate) async fn checkout_state(&self, name: &str) -> Answer<Checkout> {
+        self.state::<Checkouts>(checkout_id(name)).await
     }
 
     /// The fits configured at the repo's root at `rev`, and whether the gate

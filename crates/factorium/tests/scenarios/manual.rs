@@ -300,6 +300,7 @@ fn goal_show_s_help_lists_each_cause_with_its_fields() {
     let held = CutsHeld { on: on.clone(), why: why.clone(), since: 1 };
     for cause in [
         Cause::Unlanded { on: on.clone(), reason: why.clone() },
+        Cause::Removed { on: on.clone() },
         Cause::Person { on: on.clone(), why: None },
         Cause::Circle { on: on.clone() },
         Cause::Circled { on, through },
@@ -347,6 +348,9 @@ fn the_help_says_what_agents_read_the_source_for() {
         (command(&["goal", "show"]), "its worker's start, while it lands too"),
         (command(&["goal", "show"]), "the minutes under way in the `why` beside `cause` both grow at each read"),
         (command(&["issue", "add"]), "runs no hook"),
+        (command(&["checkout", "remove"]), "uncommitted changes kept"),
+        (command(&["checkout", "remove"]), "`bring_back`"),
+        (command(&["checkout", "remove"]), "`checkout add`"),
         (command(&["worker", "exclusive"]), "refused `unqueued`"),
         (command(&["worker", "exclusive"]), "Killing the process that waits for it"),
         (command(&["heavy", "run"]), "Killing the process that waits for it"),

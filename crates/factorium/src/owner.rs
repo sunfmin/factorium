@@ -2,6 +2,7 @@
 //! the kit, the accounts, the settings, holds, and the heavy queue's unqueue.
 //! The tracker is `issues.rs`; doctor is `doctor.rs` (docs/adr/0001).
 
+use std::collections::BTreeSet;
 use std::path::Path;
 
 use factorium_domain::checkout::{
@@ -14,8 +15,8 @@ use factorium_domain::settings::{
     Declare, DeclareResource, Resource, Set, SetSetting, SetText, SetTextValue, Setting, Text,
 };
 use factorium_domain::tracker::{self, shown};
-use factorium_domain::{declared, heavy};
-use factorium_domain::{issue_id, line_id};
+use factorium_domain::worker::Workers;
+use factorium_domain::{declared, heavy, issue_id, line_id};
 use factorium_harness::Harness;
 use factum::Uuid;
 use serde_json::json;
@@ -106,9 +107,87 @@ impl App {
         Ok(json!(self.checkout(name).await?))
     }
 
+    /// `checkout remove`: takes `name` off the list, stops its heavy queue
+    /// entries, kept cut release and live workers (keeping every worktree and
+    /// its uncommitted work), and answers what was stopped, what was kept and
+    /// the `checkout add` command to bring it back.
     pub async fn checkout_remove(&self, name: &str) -> Answer {
+        let c = self.checkout_state(name).await?;
         self.submit::<RemoveCheckout>(name.to_string()).await?;
-        Ok(json!({ "name": name, "removed": true }))
+        let stopped_heavy = self.stop_checkout_heavy(name).await?;
+        let kept_release = self.data().cut_release(name);
+        let stopped_release = self.kept_by(&kept_release).is_some();
+        self.end_kept(&kept_release).await;
+        let mut stopped_workers = Vec::new();
+        let why = format!("checkout {name} was removed");
+        for w in self.live_workers().await?.into_iter().filter(|w| w.checkout == name) {
+            self.end_worker(w.worker, crate::life::End::because(why.clone(), true)).await?;
+            stopped_workers.push(json!({
+                "worker": w.worker, "issue": format!("{name}#{}", w.number),
+                "worktree": w.worktree, "branch": w.branch,
+            }));
+        }
+        if !stopped_workers.is_empty() {
+            self.note_halt().await?;
+        }
+        let open = self.rows(tracker::issues(Some(name), false)).await?;
+        let mut worktrees = BTreeSet::new();
+        for r in &open {
+            if let Some(st) = self.left(&self.issue(name, r.number).await?).await? {
+                worktrees.insert(st.worktree);
+            }
+        }
+        let goals = self.goals().await?;
+        let kept_goals: Vec<u64> = self
+            .standings(false, &self.settings().await?)
+            .await?
+            .into_iter()
+            .filter(|s| goals.all.get(&s.goal).is_some_and(|g| g.parts.iter().any(|p| p.issue.checkout == name)))
+            .map(|s| s.goal)
+            .collect();
+        let role = c.role.as_deref().map_or(String::new(), |r| format!(" --role {r}"));
+        let bring_back =
+            format!("factorium checkout add {} {} --base {} --proving {}{role}", c.name, c.path, c.base, c.proving);
+        Ok(json!({
+            "name": name, "removed": true, "bring_back": bring_back,
+            "stopped": { "workers": stopped_workers, "heavy": stopped_heavy, "release": stopped_release },
+            "kept": { "open_issues": open.len(), "worktrees": worktrees.into_iter().collect::<Vec<_>>(), "goals": kept_goals },
+        }))
+    }
+
+    /// Unqueues and ends every heavy queue entry of checkout `name`, commands before holds.
+    async fn stop_checkout_heavy(&self, name: &str) -> Answer<Vec<serde_json::Value>> {
+        let mut entries = Vec::new();
+        for entry in self.state::<heavy::Heavy>(heavy::queue_id()).await?.entries {
+            let mine = entry.ask.asker.line().is_some_and(|(c, _)| c == name)
+                || matches!(&entry.ask.asker, heavy::Asker::Idle { checkout } if checkout == name)
+                || match entry.ask.asker.worker() {
+                    Some(w) => self.state::<Workers>(w).await?.started.is_some_and(|st| st.checkout == name),
+                    None => false,
+                };
+            if mine {
+                entries.push(entry);
+            }
+        }
+        entries.sort_by_key(|e| e.is_hold());
+        let mut stopped = Vec::new();
+        for entry in entries {
+            self.drop_heavy(&entry).await?;
+            stopped.push(json!({
+                "id": entry.ask.id, "what": entry.ask.what,
+                "running": entry.started_at.is_some(), "ended": entry.session.is_some(),
+            }));
+        }
+        Ok(stopped)
+    }
+
+    async fn drop_heavy(&self, entry: &heavy::Entry) -> Answer<()> {
+        self.end_heavy(heavy::End { id: entry.ask.id, ..heavy::End::default() }).await?;
+        if let Some(session) = entry.session {
+            let end = tokio::task::spawn_blocking(move || factorium_host::end(session));
+            end.await.map_err(|e| Refusal::new("internal", e.to_string()))?;
+        }
+        Ok(())
     }
 
     pub async fn checkout_list(&self) -> Answer {
@@ -240,11 +319,7 @@ impl App {
         let Some(entry) = q.entries.into_iter().find(|e| e.ask.id == id) else {
             return Err(Refusal::new("no_entry", format!("the heavy queue holds no entry {id}")));
         };
-        self.end_heavy(heavy::End { id, ..heavy::End::default() }).await?;
-        if let Some(session) = entry.session {
-            let end = tokio::task::spawn_blocking(move || factorium_host::end(session));
-            end.await.map_err(|e| Refusal::new("internal", e.to_string()))?;
-        }
+        self.drop_heavy(&entry).await?;
         Ok(json!({ "unqueued": entry, "ended": entry.session.is_some() }))
     }
 }

@@ -532,6 +532,15 @@ impl App {
         let mut flights = self.beside_take::<Box<Flight>>(|_| true).into_iter();
         while let Some(mut f) = flights.next() {
             let (checkout, kind) = (f.ticket.c.name.clone(), f.ticket.kind);
+            if !self.checkout_state(&checkout).await?.listed {
+                if let Stage::Gating(run, _) = f.stage {
+                    self.stop_turn(*run).await;
+                }
+                if let Some(here) = f.ticket.here.take() {
+                    let _ = self.work_dir_done(&f.ticket.backend, f.ticket.kind, &checkout, &here.dir);
+                }
+                continue;
+            }
             let ready = match &mut f.stage {
                 Stage::Gating(run, _) => self.ready(run, false).await,
                 Stage::Listing { .. } | Stage::Record(Record::Mutants { .. }) if self.fetching(&checkout) => Ok(false),

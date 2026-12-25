@@ -202,12 +202,12 @@ impl Leftovers {
         }
     }
 
-    /// Doctor's findings: a checkout whose runs left something in the last [`SHOWN`], quiet (its
+    /// Doctor's findings: a listed checkout whose runs left something in the last [`SHOWN`], quiet (its
     /// issue carries the work, the watch has none), naming each prefix and the last run; and one
     /// with runs not judged since, quiet too, naming the last and why.
-    pub fn findings(&self, now: i64, f: &mut Vec<Found>) {
+    pub fn findings(&self, now: i64, listed: impl Fn(&str) -> bool, f: &mut Vec<Found>) {
         let growth = self.growth(now);
-        let checkouts: BTreeSet<&str> = growth.iter().map(|(c, _)| *c).collect();
+        let checkouts: BTreeSet<&str> = growth.iter().map(|(c, _)| *c).filter(|c| listed(c)).collect();
         for c in checkouts {
             let of: Vec<String> = growth.iter().filter(|(d, _)| *d == c).map(|(_, l)| l.line()).collect();
             let judged = |r: &&Run| r.checkout == c && r.unjudged.is_none();
@@ -223,9 +223,10 @@ impl Leftovers {
             ));
         }
         // The last of each checkout: a later one's takes its place.
-        let unjudged: BTreeMap<&str, (&Run, &str)> = (self.runs.iter().filter(|r| now - r.at < SHOWN))
-            .filter_map(|r| Some((r.checkout.as_str(), (r, r.unjudged.as_deref()?))))
-            .collect();
+        let unjudged: BTreeMap<&str, (&Run, &str)> =
+            (self.runs.iter().filter(|r| now - r.at < SHOWN && listed(&r.checkout)))
+                .filter_map(|r| Some((r.checkout.as_str(), (r, r.unjudged.as_deref()?))))
+                .collect();
         for (c, (last, why)) in unjudged {
             f.push(Found::quiet(
                 format!("tmp:unjudged:{c}"),

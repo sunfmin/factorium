@@ -69,7 +69,7 @@ impl App {
             f.extend(resources);
             f.extend(self.admission_finding(&w, s));
             f.extend(self.account_findings().await?);
-            let slow = self.daemon_findings(operator, s, f).await?;
+            let slow = self.daemon_findings(operator, &checkouts, s, f).await?;
             f.extend(self.dead_letters_finding().await?);
             let sessions = self.session_findings(&w, s.backend(), f).await?;
             f.extend(self.kept_findings(&checkouts, (!operator).then_some(&w)).await?);
@@ -77,7 +77,7 @@ impl App {
             f.extend(sessions);
             f.extend(self.memguard_finding(&load.queue, s));
             let left = self.tmp_leftovers().await?;
-            left.findings(self.now(), f);
+            left.findings(self.now(), |c| checkouts.iter().any(|x| x.name == c), f);
 
             let Some(mut view) = view else { return Ok(Some(Value::Null)) };
             let inbox = self.inbox();
