@@ -6,6 +6,8 @@
 //! the line does not hold. The app does the git and gate work it is told,
 //! and records what it did as [`LineEvent`]s.
 
+use std::collections::BTreeMap;
+
 use factum_core::{Aggregate, Uuid};
 use serde::{Deserialize, Serialize};
 
@@ -14,6 +16,7 @@ use crate::declared::Kind;
 use crate::heavy::queue::Held;
 use crate::heavy::{Entry, LineJob, Queue};
 use crate::issue::IssueRef;
+use crate::push::{Pusher, Refusals};
 use crate::settings::{Settings, Time};
 use crate::watch::Found;
 use crate::when::minutes;
@@ -120,6 +123,9 @@ pub struct Line {
     /// a cut failed or was left; or the end of the cut made before it, if later.
     #[serde(default)]
     pub cut_free: Option<i64>,
+    /// The pushes origin refused in a row, by what pushed, until one of it goes through.
+    #[serde(default)]
+    pub refused: BTreeMap<Pusher, Refusals>,
 }
 
 /// A checkout's cuts held for an issue only a person can move (a certificate, a licence the
@@ -314,6 +320,12 @@ pub enum LineEvent {
     Merging {
         tip: String,
     },
+    /// Origin refused a push, or its answer was lost: what git said.
+    PushRefused {
+        pusher: Pusher,
+        said: String,
+        at: i64,
+    },
 }
 
 impl Line {
@@ -324,6 +336,7 @@ impl Line {
             LineEvent::Landed { number, commit, at } => {
                 s.unpromoted.push(Landing { number, commit, at });
                 s.moved = Some(at);
+                s.refused.remove(&Pusher::Landing);
             }
             LineEvent::PromotionRed { tip, why } => {
                 s.red = Some((tip, why));
@@ -360,6 +373,7 @@ impl Line {
                 s.promoted_at = Some(at);
                 (s.promoted, s.red, s.gate_ended, s.moved, s.gated) = (Some(tip), None, None, Some(at), gated);
                 s.promoted_by_hand = by_hand == Some(true);
+                s.refused.remove(&Pusher::Promotion);
             }
             LineEvent::CutMade { version, commit, at, base, .. } => {
                 // The promotions up to the base it was cut from are cut; one made while it ran
@@ -403,6 +417,10 @@ impl Line {
                 s.unlisted.take_if(|u| u.failed.tip == tip);
             }
             LineEvent::Merging { tip } => s.merging = Some(tip),
+            LineEvent::PushRefused { pusher, said, at } => {
+                let before = s.refused.remove(&pusher);
+                s.refused.insert(pusher, Refusals::and(before, at, said));
+            }
         }
     }
 }
@@ -505,6 +523,8 @@ pub enum NotDue {
         why: String,
         retry_at: Option<i64>,
     },
+    /// Origin refused its last pushes: it is not tried again yet.
+    Refused(Refusals),
     /// Not idle or not all promoted, and the oldest promotion waits within
     /// the cut bound less the lead.
     Unsettled,
@@ -586,6 +606,16 @@ impl Line {
         f.retry_from.map(|at| at + wait)
     }
 
+    /// The refusals the next push of `pusher` waits after at `now`.
+    fn push_waits(&self, pusher: Pusher, now: i64) -> Option<&Refusals> {
+        self.refused.get(&pusher).filter(|r| now < r.retry_at())
+    }
+
+    /// Whether the refused pushes of `pusher` are a finding at `now` ([`Refusals::lasts`]).
+    fn push_lasts(&self, pusher: Pusher, now: i64, bound: i64) -> bool {
+        self.refused.get(&pusher).is_some_and(|r| r.lasts(now, bound))
+    }
+
     /// Whether the landing numbered `number` is in no cut yet.
     pub fn awaits_cut(&self, number: u64) -> bool {
         self.unpromoted.iter().chain(&self.uncut).any(|l| l.number == number)
@@ -652,13 +682,15 @@ impl Line {
 
     /// Those that ask to land, in the order they stack: every one that asks,
     /// each stacked on the one before (docs/adr/0019-stacked-landing-gates.md);
-    /// none while landings are held.
+    /// none while landings are held, or until a refused push of theirs is tried again.
     pub fn landings(&self, look: &Look) -> Vec<Uuid> {
-        if self.held.is_some() { Vec::new() } else { look.asks.clone() }
+        let waits = self.held.is_some() || self.push_waits(Pusher::Landing, look.now).is_some();
+        if waits { Vec::new() } else { look.asks.clone() }
     }
 
     /// A promotion onto `tip`: not while it is the tip the slow gate found red,
-    /// or whose gate kept ending without a verdict past [`GATE_ENDED_MAX`].
+    /// or whose gate kept ending without a verdict past [`GATE_ENDED_MAX`]; nor before a refused
+    /// push is tried again.
     fn on_tip(&self, look: &Look, tip: String) -> Result<Due, NotDue> {
         if !look.by_hand {
             if let Some((red, why)) = &self.red
@@ -670,6 +702,9 @@ impl Line {
                 && ended.tip == tip
             {
                 return Err(NotDue::GateEnded(ended.clone()));
+            }
+            if let Some(refused) = self.push_waits(Pusher::Promotion, look.now) {
+                return Err(NotDue::Refused(refused.clone()));
             }
         }
         Ok(Due::Promote(tip))
@@ -768,6 +803,7 @@ pub fn why(not: NotDue) -> String {
         NotDue::Held(h) => format!("{}; `factorium cut` cuts by hand", h.said()),
         NotDue::CutFailed { version, why, retry_at: None } => format!("cutting {version} failed; a cut by hand, or the next promotion of a newer commit, tries again: {why}"),
         NotDue::CutFailed { version, why, retry_at: Some(at) } => format!("cutting {version} failed in a step; it tries again at {}: {why}", crate::when::utc(at)),
+        NotDue::Refused(r) => format!("its push was {}", r.said()),
         NotDue::Unsettled => {
             "the checkout is busy or unpromoted, or its last promotion was by hand and leaves its cut to one by hand, and its oldest promotion waits within the cut bound less the hold bound"
                 .into()
@@ -871,6 +907,18 @@ pub struct GateEnd {
 
 command!(NoteGateEnded, "line.gate_ended", Lines, GateEnd, |p| line_id(&p.checkout), |s, p, now| {
     Ok(vec![LineEvent::PromotionGateEnded { tip: p.tip.clone(), why: p.why.clone() }])
+});
+
+/// A push of `checkout`'s line that origin refused, or whose answer was lost, and what git said.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Refusal {
+    pub checkout: String,
+    pub pusher: Pusher,
+    pub said: String,
+}
+
+command!(RefusePush, "line.push_refused", Lines, Refusal, |p| line_id(&p.checkout), |s, p, now| {
+    Ok(vec![LineEvent::PushRefused { pusher: p.pusher, said: p.said.clone(), at: now.0 }])
 });
 
 command!(RecordMerge, "line.merge", Lines, Tip, |p| line_id(&p.checkout), |s, p, now| {
@@ -1111,7 +1159,8 @@ impl Stalls<'_> {
         let (q, now) = (self.queue, self.now);
         let stall = self.settings.ms(Time::StallBound);
         let IssueRef { checkout, number } = issue;
-        let held = line.is_some_and(|l| l.held.is_some());
+        // Its refused pushes are a finding of their own.
+        let held = line.is_some_and(|l| l.held.is_some() || l.push_lasts(Pusher::Landing, now, stall));
         // Behind others on a line that moves (a landing, promotion, cut, job start, or
         // `stack`, its landing stack's last move, which the next tick acts on) it waits its turn.
         let moved = line.and_then(|l| l.moved).max(q.started(checkout)).max(stack).unwrap_or(since).max(since);
@@ -1178,6 +1227,7 @@ impl Stalls<'_> {
             && owed.stalled(stall)
             && line.red.is_none()
             && line.promotion_ended().is_none()
+            && !line.push_lasts(Pusher::Promotion, now, stall)
             && !runs(Move::Promote)
             // Its open mutants issue, within its bound, holds the promotion back on purpose.
             && !waiting

@@ -24,6 +24,7 @@ pub mod notice;
 pub mod outbox;
 pub mod owner_chat;
 pub mod pick;
+pub mod push;
 pub mod settings;
 pub mod spent;
 pub mod stack;
