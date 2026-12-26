@@ -38,6 +38,21 @@ pub fn minutes(ms: i64) -> i64 {
     ms / 60_000
 }
 
+/// Awake ms elapsed since `(at, awake_at)` when judged at `(now, awake_now)`.
+/// Falls back to wall-clock `now - at` when `awake_at` was not recorded (an
+/// older event or file) or `awake_now < awake_at` (the host rebooted).
+pub fn awake_since(at: i64, awake_at: Option<i64>, now: i64, awake_now: i64) -> i64 {
+    match awake_at {
+        Some(a) if awake_now >= a => awake_now - a,
+        _ => now - at,
+    }
+}
+
+/// [`awake_since`] when `awake` is known, else wall-clock `now - at`.
+pub fn awake_elapsed(at: i64, awake_at: Option<i64>, now: i64, awake: Option<i64>) -> i64 {
+    awake.map_or(now - at, |a| awake_since(at, awake_at, now, a))
+}
+
 /// `ms` since the epoch as UTC, to the second: `2026-11-23T05:34:37Z`;
 /// one past the years [`parse`] reads, as the nearest it reads.
 pub fn utc(ms: i64) -> String {

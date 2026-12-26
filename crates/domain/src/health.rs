@@ -228,6 +228,13 @@ pub struct Observation {
     /// Where the evidence of its processes goes, should it be hot.
     pub evidence: String,
     pub settings: Settings,
+    /// Awake clock ms at this observation; `None` falls back to wall-clock `now`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub awake: Option<i64>,
+    /// OS sleep ms elapsed between `Sight::Closed(Some(at))` and `now`, so a
+    /// session file's wall-clock close time does not charge OS sleep to silence.
+    #[serde(default)]
+    pub slept_since_closed: i64,
 }
 
 // Records one observation of a worker and decides on it: its clocks
@@ -265,8 +272,11 @@ fn spent(w: &Worker, sight: &Sight, now: i64) -> Option<Vec<WorkerEvent>> {
     })
 }
 
-fn started_at(w: &Worker, now: i64) -> i64 {
-    w.started.as_ref().map_or(now, |st| st.at)
+use crate::when::awake_elapsed as elapsed_awake;
+
+fn since_start(w: &Worker, o: &Observation, now: i64) -> i64 {
+    let (started, started_awake) = w.started.as_ref().map_or((now, None), |st| (st.at, st.awake_at));
+    elapsed_awake(started, started_awake, now, o.awake)
 }
 
 /// What `o` makes of worker `w` at `now` if its harness ran and is not up
@@ -276,7 +286,7 @@ fn fell(w: &Worker, o: &Observation, now: i64) -> Option<Vec<WorkerEvent>> {
     match &o.sight {
         Sight::Down(why)
             if o.ran
-                && now - started_at(w, now) > UP_BOUND_MS
+                && since_start(w, o, now) > UP_BOUND_MS
                 && matches!(w.status, Status::Working | Status::Waiting) =>
         {
             Some(vec![WorkerEvent::HarnessFell { why: why.clone() }])
@@ -289,13 +299,13 @@ fn fell(w: &Worker, o: &Observation, now: i64) -> Option<Vec<WorkerEvent>> {
 fn judge(w: &Worker, o: &Observation, now: i64) -> Vec<WorkerEvent> {
     let s = &o.settings;
     let wait = |why: String| vec![WorkerEvent::WorkerWaits { why, at: now, observed: true }];
-    let started = started_at(w, now);
+    let since_start = since_start(w, o, now);
     let screen = match &o.sight {
         Sight::Gone => return wait("its session's terminal is gone".into()),
         Sight::Quota(..) | Sight::Limit { .. } => return Vec::new(),
         Sight::Stopped(said) => return wait(format!("its harness stopped: {said}")),
-        Sight::Down(why) if now - started > UP_BOUND_MS => {
-            let after = minutes(now - started);
+        Sight::Down(why) if since_start > UP_BOUND_MS => {
+            let after = minutes(since_start);
             return wait(format!("its harness is not up {after} min after it started: {why}"));
         }
         Sight::Down(_) => return Vec::new(),
@@ -305,32 +315,32 @@ fn judge(w: &Worker, o: &Observation, now: i64) -> Vec<WorkerEvent> {
     let mut events = Vec::new();
     // Its own heavy entry in flight, or its issue blocked: the silence clock waits for it.
     let held = o.heavy || o.blocked;
-    let freed_at = match (held, w.heavy) {
+    let (freed_at, freed_awake) = match (held, w.heavy) {
         (true, false) => {
             events.push(WorkerEvent::HeavyHeld);
-            w.freed_at
+            (w.freed_at, w.freed_awake)
         }
         (false, true) => {
-            events.push(WorkerEvent::HeavyFreed { at: now });
-            Some(now)
+            events.push(WorkerEvent::HeavyFreed { at: now, awake_at: o.awake });
+            (Some(now), o.awake)
         }
-        _ => w.freed_at,
+        _ => (w.freed_at, w.freed_awake),
     };
     // Hot: over its share for `hot_for`.
     let over = o.load.over(s);
-    let over_since = match (&over, w.over_since) {
+    let (over_since, over_awake) = match (&over, w.over_since) {
         (Some(_), None) => {
-            events.push(WorkerEvent::WentOver { at: now });
-            Some(now)
+            events.push(WorkerEvent::WentOver { at: now, awake_at: o.awake });
+            (Some(now), o.awake)
         }
         (None, Some(_)) => {
             events.push(WorkerEvent::CameUnder);
-            None
+            (None, None)
         }
-        (_, since) => since,
+        (_, since) => (since, w.over_since_awake),
     };
     if let (Some(what), Some(t)) = (&over, over_since)
-        && now - t >= s.ms(Time::HotFor)
+        && elapsed_awake(t, over_awake, now, o.awake) >= s.ms(Time::HotFor)
     {
         events.push(WorkerEvent::WentHot { what: what.clone(), evidence: o.evidence.clone() });
         events.extend(wait(format!("hot: {what}; evidence in {}", o.evidence)));
@@ -338,20 +348,23 @@ fn judge(w: &Worker, o: &Observation, now: i64) -> Vec<WorkerEvent> {
     }
     // Hung: quiet in an open turn on one screen past the silent bound.
     let screen = screen.filter(|_| o.quiet && w.status == Status::Working);
-    let quiet_since = match (screen, w.quiet) {
-        (Some(h), Some((was, at))) if h == was => Some(at),
+    let (quiet_since, quiet_awake) = match (screen, w.quiet) {
+        (Some(h), Some((was, at))) if h == was => (Some(at), w.quiet_awake),
         (Some(h), _) => {
-            events.push(WorkerEvent::WentQuiet { screen: h, at: now });
-            Some(now)
+            events.push(WorkerEvent::WentQuiet { screen: h, at: now, awake_at: o.awake });
+            (Some(now), o.awake)
         }
         (None, Some(_)) => {
             events.push(WorkerEvent::Stirred);
-            None
+            (None, None)
         }
-        (None, None) => None,
+        (None, None) => (None, None),
     };
-    if let Some(t) = quiet_since.filter(|t| now - t > s.ms(Time::SilentBound)) {
-        let mins = minutes(now - t);
+    if let Some(t) = quiet_since
+        && let hung_ms = elapsed_awake(t, quiet_awake, now, o.awake)
+        && hung_ms > s.ms(Time::SilentBound)
+    {
+        let mins = minutes(hung_ms);
         events.extend(wait(format!(
             "hung for {mins} min: its turn is open, its processes use next to no CPU and its screen has not changed"
         )));
@@ -374,12 +387,16 @@ fn judge(w: &Worker, o: &Observation, now: i64) -> Vec<WorkerEvent> {
                 stuck.join("; ")
             )
         };
-        let idle_since = [Some(w.since), at, freed_at].into_iter().flatten().max().unwrap();
-        let (declared, mins) = (w.wait.declared(), minutes(now - idle_since));
+        let since_ms = elapsed_awake(w.since, w.since_awake, now, o.awake);
+        let freed_ms = freed_at.map(|f| elapsed_awake(f, freed_awake, now, o.awake));
+        let closed_ms = at.map(|c| (now - c - o.slept_since_closed).max(0));
+        let idle_ms = [Some(since_ms), freed_ms, closed_ms].into_iter().flatten().min().unwrap_or(0);
+        let (declared, mins) = (w.wait.declared(), minutes(idle_ms));
+        let past_declared = declared.is_none_or(|d| d.awake_until.zip(o.awake).map_or(now > d.until, |(au, a)| a > au));
         if !stuck.is_empty() && stuck.len() == o.background.len() {
-            match remedy(&o.background, &w.readers_ended, stall, now) {
+            match remedy(&o.background, &w.readers_ended, stall, now, o.awake) {
                 Remedy::End(b, shell) => {
-                    let ended = ReaderEnded { pid: b.pid, command: b.shown(), shell, at: now };
+                    let ended = ReaderEnded { pid: b.pid, command: b.shown(), shell, at: now, awake_at: o.awake };
                     events.push(WorkerEvent::ReaderEnded(ended));
                 }
                 Remedy::Wait => {}
@@ -387,7 +404,7 @@ fn judge(w: &Worker, o: &Observation, now: i64) -> Vec<WorkerEvent> {
                     "stuck: its turn closed {mins} min ago without `factorium worker done`, and nothing of it moves{stuck_text}"
                 ))),
             }
-        } else if now - idle_since > s.ms(Time::SilentBound) && declared.is_none_or(|d| now > d.until) {
+        } else if idle_ms > s.ms(Time::SilentBound) && past_declared {
             let past = declared.map_or(String::new(), |d| {
                 format!(", past the {} min wait it declared for: {}", minutes(d.until - d.at), d.why)
             });
@@ -448,6 +465,8 @@ pub struct ReaderEnded {
     pub shell: u32,
     /// When, in ms.
     pub at: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub awake_at: Option<i64>,
 }
 
 /// What is done of a worker none of whose background processes moves.
@@ -465,9 +484,9 @@ enum Remedy<'a> {
 /// one line of processes down to a reader that waits on an open stdin. A
 /// tree whose reader was ended before is not freed twice: it goes to the
 /// watch `bound` ms after.
-fn remedy<'a>(stuck: &'a [Background], ended: &[ReaderEnded], bound: i64, now: i64) -> Remedy<'a> {
+fn remedy<'a>(stuck: &'a [Background], ended: &[ReaderEnded], bound: i64, now: i64, awake: Option<i64>) -> Remedy<'a> {
     let beneath = |pid: u32| stuck.iter().filter(move |b| b.ppid == pid);
-    let mut last = None;
+    let mut last: Option<&ReaderEnded> = None;
     let mut next = None;
     for leaf in stuck.iter().filter(|b| beneath(b.pid).next().is_none()) {
         let mut top = leaf;
@@ -481,13 +500,13 @@ fn remedy<'a>(stuck: &'a [Background], ended: &[ReaderEnded], bound: i64, now: i
             return Remedy::Watch;
         }
         match ended.iter().rfind(|e| e.shell == top.pid) {
-            Some(e) => last = last.max(Some(e.at)),
+            Some(e) => last = last.filter(|prev| prev.at >= e.at).or(Some(e)),
             None => next = next.or(Some((leaf, top.pid))),
         }
     }
     match (next, last) {
         (Some((leaf, shell)), _) => Remedy::End(leaf, shell),
-        (None, Some(at)) if now - at < bound => Remedy::Wait,
+        (None, Some(e)) if elapsed_awake(e.at, e.awake_at, now, awake) < bound => Remedy::Wait,
         _ => Remedy::Watch,
     }
 }

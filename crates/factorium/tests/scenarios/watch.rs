@@ -651,7 +651,15 @@ fn an_episode_whose_finding_turns_loud_is_due_its_round_at_the_next_look() {
     use factum::{Aggregate, By, Command, Instant};
     let look = |s: &mut Watch, at: i64, quiet: bool, ready: bool| {
         let found = Found { quiet, ..Found::new("daemon:swap-held:2".into(), "held".into(), "wait") };
-        let p = Look { found: vec![found], bound: 1_000, again: 0, rounds_max: 3, ready, running: Default::default() };
+        let p = Look {
+            found: vec![found],
+            bound: 1_000,
+            again: 0,
+            rounds_max: 3,
+            ready,
+            running: Default::default(),
+            awake: None,
+        };
         let events = LookNow::decide(s, &p, &By::Principal("test".into()), Instant(at)).unwrap().events;
         events.into_iter().for_each(|e| Watches::evolve(s, e));
         s.round.as_ref().map(|r| r.n)
@@ -853,13 +861,14 @@ fn an_owner_finding_coming_back_in_the_same_words_starts_no_round_until_its_word
     use factum::{Aggregate, By, Command, Instant};
     let by = By::Principal("test".into());
     let look = |s: &mut Watch, at: i64, found: Vec<Found>, ready: bool| {
-        let p = Look { found, bound: 1_000, again: 100, rounds_max: 3, ready, running: Default::default() };
+        let p =
+            Look { found, bound: 1_000, again: 100, rounds_max: 3, ready, running: Default::default(), awake: None };
         let events = LookNow::decide(s, &p, &by, Instant(at)).unwrap().events;
         events.into_iter().for_each(|e| Watches::evolve(s, e));
         s.round.as_ref().map(|r| (r.n, r.episode.clone()))
     };
     let report = |s: &mut Watch, at: i64, text: &str| {
-        let p = Filed { text: text.into(), human: None };
+        let p = Filed { text: text.into(), human: None, awake: None };
         let events = FileReport::decide(s, &p, &by, Instant(at)).unwrap().events;
         events.into_iter().for_each(|e| Watches::evolve(s, e));
     };

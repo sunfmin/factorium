@@ -48,7 +48,7 @@ impl Seen<'_> {
     /// ([`Queue::wanted`]: an entry asks for it, or it is down past `down_bound`) or held; one factorium gave back, for
     /// an hour, while its worker lives and has not asked for it again (the queue
     /// keeps a give-back only until then).
-    pub fn resources(&self, s: &Settings, now: i64, f: &mut Vec<Found>) {
+    pub fn resources(&self, s: &Settings, now: i64, awake: i64, f: &mut Vec<Found>) {
         let q = self.queue;
         let unqueue = "read its worker's terminal and issue; if it no longer holds it for anyone, take it off with \
                        `factorium unqueue <entry>`: the resource goes to the next waiting for it";
@@ -63,10 +63,11 @@ impl Seen<'_> {
             let waiting: usize = all.iter().filter(|r| named.contains(&r.name.as_str())).map(|r| r.waiting.len()).sum();
             let why = if let Some((_, gone)) = self.holders_gone.iter().find(|(id, _)| *id == e.ask.id) {
                 Some(format!("and {gone}; the next tick ends what it ran, if it still runs, and gives it back"))
+            } else if let (Some(started), Some(hold_for)) = (e.started_at, e.ask.asker.hold_for()) {
+                let held = crate::when::awake_since(started, e.started_awake, now, awake);
+                (held > hold_for).then(|| format!("past the time it declared, by {} min", minutes(held - hold_for)))
             } else {
-                e.until()
-                    .filter(|u| now > *u)
-                    .map(|u| format!("past the time it declared, by {} min", minutes(now - u)))
+                None
             };
             if let Some(why) = why {
                 f.push(Found::new(

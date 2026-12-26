@@ -37,6 +37,8 @@ impl Said {
 pub struct Turn {
     pub given: Vec<Said>,
     pub started: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub started_awake: Option<i64>,
 }
 
 /// One Feishu chat: the session it continues, the terminal that session
@@ -160,7 +162,14 @@ pub enum ChatEvent {
     Kept(Keep),
     /// A turn of `chat` started at `at`, given `given`; the [`FRESH`]
     /// messages `fresh` before them dropped its session.
-    Started { chat: String, fresh: Vec<Said>, given: Vec<Said>, at: i64 },
+    Started {
+        chat: String,
+        fresh: Vec<Said>,
+        given: Vec<Said>,
+        at: i64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        awake_at: Option<i64>,
+    },
     /// The turn of `chat` ended, what it took, and the session it continues
     /// from now (none: as it was); `failed`, why it failed.
     Ended { chat: String, session: Option<String>, took: Took, failed: Option<String> },
@@ -180,13 +189,13 @@ impl Aggregate for OwnerChat {
     fn evolve(s: &mut Chats, event: ChatEvent) {
         match event {
             ChatEvent::Kept(Keep { chat, said }) => s.chats.entry(chat).or_default().waiting.push(said),
-            ChatEvent::Started { chat, fresh, given, at } => {
+            ChatEvent::Started { chat, fresh, given, at, awake_at } => {
                 let c = s.chats.entry(chat).or_default();
                 c.waiting.drain(..fresh.len() + given.len());
                 if !fresh.is_empty() {
                     (c.session, c.terminal) = (None, None);
                 }
-                c.turn = (!given.is_empty()).then_some(Turn { given, started: at });
+                c.turn = (!given.is_empty()).then_some(Turn { given, started: at, started_awake: awake_at });
             }
             ChatEvent::Ended { chat, session, took, failed } => {
                 let c = s.chats.entry(chat).or_default();
@@ -199,7 +208,7 @@ impl Aggregate for OwnerChat {
                 let c = s.chats.entry(chat).or_default();
                 (c.terminal, c.session, c.backend) = (Some(terminal), Some(session), backend);
             }
-            ChatEvent::Closed(ChatRef { chat }) => {
+            ChatEvent::Closed(ChatRef { chat, .. }) => {
                 let c = s.chats.entry(chat).or_default();
                 (c.terminal, c.backend) = (None, None);
             }
@@ -227,6 +236,8 @@ command!(KeepSaid, "owner_chat.keep", OwnerChat, Keep, |_p| owner_chat_id(), |s,
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct ChatRef {
     pub chat: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub awake: Option<i64>,
 }
 
 command!(StartTurn, "owner_chat.start", OwnerChat, ChatRef, |_p| owner_chat_id(), |s, p, now| {
@@ -234,7 +245,7 @@ command!(StartTurn, "owner_chat.start", OwnerChat, ChatRef, |_p| owner_chat_id()
         return Ok(Vec::new());
     };
     let (fresh, given) = next(&c.waiting);
-    Ok(vec![ChatEvent::Started { chat: p.chat.clone(), fresh, given, at: now.0 }])
+    Ok(vec![ChatEvent::Started { chat: p.chat.clone(), fresh, given, at: now.0, awake_at: p.awake }])
 });
 
 /// The turn of chat `chat` ended: what it took and why it failed, if it did.

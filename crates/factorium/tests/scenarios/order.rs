@@ -158,7 +158,7 @@ fn started_in_one_pass(cost: u64) -> usize {
     let r = start::Reading { cpu_busy: 20, cores: 18, memory_free: 60, disk_free: 1 << 40, ..Default::default() };
     let entries = (1..=5).map(|n| with(entry(n, n as i64), |a| a.cost = Some(cost))).collect();
     let (mut q, now) = (Queue { entries, ..Queue::default() }, MIN);
-    let at = Reading { host: r, at: now, settings: Settings::default() };
+    let at = Reading { host: r, at: now, awake: None, settings: Settings::default() };
     for i in 0..5 {
         let may = q.may_start(q.entries[i].ask.id, &at, now);
         q.entries[i].started_at = may.is_ok().then_some(now);

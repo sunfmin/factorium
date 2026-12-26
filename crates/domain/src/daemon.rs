@@ -56,6 +56,9 @@ pub struct HeldSwap {
     pub links: String,
     /// Since when a swap, to this version or to one linked before it, was due and held (ms).
     pub since: i64,
+    /// Awake clock ms at `since`; `None` for holds recorded before awake tracking.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub since_awake: Option<i64>,
     /// What holds it, as the last tick saw it.
     pub by: Vec<String>,
     /// The steps of a cut that declares no `wait` are among what holds it: they may wait on a
@@ -66,24 +69,29 @@ pub struct HeldSwap {
 }
 
 impl HeldSwap {
-    /// Held past `swap_hold_max` at `now`: the daemon drains, starting no new work a restart
+    /// Awake ms held at `(now, awake)`.
+    pub fn held_ms(&self, now: i64, awake: i64) -> i64 {
+        crate::when::awake_since(self.since, self.since_awake, now, awake)
+    }
+
+    /// Held past `swap_hold_max` at `(now, awake)`: the daemon drains, starting no new work a restart
     /// waits for (a line move, a landing's stack among them) until what holds it ended.
-    pub fn drains(&self, now: i64, s: &Settings) -> bool {
-        now - self.since >= s.ms(Time::SwapHoldMax)
+    pub fn drains(&self, now: i64, awake: i64, s: &Settings) -> bool {
+        self.held_ms(now, awake) >= s.ms(Time::SwapHoldMax)
     }
 
     /// Draining, with no such cut ([`HeldSwap::cut`]) among what holds it: the daemon stacks no landing, and starts no
     /// stacked one's gate, until it swapped.
-    pub fn holds_landings(&self, now: i64, s: &Settings) -> bool {
-        self.drains(now, s) && !self.cut
+    pub fn holds_landings(&self, now: i64, awake: i64, s: &Settings) -> bool {
+        self.drains(now, awake, s) && !self.cut
     }
 
     /// Why what the drain starts no more of waits: the swap, how long it is held and by what.
-    pub fn draining(&self, now: i64) -> String {
+    pub fn draining(&self, now: i64, awake: i64) -> String {
         format!(
             "the daemon drains for its swap to factorium {}, held {} min by {}",
             self.links,
-            minutes(now - self.since),
+            minutes(self.held_ms(now, awake)),
             self.by.join(", ")
         )
     }
@@ -190,6 +198,80 @@ impl SlowTick {
     }
 }
 
+/// Minimum sleep duration (`monotonic - awake` delta) counted as OS sleep
+/// rather than clock-read jitter, ms.
+pub const SLEEP_STEP_MS: i64 = 10_000;
+
+/// Continuous awake time without sleeping after which a host-sleep episode clears, ms.
+pub const AWAKE_CLEAR_MS: i64 = 5 * 60 * 1000;
+
+/// The host sleeping while the daemon runs: since when (wall ms), total time
+/// slept in this episode (ms), when it last woke (wall and awake ms), and what
+/// power source it was on (`"battery (95%)"`, `"AC"`, etc.).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct HostSleep {
+    pub since: i64,
+    pub slept_ms: i64,
+    pub last_at: i64,
+    pub last_awake: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub power: Option<String>,
+}
+
+impl HostSleep {
+    /// Whether this sleep episode is still active at `(now, awake)`.
+    pub fn active(&self, now: i64, awake: i64) -> bool {
+        crate::when::awake_since(self.last_at, Some(self.last_awake), now, awake) < AWAKE_CLEAR_MS
+    }
+
+    /// Accumulates `slept_ms` into an active episode, or opens a new one from `since`.
+    pub fn record(
+        existing: Option<HostSleep>,
+        since: i64,
+        slept_ms: i64,
+        now: i64,
+        awake: i64,
+        power: Option<String>,
+    ) -> HostSleep {
+        let active = existing.filter(|s| s.active(now, awake));
+        HostSleep {
+            since: active.as_ref().map_or(since, |s| s.since),
+            slept_ms: active.as_ref().map_or(0, |s| s.slept_ms) + slept_ms,
+            last_at: now,
+            last_awake: awake,
+            power: power.or_else(|| active.and_then(|s| s.power)),
+        }
+    }
+
+    /// Doctor's one finding when the host sleeps while work is under way,
+    /// replacing the stall/timeout findings that follow from it.
+    pub fn finding(&self) -> Found {
+        let span = if self.slept_ms >= 60_000 {
+            format!("{} min", minutes(self.slept_ms))
+        } else {
+            format!("{} s", self.slept_ms / 1000)
+        };
+        let power = self.power.as_deref().unwrap_or("unknown power");
+        Found::new(
+            "host:sleep".into(),
+            format!(
+                "the host has been sleeping since {} ({span} asleep), on {power}, while work is under way",
+                crate::when::utc(self.since)
+            ),
+            "keep the host awake while factorium has work under way (plug in power, keep the lid open, or prevent \
+             sleep with `caffeinate -s` / `pmset`); this clears once the host stays awake",
+        )
+    }
+}
+
+/// Whether doctor finding `key` is a stall or wall-clock overdue finding that
+/// follows from the host sleeping and is replaced by `host:sleep`.
+pub fn caused_by_sleep(key: &str) -> bool {
+    ["queue:", "landing:", "unpromoted:", "uncut:", "held:", "daemon:swap-held:", "notice:", "listen:"]
+        .iter()
+        .any(|p| key.starts_with(p))
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Daemon {
     /// When it last started.
@@ -224,6 +306,9 @@ pub struct Daemon {
     /// What this host lacks of what each checkout's gate needs, while a gate waits for it.
     #[serde(default)]
     pub gate_lacks: GateLacks,
+    /// Active host-sleep episode seen by the daemon, until the host stays awake.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sleep: Option<HostSleep>,
 }
 
 /// What this host lacks of each checkout's `[gate.needs]`, by its name.
@@ -346,6 +431,8 @@ pub enum DaemonEvent {
     GlobalSynced(Option<String>),
     /// What the checkouts' gates wait for the host to have changed: all of it now.
     GateNeedsChecked(GateLacks),
+    /// The host-sleep episode changed: started, accumulated more sleep, or cleared.
+    HostSlept(Option<HostSleep>),
 }
 
 pub struct Daemons;
@@ -378,6 +465,7 @@ impl Aggregate for Daemons {
             DaemonEvent::CheckoutsFailed(failed) => s.failed = failed,
             DaemonEvent::GlobalSynced(why) => s.global_sync = why,
             DaemonEvent::GateNeedsChecked(lacks) => s.gate_lacks = lacks,
+            DaemonEvent::HostSlept(sleep) => s.sleep = sleep,
         }
     }
 }
@@ -401,6 +489,10 @@ pub struct Ticked {
     /// What it could not carry on of one checkout or another; `None`: not known, as it failed itself.
     #[serde(default)]
     pub failed: Option<Vec<Failed>>,
+    /// Updated host-sleep episode when it changed (`Some(Some(_))` started/updated,
+    /// `Some(None)` cleared, `None` unchanged).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sleep: Option<Option<HostSleep>>,
 }
 
 // A tick's outcome: a failure adds to the run; a success ends it. A slow one is kept;
@@ -425,6 +517,9 @@ command!(NoteTick, "daemon.tick", Daemons, Ticked, |_p| daemon_id(), |s, p, now|
     }
     if let Some(failed) = p.failed.as_ref().filter(|f| **f != s.failed) {
         events.push(DaemonEvent::CheckoutsFailed(failed.clone()));
+    }
+    if let Some(sleep) = p.sleep.as_ref().filter(|sl| **sl != s.sleep) {
+        events.push(DaemonEvent::HostSlept(sleep.clone()));
     }
     Ok(events)
 });
@@ -492,12 +587,25 @@ command!(NoteGateLacks, "daemon.gate_lacks", Daemons, GateLacks, |_p| daemon_id(
 
 /// What the daemon's own files say of it, as the process edge reads them:
 /// the live pid its pid file names, whether its lock is held, and when it
-/// last ticked (ms on its clock).
+/// last ticked (wall-clock ms and awake ms on its clock).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Probe {
     pub pid: Option<u32>,
     pub locked: bool,
     pub ticked: Option<i64>,
+    pub ticked_awake: Option<i64>,
+}
+
+/// Formats the daemon tick file: `<wall_ms> <awake_ms> <monotonic_ms>`.
+pub fn format_ticked(now: i64, awake: i64, mono: i64) -> String {
+    format!("{now} {awake} {mono}")
+}
+
+/// Parses the daemon tick file: `(wall_ms, awake_ms, monotonic_ms)`.
+/// Single-integer files written by older daemons return `(Some(wall), None, None)`.
+pub fn parse_ticked(text: &str) -> (Option<i64>, Option<i64>, Option<i64>) {
+    let mut parts = text.split_whitespace().map(|s| s.parse().ok());
+    (parts.next().flatten(), parts.next().flatten(), parts.next().flatten())
 }
 
 /// How long a daemon may go without a tick before it is taken to hang, ms:
@@ -514,14 +622,14 @@ pub fn slow(took_ms: i64, tick_every: i64) -> bool {
 
 /// Why no daemon runs, if none does: the pid file names no live process
 /// that holds its lock, or the one that does has not ticked within the hang
-/// bound (hung). One that has written no tick at all is a binary older than the
-/// tick file (rolled back to, or not yet swapped): it runs.
-pub fn down(p: &Probe, tick_every: i64, now: i64) -> Option<String> {
+/// bound of awake time (hung). One that has written no tick at all is a binary
+/// older than the tick file (rolled back to, or not yet swapped): it runs.
+pub fn down(p: &Probe, tick_every: i64, now: i64, awake: i64) -> Option<String> {
     let Some(pid) = p.pid else { return Some("its pid file names no live process".into()) };
     if !p.locked {
         return Some(format!("pid {pid}, which its pid file names, does not hold its lock"));
     }
-    let silent = now - p.ticked?;
+    let silent = crate::when::awake_since(p.ticked?, p.ticked_awake, now, awake);
     (silent > hang_bound(tick_every))
         .then(|| format!("pid {pid} holds its lock and has not ticked for {} s: it hangs", silent / 1000))
 }
@@ -543,7 +651,7 @@ impl Seen {
     /// Doctor's findings of the daemon: what it could not find at start, a role
     /// it lacks, a gate's need this host lacks, its failing or slow ticks, each checkout it cannot carry on, a
     /// rollback, a swap refused, its zombies, an upgrade failed, a global sync failed.
-    pub fn findings(&self, s: &Settings, now: i64, f: &mut Vec<Found>) {
+    pub fn findings(&self, s: &Settings, now: i64, awake: i64, f: &mut Vec<Found>) {
         let d = &self.kept;
         for program in &d.missing {
             f.push(Found::new(
@@ -637,7 +745,7 @@ impl Seen {
             ));
         }
         if let Some(h) = &d.held {
-            let (bound, held) = (s.ms(Time::SwapHoldMax), now - h.since);
+            let (bound, held) = (s.ms(Time::SwapHoldMax), h.held_ms(now, awake));
             // A watch round only once draining did not end it: a busy host holds every swap a while.
             f.push(Found {
                 quiet: held < 2 * bound,

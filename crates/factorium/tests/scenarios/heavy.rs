@@ -48,7 +48,7 @@ fn one_waiting_for_a_full_resource_holds_up_none_but_those_asking_for_it() {
     assert!(why.starts_with("waits for FMGG, held by `1`"), "{why}");
     assert_eq!(q.may_start(third.ask.id, &at(10), 10), Ok(()), "the third starts at once: no host entry runs");
     assert_eq!(q.oldest(10).map(|e| e.ask.id), Some(third.ask.id), "the host's queue leaves the second out");
-    assert!(!q.overheld(holder.ask.id, 1_000_000, 30), "a named resource is never cut short");
+    assert!(!q.overheld(holder.ask.id, 1_000_000, None, 30), "a named resource is never cut short");
 }
 
 #[test]

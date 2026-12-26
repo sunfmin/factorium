@@ -1685,7 +1685,10 @@ fn no_daemon_running_is_doctor_s_first_finding_and_commands_say_so() {
     let mut daemon = ticking(&dir);
     until_tick(&dir, &mut daemon, 2);
     let tick = dir.0.join("data/factorium/daemon.tick");
-    let ticked: u128 = std::fs::read_to_string(&tick).unwrap().trim().parse().unwrap();
+    let raw = std::fs::read_to_string(&tick).unwrap();
+    let (ticked, ticked_awake, ticked_mono) = factorium_domain::daemon::parse_ticked(&raw);
+    let ticked = ticked.expect("wall tick written") as u128;
+    assert!(ticked_awake.is_some() && ticked_mono.is_some(), "awake and monotonic written: {raw}");
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis();
     assert!(now - ticked < 60_000, "the daemon writes when it ticked: {ticked}, now {now}");
     let (_, doctor) = run(&dir, &["doctor"]);

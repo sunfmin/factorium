@@ -219,45 +219,53 @@ impl App {
     /// One pass of the daemon, recorded: a failing one adds to the run of
     /// failures doctor reads, and the watch still looks.
     pub async fn tick(&self) -> Answer<Tick> {
-        let first = {
-            let mut m = self.memory.lock().unwrap();
-            m.worktrees = None;
-            !std::mem::replace(&mut m.ticks, true)
-        };
-        let start = self.now();
-        let awake = self.awake();
-        let mut steps = Steps::at(awake);
-        let mut done = Box::pin(self.pass(&mut steps)).await;
-        let error = done.as_ref().err().map(Refusal::to_string);
-        if error.is_some() {
-            // The time since the last step ended is the failing step's, not the proof's.
-            steps.failed(self.awake());
-            steps.begin(PROVING, self.awake());
-        }
-        self.proving(error.as_deref()).await;
-        let ended = self.awake();
-        steps.end(ended);
-        let took_ms = ended - awake;
-        let every = self.settings().await.unwrap_or_default().ms(Time::TickEvery);
-        let longest = steps.longest();
-        let slow = daemon::slow(took_ms, every).then(|| (took_ms, longest.clone()));
-        if let Ok(t) = &mut done {
-            (t.at, t.first, t.took_ms, t.slow) = (start, first, took_ms, slow.is_some());
-            (t.steps, t.longest) = (steps.all, longest);
-        }
-        let failed = match &done {
-            Ok(t) => Some(self.failed_still(&self.not_installs(start, &t.failed).await, &t.stacked).await),
-            Err(_) => None,
-        };
-        let noted = self.submit::<NoteTick>(Ticked { error, slow, failed }).await;
-        if done.is_err() || noted.is_err() {
-            let settings = self.settings().await.unwrap_or_default();
-            if let Err(e) = self.look_if_due(&settings).await {
-                eprintln!("look: {e}");
-                self.look_failed(&e);
+        // Boxed: scenarios poll several ticks nested in one future on a 2 MiB test thread stack.
+        Box::pin(async {
+            let first = {
+                let mut m = self.memory.lock().unwrap();
+                m.worktrees = None;
+                !std::mem::replace(&mut m.ticks, true)
+            };
+            let start = self.now();
+            let awake = self.awake();
+            let kept_sleep = self.state::<Daemons>(daemon::daemon_id()).await.ok().and_then(|d| d.sleep);
+            self.observe_sleep(kept_sleep.as_ref());
+            let mut steps = Steps::at(awake);
+            let mut done = Box::pin(self.pass(&mut steps)).await;
+            let error = done.as_ref().err().map(Refusal::to_string);
+            if error.is_some() {
+                // The time since the last step ended is the failing step's, not the proof's.
+                steps.failed(self.awake());
+                steps.begin(PROVING, self.awake());
             }
-        }
-        noted.and(done)
+            self.proving(error.as_deref()).await;
+            let ended = self.awake();
+            steps.end(ended);
+            self.observe_sleep(kept_sleep.as_ref());
+            let sleep = self.memory.lock().unwrap().sleep_in_tick.take();
+            let took_ms = ended - awake;
+            let every = self.settings().await.unwrap_or_default().ms(Time::TickEvery);
+            let longest = steps.longest();
+            let slow = daemon::slow(took_ms, every).then(|| (took_ms, longest.clone()));
+            if let Ok(t) = &mut done {
+                (t.at, t.first, t.took_ms, t.slow) = (start, first, took_ms, slow.is_some());
+                (t.steps, t.longest) = (steps.all, longest);
+            }
+            let failed = match &done {
+                Ok(t) => Some(self.failed_still(&self.not_installs(start, &t.failed).await, &t.stacked).await),
+                Err(_) => None,
+            };
+            let noted = self.submit::<NoteTick>(Ticked { error, slow, failed, sleep }).await;
+            if done.is_err() || noted.is_err() {
+                let settings = self.settings().await.unwrap_or_default();
+                if let Err(e) = self.look_if_due(&settings).await {
+                    eprintln!("look: {e}");
+                    self.look_failed(&e);
+                }
+            }
+            noted.and(done)
+        })
+        .await
     }
 
     /// Those of `failed`, a tick's begun at `start`, to be judged: one an install is why of is
@@ -337,7 +345,8 @@ impl App {
         t.live = workers.len();
         self.retry_workers(&workers).await?;
         let stills = processes.as_ref().map(|p| (p, p.still(self)));
-        let share = |w| stills.as_ref().map(|(p, s)| p.worker(w, &load, self.now(), hold, s));
+        let (now, awake) = (self.now(), self.awake());
+        let share = |w| stills.as_ref().map(|(p, s)| p.worker(w, &load, now, awake, hold, s));
         t.seen = self.workers_health(&workers, share, &settings).await?;
         steps.begin("telling workers their role changed", self.awake());
         // Read again: watching ends a worker whose account is used up, and its observation

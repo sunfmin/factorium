@@ -174,7 +174,11 @@ pub struct Entry {
     #[serde(flatten)]
     pub ask: Ask,
     pub queued_at: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub queued_awake: Option<i64>,
     pub started_at: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub started_awake: Option<i64>,
     /// The session the running step runs in, once its waiter noted it:
     /// every process the step started, wherever it moved, so ending the
     /// entry from another process ends them all.
@@ -854,7 +858,10 @@ impl Queue {
         if self.holders(HOST).next().is_some() {
             return self.room(at)?.fits(first.cost());
         }
-        let waited_out = self.oldest(now).is_some_and(|o| now - o.queued_at > at.settings.ms(Time::QueueWaitBound));
+        let waited_out = self.oldest(now).is_some_and(|o| {
+            crate::when::awake_elapsed(o.queued_at, o.queued_awake, now, at.awake)
+                > at.settings.ms(Time::QueueWaitBound)
+        });
         if waited_out { Ok(()) } else { at.calm() }
     }
 
@@ -921,11 +928,15 @@ impl Queue {
     }
 
     /// Whether the running `id` holds others in [`HOST`]'s queue up past
-    /// `bound` and must end. Only a command holding the host is: a named
-    /// resource is never cut short.
-    pub fn overheld(&self, id: Uuid, now: i64, bound: i64) -> bool {
-        let started = self.holders(HOST).find(|e| e.ask.id == id).and_then(|e| e.started_at);
-        started.is_some_and(|at| self.oldest(now).is_some_and(|w| now - at.max(w.queued_at) > bound))
+    /// `bound` (judged by awake time when `awake` is given) and must end.
+    /// Only a command holding the host is: a named resource is never cut short.
+    pub fn overheld(&self, id: Uuid, now: i64, awake: Option<i64>, bound: i64) -> bool {
+        let Some(holder) = self.holders(HOST).find(|e| e.ask.id == id) else { return false };
+        let Some(started) = holder.started_at else { return false };
+        let Some(w) = self.oldest(now) else { return false };
+        let held = crate::when::awake_elapsed(started, holder.started_awake, now, awake);
+        let waited = crate::when::awake_elapsed(w.queued_at, w.queued_awake, now, awake);
+        held.min(waited) > bound
     }
 
     /// Why the running `id` must end at `now`, if it must: unqueued, a
@@ -943,7 +954,7 @@ impl Queue {
             Some(Ends::Unqueued)
         } else if self.running().any(|e| e.ask.id == id && self.halted(e, &room)) {
             Some(Ends::Halted)
-        } else if self.overheld(id, now, bound) {
+        } else if self.overheld(id, now, at.awake, bound) {
             Some(Ends::Held)
         } else {
             (yields && self.entries.iter().any(|e| e.ask.id != id && (e.asks_for(HOST) || wants(e))))
@@ -961,6 +972,8 @@ impl Queue {
 pub struct Reading {
     pub host: start::Reading,
     pub at: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub awake: Option<i64>,
     pub settings: Settings,
 }
 
@@ -1080,10 +1093,14 @@ pub enum HeavyEvent {
         /// The place it took, kept from its asker's entry that left
         /// unstarted: its `queued_at`, not `at`.
         place: Option<i64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        awake_at: Option<i64>,
     },
     HeavyStarted {
         id: Uuid,
         at: i64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        awake_at: Option<i64>,
         /// The host's reading the start was decided on: none, one started
         /// before readings were kept.
         #[serde(default)]
@@ -1157,19 +1174,20 @@ impl Aggregate for Heavy {
 
     fn evolve(s: &mut Queue, event: HeavyEvent) {
         match event {
-            HeavyEvent::HeavyQueued { mut ask, at, place } => {
+            HeavyEvent::HeavyQueued { mut ask, at, place, awake_at } => {
                 s.slots.extend(std::mem::take(&mut ask.slots));
                 if let Some(e) = s.entries.iter_mut().find(|e| e.ask.id == ask.id) {
                     return e.ask.rules = ask.rules;
                 }
                 s.left.retain(|l| !l.of(&ask.what, &ask.asker));
-                let e = Entry { ask, queued_at: place.unwrap_or(at), ..Entry::default() };
+                let e = Entry { ask, queued_at: place.unwrap_or(at), queued_awake: awake_at, ..Entry::default() };
                 e.answers(&mut s.given_back);
                 s.entries.push(e)
             }
-            HeavyEvent::HeavyStarted { id, at, load, waited_out, .. } => {
+            HeavyEvent::HeavyStarted { id, at, awake_at, load, waited_out, .. } => {
                 let Some(e) = s.entries.iter_mut().find(|e| e.ask.id == id) else { return };
                 e.started_at = Some(at);
+                e.started_awake = awake_at;
                 e.load = Loads { start_load: load, waited_out, end_load: None };
                 e.answers(&mut s.given_back)
             }
@@ -1323,6 +1341,8 @@ pub struct Enqueue {
     /// for it, ms: `heavy_keep`.
     #[serde(default)]
     pub keep: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub awake: Option<i64>,
 }
 
 command!(EnqueueHeavy, "heavy.queue", Heavy, Enqueue, |_p| queue_id(), |s, p, now| {
@@ -1330,7 +1350,7 @@ command!(EnqueueHeavy, "heavy.queue", Heavy, Enqueue, |_p| queue_id(), |s, p, no
     // Queued already under these rules: nothing to do, but follow its issue's mark while it waits.
     let Some(e) = s.entry(a.id).filter(|e| e.ask.rules == a.rules) else {
         let place = s.place(&a.what, &a.asker, now.0, p.keep);
-        return Ok(vec![HeavyEvent::HeavyQueued { ask: a.clone(), at: now.0, place }]);
+        return Ok(vec![HeavyEvent::HeavyQueued { ask: a.clone(), at: now.0, place, awake_at: p.awake }]);
     };
     crate::only(
         e.started_at.is_none() && e.ask.urgent != a.urgent,
@@ -1362,7 +1382,15 @@ command!(StartHeavy, "heavy.start", Heavy, Begin, |_p| queue_id(), |s, p, now| {
             let waited_out = !bypassed && p.at.calm().is_err() && s.entries.iter().any(host);
             let held = s.waiting().find(|e| e.ask.id == p.id).map(|e| e.held.clone()).unwrap_or_default();
             let load = Some(HostLoad::from(&p.at.host));
-            Ok(vec![HeavyEvent::HeavyStarted { id: p.id, at: now.0, load, waited_out, held, bypassed }])
+            Ok(vec![HeavyEvent::HeavyStarted {
+                id: p.id,
+                at: now.0,
+                awake_at: p.at.awake,
+                load,
+                waited_out,
+                held,
+                bypassed,
+            }])
         }
         // Held, it waits: recorded only as the kind of reason changes, or whom it waits behind,
         // not at every ask (a reading's numbers change at every one).

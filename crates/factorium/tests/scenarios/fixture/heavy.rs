@@ -272,7 +272,7 @@ pub async fn entry(w: &World, asker: &Asker) -> Uuid {
 /// holds a start.
 pub fn room(at: i64, free: u64) -> Reading {
     let host = start::Reading { cpu_busy: 89, cores: free, memory_free: 100, disk_free: 1 << 50, ..Default::default() };
-    Reading { host, at, settings: Default::default() }
+    Reading { host, at, awake: None, settings: Default::default() }
 }
 
 /// [`room`] with none: the CPU past `cpu_busy_max`.

@@ -72,6 +72,8 @@ struct KeptRun {
     session: u32,
     began: Option<i64>,
     since: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    since_awake: Option<i64>,
     tmp: PathBuf,
 }
 
@@ -121,11 +123,12 @@ impl App {
     /// The run kept in `kept`, which the binary this process ran before started through `backend`,
     /// as this one's: since when it runs, and the rest of its `limit` s. None: it is no run of this process.
     pub(crate) fn rejoin(&self, kept: &Path, backend: &str, limit: u64) -> Option<(i64, StepsRun)> {
-        let KeptRun { session, since, tmp, .. } = KeptRun::of(kept).filter(|r| r.pid == std::process::id())?;
+        let KeptRun { session, since, since_awake, tmp, .. } =
+            KeptRun::of(kept).filter(|r| r.pid == std::process::id())?;
         // Taken before the tick's sweep looks at it.
         let own = Scratch::taken(tmp);
-        // The awake clock starts with the process: what ran before is read off the wall's.
-        let deadline = self.awake().saturating_add(since + limit as i64 * 1000 - self.now());
+        let elapsed = factorium_domain::when::awake_since(since, since_awake, self.now(), self.awake());
+        let deadline = self.awake().saturating_add(limit as i64 * 1000 - elapsed);
         let (stop, (_, sessions)) = (Arc::new(AtomicBool::new(false)), tokio::sync::mpsc::unbounded_channel());
         let (ended, clock, host) = (stop.clone(), self.clock.clone(), self.host.clone());
         let (dir, backend) = (kept.to_path_buf(), backend.to_owned());
@@ -202,7 +205,8 @@ impl App {
             let started = |s| {
                 if let Some(kept) = &keeps {
                     let (pid, began, tmp) = (std::process::id(), factorium_host::procs::began(s), own.path().into());
-                    KeptRun { pid, session: s, began, since: clock.now(), tmp }.write(kept);
+                    KeptRun { pid, session: s, began, since: clock.now(), since_awake: Some(clock.awake()), tmp }
+                        .write(kept);
                 }
                 let _ = session.send(s);
             };

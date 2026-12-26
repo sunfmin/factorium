@@ -39,6 +39,7 @@ impl App {
     /// Before the next scheduled look, stop if no wait has changed since the last one.
     pub(crate) async fn diagnose_since(&self, audience: Audience<'_>, since: Option<i64>) -> Answer<Option<Value>> {
         let operator = !matches!(audience, Audience::Watch { .. });
+        let probe_daemon = matches!(audience, Audience::Operator { probe_daemon: true });
         let read = async {
             let mut view = operator.then(|| json!({}));
             let mut own = Vec::new();
@@ -69,7 +70,7 @@ impl App {
             f.extend(resources);
             f.extend(self.admission_finding(&w, s));
             f.extend(self.account_findings().await?);
-            let slow = self.daemon_findings(operator, &checkouts, s, f).await?;
+            let (slow, kept_sleep) = self.daemon_findings(operator, &checkouts, s, f).await?;
             f.extend(self.dead_letters_finding().await?);
             let sessions = self.session_findings(&w, s.backend(), f).await?;
             f.extend(self.kept_findings(&checkouts, (!operator).then_some(&w)).await?);
@@ -78,6 +79,18 @@ impl App {
             f.extend(self.memguard_finding(&load.queue, s));
             let left = self.tmp_leftovers().await?;
             left.findings(self.now(), |c| checkouts.iter().any(|x| x.name == c), f);
+
+            if let Some(sleep) = self.active_sleep(kept_sleep.as_ref(), probe_daemon) {
+                let under_way = !self.live_workers().await?.is_empty()
+                    || w.round.is_some()
+                    || !load.queue.entries.is_empty()
+                    || f.iter().any(|found| factorium_domain::daemon::caused_by_sleep(&found.key));
+                if under_way {
+                    f.retain(|found| !factorium_domain::daemon::caused_by_sleep(&found.key));
+                    let at = usize::from(f.first().is_some_and(|found| found.key == "daemon:none"));
+                    f.insert(at, sleep.finding());
+                }
+            }
 
             let Some(mut view) = view else { return Ok(Some(Value::Null)) };
             let inbox = self.inbox();

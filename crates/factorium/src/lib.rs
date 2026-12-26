@@ -324,6 +324,12 @@ struct Memory {
     needs: needs::Checks,
     /// When this process last had the engine accounts read (ms): none yet, so a round is due as it starts ([`accounts`]).
     accounts_read_at: Option<i64>,
+    /// Last observed `(wall, awake, monotonic)` clocks for OS sleep detection.
+    last_clocks: Option<(i64, i64, i64)>,
+    /// OS sleep gaps observed by this process: `(start_wall, end_wall, slept_ms)`.
+    sleep_gaps: Vec<(i64, i64, i64)>,
+    /// Host-sleep episode transition detected during the current tick before `NoteTick` commits it.
+    sleep_in_tick: Option<Option<factorium_domain::daemon::HostSleep>>,
 }
 
 /// The host's clock, as the engine reads it.
@@ -418,6 +424,22 @@ impl App {
 
     fn awake(&self) -> i64 {
         self.clock.awake()
+    }
+
+    fn monotonic(&self) -> i64 {
+        self.clock.monotonic()
+    }
+
+    /// OS sleep ms observed by this process that fell between `from_wall` and now.
+    pub(crate) fn slept_since(&self, from_wall: i64) -> i64 {
+        self.memory
+            .lock()
+            .unwrap()
+            .sleep_gaps
+            .iter()
+            .filter(|&&(_, end_w, _)| end_w > from_wall)
+            .map(|&(start_w, end_w, slept)| if start_w >= from_wall { slept } else { slept.min(end_w - from_wall) })
+            .sum()
     }
 
     /// Runs just before each command reaches the engine, so a scenario can

@@ -211,3 +211,41 @@ fn parse_kill(line: &str, offset_min: i32) -> Option<Kill> {
     let (pid, mib) = (pid.parse().ok()?, owner.rsplit_once('，')?.1.trim_end_matches(" MB").parse().ok()?);
     Some(Kill { at, time: stamp.get(11..)?.to_string(), pid, mib, used_mib, command: command.trim().to_string() })
 }
+
+const PMSET: &str = "pmset";
+const PMSET_LIMIT: Duration = Duration::from_secs(2);
+
+/// macOS power management (`pmset -g ps`): what power source the host is on.
+pub struct Pmset<'a>(pub &'a dyn Programs);
+
+impl Pmset<'_> {
+    /// Current power source (e.g. `"battery (95%)"`, `"AC"`, `"UPS"`), or `None`
+    /// when `pmset` is unavailable, times out, or prints nothing recognized.
+    pub fn power(&self) -> Option<String> {
+        if !self.0.found(PMSET) {
+            return None;
+        }
+        let said = self.0.run_within(PMSET, &["-g", "ps"], PMSET_LIMIT)?;
+        said.ok.then(|| parse_power(&said.out)).flatten()
+    }
+}
+
+/// Parses `pmset -g ps` output into a short human-readable power source.
+pub fn parse_power(out: &str) -> Option<String> {
+    let first = out.lines().next()?;
+    let (_, rest) = first.split_once('\'')?;
+    let (quoted, _) = rest.split_once('\'')?;
+    let charge = out.lines().skip(1).find_map(|l| {
+        l.split_whitespace().find(|w| w.trim_end_matches(';').ends_with('%')).map(|w| w.trim_end_matches(';'))
+    });
+    match quoted.trim() {
+        "Battery Power" => Some(match charge {
+            Some(pct) => format!("battery ({pct})"),
+            None => "battery".into(),
+        }),
+        "AC Power" => Some("AC".into()),
+        "UPS Power" => Some("UPS".into()),
+        other if !other.is_empty() => Some(other.to_lowercase()),
+        _ => None,
+    }
+}

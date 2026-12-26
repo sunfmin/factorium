@@ -137,7 +137,7 @@ fn worker_snapshots_keep_the_wait_and_where_a_comment_goes() {
     use worker::{Behind, Declared, Limit, Route, Waiting, Worker, WorkerEvent::*, Workers};
 
     let mut w = Worker::default();
-    let d = Declared { why: "download".into(), at: 1, until: 100 };
+    let d = Declared { why: "download".into(), at: 1, until: 100, awake_until: None };
     let l = Limit { said: "quota".into(), at: 3, until: 30, goes_on: false };
     for (event, wait, route) in [
         (WaitDeclared(d.clone()), Waiting::Declared(d.clone()), Route::Session),

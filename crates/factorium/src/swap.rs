@@ -60,8 +60,8 @@ pub(crate) struct Swapping {
     /// for the tick to record.
     refusal: Option<Swap>,
     /// The newest linked binary proven (canonical), its swap held, and since when a swap to it or
-    /// to one linked before it is (ms).
-    held: Option<(PathBuf, i64)>,
+    /// to one linked before it is (wall ms, awake ms).
+    held: Option<(PathBuf, i64, i64)>,
     /// Whether that swap was held past `swap_hold_max`: no new work a restart waits for starts.
     draining: bool,
     /// Draining, landings held too ([`HeldSwap::holds_landings`]): none is stacked.
@@ -148,30 +148,34 @@ impl crate::App {
         }
         let cut = self.remote_cut_holds();
         let to = link.as_ref().and_then(|l| l.canonicalize().ok());
-        let now = self.now();
+        let (now, awake) = (self.now(), self.awake());
         let held = {
             let mut m = self.memory.lock().unwrap();
             let was = m.swap.held.take().filter(|_| !by.is_empty());
             m.swap.held = match to.filter(|_| !by.is_empty()) {
-                Some(to) => Some((to, was.map_or(now, |(_, since)| since))),
+                Some(to) => {
+                    let (since, since_awake) = was.map_or((now, awake), |(_, s, a)| (s, a));
+                    Some((to, since, since_awake))
+                }
                 None => was,
             };
             let runs = m.swap.running.as_ref().map(|(me, _)| version_of(me)).unwrap_or_default();
-            let held = m.swap.held.as_ref().map(|(to, since)| HeldSwap {
+            let held = m.swap.held.as_ref().map(|(to, since, since_awake)| HeldSwap {
                 runs,
                 links: version_of(to),
                 since: *since,
+                since_awake: Some(*since_awake),
                 by,
                 cut,
             });
-            m.swap.draining = held.as_ref().is_some_and(|h| h.drains(now, settings));
-            m.swap.holds_landings = held.as_ref().is_some_and(|h| h.holds_landings(now, settings));
+            m.swap.draining = held.as_ref().is_some_and(|h| h.drains(now, awake, settings));
+            m.swap.holds_landings = held.as_ref().is_some_and(|h| h.holds_landings(now, awake, settings));
             held
         };
         let link = link.filter(|_| held.is_none());
         // Every asker reads it in the queue: a landing's gate that waits starts after the swap, and
         // holds up nothing behind it meanwhile.
-        let drains = held.as_ref().filter(|h| h.holds_landings(now, settings)).map(|h| h.links.clone());
+        let drains = held.as_ref().filter(|h| h.holds_landings(now, awake, settings)).map(|h| h.links.clone());
         self.submit::<NoteSwapDrain>(drains).await?;
         self.submit::<NoteSwapHeld>(held).await?;
         self.note_refusal().await?;

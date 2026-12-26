@@ -377,7 +377,7 @@ impl Projection for Tracker {
                     vec![RowOp::Merge { table: RUNS.into(), key: entry.to_string(), fields }]
                 };
                 match decode(e)? {
-                    HeavyEvent::HeavyQueued { ask, at, place } => {
+                    HeavyEvent::HeavyQueued { ask, at, place, .. } => {
                         let (of, lands, hold) = (ask.asker.of(), ask.asker.lands(), ask.asker.hold_for().is_some());
                         let mut ops = merge_run(
                             ask.id,
@@ -389,7 +389,7 @@ impl Projection for Tracker {
                         ops.push(RowOp::Fill { table: RUNS.into(), key: ask.id.to_string(), fields: first });
                         ops
                     }
-                    HeavyEvent::HeavyStarted { id, at, load, waited_out, held, bypassed } => merge_run(
+                    HeavyEvent::HeavyStarted { id, at, load, waited_out, held, bypassed, .. } => merge_run(
                         id,
                         json!({ "started_at": at, "start_load": load, "waited_out": waited_out, "held_from": held,
                             "bypassed": bypassed }),

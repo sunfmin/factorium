@@ -90,12 +90,13 @@ impl App {
         c: &owner_chat::Chat,
         turn: &owner_chat::Turn,
     ) -> Answer<Option<Ended>> {
-        let ms = (self.now() - turn.started).max(0) as u64;
+        let (now, awake) = (self.now(), self.awake());
+        let ms = factorium_domain::when::awake_since(turn.started, turn.started_awake, now, awake).max(0) as u64;
         let Some(s) = self.chat_session(c) else {
             return Ok(Some(Ended::failed("its session has no terminal; say it again".into(), ms)));
         };
         if self.gone(&s) == Ok(true) {
-            self.submit::<owner_chat::CloseChat>(owner_chat::ChatRef { chat: chat.into() }).await?;
+            self.submit::<owner_chat::CloseChat>(owner_chat::ChatRef { chat: chat.into(), awake: None }).await?;
             return Ok(Some(Ended::failed("its terminal was closed while the turn ran; say it again".into(), ms)));
         }
         let outbox = self.outbox(&s).await?;
@@ -170,7 +171,8 @@ impl App {
             (None, false) => Some(self.chat_open(settings, c.session.as_deref().filter(|_| fresh.is_empty())).await),
             _ => None,
         };
-        self.submit::<owner_chat::StartTurn>(owner_chat::ChatRef { chat: chat.into() }).await?;
+        self.submit::<owner_chat::StartTurn>(owner_chat::ChatRef { chat: chat.into(), awake: Some(self.awake()) })
+            .await?;
         let mut did = Vec::new();
         for s in &fresh {
             let ack = Reply { to: s.id.clone(), text: "好，开始新会话。".into(), markdown: true };
@@ -208,7 +210,10 @@ impl App {
     /// writes no end.
     fn his_turn(&self, settings: &Settings, s: &Session) -> bool {
         let bound = settings.ms(Time::OwnerChatBound);
-        matches!(self.turn(s), Some(Turn::Open { since }) if self.now() - (since as i64) * 1000 < bound)
+        matches!(self.turn(s), Some(Turn::Open { since }) if {
+            let at = (since as i64) * 1000;
+            self.now() - at - self.slept_since(at) < bound
+        })
     }
 
     /// Chat `c`'s session, as its terminal runs it; none while it has no terminal.
