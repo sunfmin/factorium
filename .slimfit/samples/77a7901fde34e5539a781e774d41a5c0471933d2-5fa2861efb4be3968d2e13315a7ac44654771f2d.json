@@ -1,0 +1,54 @@
+{
+  "tip": "77a7901fde34e5539a781e774d41a5c0471933d2",
+  "from": "5fa2861efb4be3968d2e13315a7ac44654771f2d",
+  "pool": 60,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/host/src/git.rs:129:9: replace Git::run_coded -> Result<(i32, String), String> with Ok((0, \"xyzzy\".into()))",
+        "outcome": "killed",
+        "at": "8:9"
+      },
+      {
+        "name": "crates/host/src/git.rs:553:9: replace Git::unignored -> Result<Option<String>, String> with Ok(Some(String::new()))",
+        "outcome": "killed",
+        "at": "3:9"
+      },
+      {
+        "name": "crates/factorium/src/line/moves.rs:647:21: replace && with || in App::carry",
+        "outcome": "unviable",
+        "at": "49:21"
+      },
+      {
+        "name": "crates/factorium/src/beside.rs:173:52: replace || with && in Work::moves_line",
+        "outcome": "killed",
+        "at": "5:52"
+      },
+      {
+        "name": "crates/factorium/src/line/moves.rs:607:9: replace App::carry -> Answer<Progress> with Answer::new()",
+        "outcome": "unviable",
+        "at": "9:9"
+      },
+      {
+        "name": "crates/host/src/git.rs:129:9: replace Git::run_coded -> Result<(i32, String), String> with Ok((-1, String::new()))",
+        "outcome": "killed",
+        "at": "8:9"
+      },
+      {
+        "name": "crates/factorium/src/line/moves.rs:532:9: replace App::advance_flights -> Answer<()> with Answer::from(())",
+        "outcome": "unviable",
+        "at": "8:9"
+      },
+      {
+        "name": "crates/factorium/src/line.rs:134:9: replace App::lines -> Answer<Pass> with Answer::new(Default::default())",
+        "outcome": "unviable",
+        "at": "7:9"
+      },
+      {
+        "name": "crates/host/src/git.rs:129:9: replace Git::run_coded -> Result<(i32, String), String> with Ok((-1, \"xyzzy\".into()))",
+        "outcome": "killed",
+        "at": "8:9"
+      }
+    ]
+  }
+}

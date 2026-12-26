@@ -654,9 +654,12 @@ async fn a_cut_still_locked_past_the_bound_fails_naming_the_holder_and_is_cleare
     assert_eq!(cut["installed"], json!(null));
     let finding = || async { w.finding("cut:web:v0.1.0").await.is_some() };
     assert!(finding().await, "{:?}", w.findings().await);
-    // Still not installed: the next tick leaves the failure as it is.
-    let t = w.tick().await;
-    assert!(!t.lines.iter().any(|l| l["cut"] == "web"), "{:?}", t.lines);
+    // Still not installed: the next tick reads it back beside it, and the one after, which
+    // collects that, leaves the failure as it is.
+    for _ in 0..2 {
+        let t = w.tick().await;
+        assert!(!t.lines.iter().any(|l| l["cut"] == "web"), "{:?}", t.lines);
+    }
     assert!(finding().await, "it still fails: {:?}", w.findings().await);
     // The other brew installs it and frees the lock.
     {

@@ -428,6 +428,11 @@ async fn a_failed_cuts_read_back_blocking_in_binary_proof_runs_beside_the_ticks_
     assert!(w.app.moves_run(), "read-back runs beside the ticks");
     let t = tick_quick(&w).await;
     assert!(cut(&t).is_none(), "tick returns while proof runs: {:?}", t.lines);
+    // It holds the daemon's own swap, and doctor names it.
+    w.running_as(&w.app, "factorium");
+    w.links_newer("factorium", crate::fixture::OPENS);
+    let held = w.swap_held("0.1.0").await;
+    assert!(held.contains("waits for the cut of web"), "{held}");
     assert_eq!(w.recorded("CutMade"), 0);
 
     std::fs::write(dir.join("release"), "").unwrap();

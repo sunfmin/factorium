@@ -236,6 +236,7 @@ async fn promotes_beside_the_ticks(pushed_within: bool) {
     }
     let lines = ends(&w, &dir, "Promoted", Some(&g)).await;
     assert!(lines.iter().any(|l| l["promoted"] == "web" && l["tip"] == read.as_str()), "{lines:?}");
+    assert_eq!(queued_of_web(&w).await, ["slow gate of web"], "the tick that records it asks for the next one's");
     assert_eq!(w.remote_tip("web", "main"), read, "the base moves to the tip it read, not past it");
     std::fs::write(g.join("release"), "").unwrap();
     let t = w.tick().await;

@@ -1,0 +1,40 @@
+{
+  "tree": "77a7901fde34e5539a781e774d41a5c0471933d2+e1e92700588945c4",
+  "picker": "codex:01a2b03f-2612-7a71-8328-2b7138b248bd:default",
+  "author": "claude-code:ced27497-b061-596e-acc0-585812392e8c:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/beside.rs:183:13: delete match arm Work::ReadBack(r) in Work::what",
+        "why": "The scenarios check whether read-back is running but never check that its description identifies the checkout.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/factorium/src/line/cut.rs:350:55: replace && with || in App::cut_read_back",
+        "why": "A successful binary proof could bypass the link check, or a linked binary could pass despite a failed proof.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/line/cut.rs:362:55: replace && with || in App::advance_read_backs",
+        "why": "The new scenarios leave the checkout listed throughout, missing a successful read-back that finishes after delisting.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/factorium/src/line/moves.rs:559:39: replace && with || in App::advance_flights",
+        "why": "Marking every finishing cut as carried could suppress work after a successful or still-running finish, while preserving the tested failure path.",
+        "outcome": "survived",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/factorium/src/line/moves.rs:558:28: replace && with || in App::advance_flights",
+        "why": "An unfinished listing or an unrelated completed flight could incorrectly suppress another move in the same pass.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      }
+    ]
+  },
+  "added_lines": 89
+}
