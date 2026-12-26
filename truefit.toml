@@ -1271,9 +1271,9 @@ spec = "models/Worktrees.tla"
 config = "models/Worktrees.cfg"
 limit = 60
 next = "TraceNext"
-commit = "4b5a622ce930271a21077813bc38246f6d50452b"
+commit = "88e2b86697a76ce261068c99128987bfa7f85f59"
 covers = [
-  { action = "Take", file = "crates/factorium/src/life.rs", function = "App::start_worker (fetch, TakeIssue)" },
+  { action = "Take", file = "crates/factorium/src/life.rs", function = "App::begin_start, App::make_worktree (fetch, TakeIssue)" },
   { action = "Take", file = "crates/domain/src/issue.rs", function = "TakeIssue" },
   { action = "Over", file = "crates/domain/src/issue.rs", function = "ClaimIssue, UnclaimIssue" },
   { action = "Over", file = "crates/factorium/src/issues.rs", function = "App::claimed, App::unclaim" },
@@ -1281,15 +1281,19 @@ covers = [
   { action = "Clear", file = "crates/factorium/src/daemon/start.rs", function = "App::verdicts" },
   { action = "Decide", file = "crates/factorium/src/kept.rs", function = "App::next_worktree, App::kept, App::left, App::last_started, holds_own" },
   { action = "Decide", file = "crates/host/src/git.rs", function = "Git::dirty_besides" },
-  { action = "Record", file = "crates/factorium/src/life.rs", function = "App::open_worker, App::begin (StartWorker)" },
+  { action = "Open", file = "crates/factorium/src/life.rs", function = "App::take_up_start, App::open_made, App::open_worker" },
+  { action = "Drop", file = "crates/factorium/src/life.rs", function = "App::open_made (its issue left)" },
+  { action = "Drop", file = "crates/factorium/src/kept.rs", function = "App::release_unopened" },
+  { action = "Record", file = "crates/factorium/src/life.rs", function = "App::begin (StartWorker)" },
   { action = "Stop", file = "crates/factorium/src/life.rs", function = "App::stopped_meanwhile, App::end_left" },
-  { action = "Unopened", file = "crates/factorium/src/life.rs", function = "App::start_worker (ReleaseIssue)" },
+  { action = "Unopened", file = "crates/factorium/src/life.rs", function = "App::open_made (ReleaseIssue)" },
   { action = "Undo", file = "crates/factorium/src/life.rs", function = "App::undo_start, App::finish" },
   { action = "Undo", file = "crates/factorium/src/kept.rs", function = "App::release_worker, tip, holds_own, nested" },
   { action = "Undo", file = "crates/host/src/git.rs", function = "Git::dirty_besides" },
   { action = "Undo", file = "crates/factorium/src/workdir.rs", function = "App::release_tree" },
   { action = "Free", file = "crates/factorium/src/daemon/process.rs", function = "App::daemon_start" },
   { action = "Free", file = "crates/factorium/src/life.rs", function = "App::free_unstarted, App::stop_left" },
+  { action = "Free", file = "crates/factorium/src/kept.rs", function = "App::release_unopened" },
   { action = "Ends", file = "crates/factorium/src/issues.rs", function = "App::issue_wait_for_human, App::leave" },
   { action = "Ends", file = "crates/factorium/src/session/tell.rs", function = "App::restart (its session gone)" },
   { action = "Hold", file = "crates/factorium/src/issues.rs", function = "App::issue_wait_for_human" },

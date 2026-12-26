@@ -135,9 +135,11 @@ Claim(S, p) == [S EXCEPT !.claim = IF Bug = "unclaimed" THEN "" ELSE p]
 Done(S, p) == [S EXCEPT !.pc[p] = Idle, !.claim = IF @ = p THEN "" ELSE @]
 
 -----------------------------------------------------------------------------
-(* The daemon's start (life.rs start_worker, kept.rs next_worktree).       *)
+(* The daemon's start (life.rs begin_start, take_up_start; kept.rs         *)
+(* next_worktree): its take and its worktree beside the ticks, the rest a  *)
+(* later tick's.                                                           *)
 
-\* The tick takes the issue: the proving tip is fetched first (unread, the
+\* The start takes the issue: the proving tip is fetched first (unread, the
 \* start refuses and takes nothing), then TakeIssue counts an attempt.
 TakeG(S) == /\ S.pc.daemon.at = "idle" /\ Unclaimed(S)
             /\ S.status = "ready" /\ S.taken = 0 /\ S.attempts < A
@@ -152,11 +154,23 @@ DecideG(S) == S.pc.daemon.at = "taken"
 DecideF(S) ==
     LET a == S.pc.daemon.a  lt == LastTree(S) IN
     IF lt # 0 /\ S.disk[lt] /\ HoldsOwn(S, lt, TRUE)
-    THEN [S EXCEPT !.pc.daemon = [at |-> "opened", a |-> a, t |-> lt]]
+    THEN [S EXCEPT !.pc.daemon = [at |-> "made", a |-> a, t |-> lt]]
     ELSE [S EXCEPT !.disk[a] = TRUE, !.hasbr[a] = TRUE, !.br[a] = S.proving, !.dirty[a] = {},
-                   !.pc.daemon = [at |-> "opened", a |-> a, t |-> a]]
+                   !.pc.daemon = [at |-> "made", a |-> a, t |-> a]]
 
-\* Its session opens and it is recorded started (StartWorker): at work;
+\* A later tick takes the start up. Its brief is written and its session
+\* opens, unless a person's stop moved its issue meanwhile: the start ends
+\* there, its issue free, and the worktree made for it (not one it
+\* resumes) goes, whatever the tip: nobody worked in it (release_unopened).
+OpenG(S) == S.pc.daemon.at = "made" /\ S.status = "ready"
+OpenF(S) == [S EXCEPT !.pc.daemon.at = "opened"]
+DropG(S) == S.pc.daemon.at = "made" /\ S.status # "ready"
+DropRm(S) == S.pc.daemon.t = S.pc.daemon.a /\ S.disk[S.pc.daemon.t]
+DropF(S) == LET a == S.pc.daemon.a
+                S1 == IF DropRm(S) THEN Remove(S, a) ELSE S
+            IN Done([S1 EXCEPT !.taken = IF @ = a THEN 0 ELSE @], "daemon")
+
+\* It is recorded started (StartWorker): at work;
 \* the start frees its claim. An issue a person's stop (`issue close`,
 \* `issue wait-for-human`) moved meanwhile found no started worker to end:
 \* the start ends it first (stopped_meanwhile).
@@ -171,9 +185,11 @@ StopG(S) == S.pc.daemon.at = "stopping"
 StopF(S) == LET a == S.pc.daemon.a IN
             Done([S EXCEPT !.live[a] = FALSE, !.taken = IF @ = a THEN 0 ELSE @], "daemon")
 
-\* Its session does not open (open_session refuses): the issue is released
+\* Its worktree is not made, or its session does not open (open_session
+\* refuses): the issue is released
 \* (ReleaseIssue), the worktree next_worktree made or resumed left as it
 \* is: no attempt is recorded started in it.
+UnopenedG(S) == S.pc.daemon.at \in {"taken", "opened"}
 UnopenedF(S) == Done([S EXCEPT !.taken = 0], "daemon")
 
 \* Its session does not open: undo_start frees the issue and releases the
@@ -188,14 +204,17 @@ UndoF(S) == LET t == S.pc.daemon.t
 \* free_unstarted): no start is under way, so an issue taken by an attempt
 \* never recorded started is free again, and the worktree that attempt
 \* made, if it made one, goes as undo_start's does: unless it holds work of
-\* its own, against the tip read now; the start's claim, the dead
+\* its own, against the tip read now, or, half written or whole, had no
+\* session opened in it (no brief: `a` of the dead daemon's pc, Die); the
+\* start's claim, the dead
 \* daemon's, goes with it. A worker it died before its start's last look
 \* could end (stopped_meanwhile), recorded started on an issue a person's
 \* stop moved meanwhile, it ends as that look would have, its worktree
 \* kept (stop_left).
 FreeG(S) == S.pc.daemon.at = "dead"
 Unstarted(S) == S.taken # 0 /\ S.started[S.taken] = 0 /\ Bug # "no_free"
-FreeRm(S) == Unstarted(S) /\ S.disk[S.taken] /\ ~HoldsOwn(S, S.taken, S.tipok)
+NoBrief(S) == S.pc.daemon.a # 0
+FreeRm(S) == Unstarted(S) /\ S.disk[S.taken] /\ (NoBrief(S) \/ ~HoldsOwn(S, S.taken, S.tipok))
 LeftBehind(S, a) == /\ S.started[a] # 0 /\ (S.live[a] \/ S.taken = a)
                     /\ S.status # "ready" /\ Bug # "no_stop"
 FreeF(S) == LET S1 == IF FreeRm(S) THEN Remove(S, S.taken) ELSE S IN
@@ -333,14 +352,16 @@ Plain(S2, act, p, t) == Did(S2, act, p, t, TRUE, FALSE)
 
 Take == TakeG(s) /\ Did(TakeF(s), "take", "daemon", 0, s.tipok, FALSE)
 Decide == DecideG(s) /\ Plain(DecideF(s), "decide", "daemon", DecideF(s).pc.daemon.t)
+Open == OpenG(s) /\ Plain(OpenF(s), "open", "daemon", s.pc.daemon.t)
+Drop == DropG(s) /\ Did(DropF(s), "drop", "daemon", s.pc.daemon.t, TRUE, DropRm(s))
 Record == RecordG(s) /\ Plain(RecordF(s), "record", "daemon", s.pc.daemon.t)
 Undo == RecordG(s) /\ Did(UndoF(s), "undo", "daemon", s.pc.daemon.t, s.tipok, UndoRm(s))
 Stop == StopG(s) /\ Plain(StopF(s), "stop", "daemon", s.pc.daemon.t)
-Unopened == RecordG(s) /\ Plain(UnopenedF(s), "unopened", "daemon", s.pc.daemon.t)
+Unopened == UnopenedG(s) /\ Plain(UnopenedF(s), "unopened", "daemon", s.pc.daemon.t)
 Hold == HoldG(s) /\ Plain(HoldF(s), "hold", "cli", 0)
 Unland(a) == UnlandG(s, a) /\ Plain(UnlandF(s, a), "unland", "land", Tree(s, a))
 CloseStarting == CloseStartingG(s) /\ Plain(Shut(s), "close", "close", 0)
-Free == FreeG(s) /\ Did(FreeF(s), "free", "daemon", s.taken, s.tipok, FreeRm(s))
+Free == FreeG(s) /\ Did(FreeF(s), "free", "daemon", s.taken, s.tipok \/ NoBrief(s), FreeRm(s))
 Edit(a) == EditG(s, a) /\ Plain(EditF(s, a), "edit", "worker", Tree(s, a))
 Commit(a) == CommitG(s, a) /\ Plain(CommitF(s, a), "commit", "worker", Tree(s, a))
 Fail(a) == FailG(s, a) /\ Plain(FailF(s, a), "fail", "worker", Tree(s, a))
@@ -377,14 +398,15 @@ Gone(t) == /\ s.disk[t] /\ Orphaned(s, t) /\ s.dirty[t] = {}
 
 \* A process dies where `Dies` allows, and comes back idle: the daemon
 \* (its start and its landing alike), dead until it starts again (Free),
-\* or a CLI command.
+\* or a CLI command. One dead before it wrote its start's brief leaves none.
 Die ==
     \/ /\ s.pc.daemon.at \in Dies \/ s.pc.land.at \in Dies
-       /\ Plain([s EXCEPT !.pc.daemon = [Idle EXCEPT !.at = "dead"], !.pc.land = Idle], "die", "daemon", 0)
+       /\ Plain([s EXCEPT !.pc.daemon = [Idle EXCEPT !.at = "dead", !.a = IF s.pc.daemon.at \in {"taken", "made"} THEN s.pc.daemon.a ELSE 0],
+                       !.pc.land = Idle], "die", "daemon", 0)
     \/ \E p \in CLIs : s.pc[p].at \in Dies /\ Plain([s EXCEPT !.pc[p] = Idle], "die", p, 0)
 
 Next ==
-    \/ Take \/ Decide \/ Record \/ Undo \/ Stop \/ Unopened \/ Free \/ Release \/ Ready \/ Hold
+    \/ Take \/ Decide \/ Open \/ Drop \/ Record \/ Undo \/ Stop \/ Unopened \/ Free \/ Release \/ Ready \/ Hold
     \/ Over \/ Close \/ CloseStarting \/ ShutStep \/ Tip \/ Die \/ Clear
     \/ \E a \in Attempts : Edit(a) \/ Commit(a) \/ Fail(a) \/ Ends(a) \/ Land(a) \/ Unland(a)
     \/ \E t \in Trees : Discard(t) \/ Gone(t)
@@ -435,9 +457,9 @@ Recorded(r) == [
 
 Abandoned(S, p) == AbRemoveF(AbKeepF(AbCommitF(S, p), p), p)
 TraceNext ==
-    \/ TakeG(s) /\ DecideG(TakeF(s)) /\ RecordG(DecideF(TakeF(s)))
-       /\ \/ Whole(RecordF(DecideF(TakeF(s))), "start")
-          \/ Whole(UndoF(DecideF(TakeF(s))), "undo")
+    \/ /\ TakeG(s) /\ DecideG(TakeF(s)) /\ OpenG(DecideF(TakeF(s)))
+       /\ LET S1 == OpenF(DecideF(TakeF(s))) IN
+          RecordG(S1) /\ (Whole(RecordF(S1), "start") \/ Whole(UndoF(S1), "undo"))
     \/ \E a \in Attempts :
         \/ EditG(s, a) /\ Whole(EditF(s, a), "edit")
         \/ CommitG(s, a) /\ Whole(CommitF(s, a), "commit")
