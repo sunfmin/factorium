@@ -36,6 +36,7 @@ use factorium_domain::daemon::{Failed, Step, Steps};
 use factorium_domain::declared::{self, Gating};
 use factorium_domain::heavy::Loads;
 use factorium_domain::line::{self, Lines, Move};
+use factorium_domain::push::Pusher;
 use factorium_domain::settings::Settings;
 use factorium_domain::tracker::WorkerRow;
 use factorium_domain::worker as w;
@@ -270,7 +271,10 @@ impl App {
     async fn promotion_pushed(&self, p: PromotionPush) -> Stage {
         let PromotionPush { promotion, load, end } = p;
         match end.result().await.unwrap_or_else(|e| Err(format!("its push panicked: {e}"))) {
-            Err(e) => Stage::Done(json!({ "promotion": promotion.checkout, "retry": e })),
+            Err(e) => {
+                let refusal = line::Refusal { checkout: promotion.checkout, pusher: Pusher::Promotion, said: e };
+                Stage::Record(Record::Refused(refusal))
+            }
             Ok(synced) => Stage::Record(Record::Pushed(promotion, load, synced)),
         }
     }

@@ -1,0 +1,5 @@
+{
+  "mark": "not",
+  "sentence": "Each refusal was only a `retry` in the daemon's log, and the landing was stacked, and pushed, again.",
+  "source": "docs/adr/0087-a-push-refused-for-good-is-a-finding-and-tried-less-often.md:8"
+}
