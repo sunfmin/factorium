@@ -195,6 +195,7 @@ fn model() -> Model {
         .command::<line::Promote>()
         .command::<line::ClearRed>()
         .command::<line::NoteGateEnded>()
+        .command::<line::RefusePush>()
         .command::<line::RecordCut>()
         .command::<line::LeaveCut>()
         .command::<line::HoldLandings>()

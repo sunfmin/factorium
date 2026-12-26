@@ -16,6 +16,7 @@ use factorium_domain::declared::{self, Gating};
 use factorium_domain::heavy::{Heavy, queue_id};
 use factorium_domain::line::{self, RecordLanding};
 use factorium_domain::outbox::Sender;
+use factorium_domain::push::Pusher;
 use factorium_domain::settings::{Setting, Settings};
 use factorium_domain::stack::{
     Ended, EndedLayer, Green, GreenLayer, LandStack, Layer, LayerSeen, Leave, Leaving, OfLayer, Push, Pushed, Red,
@@ -481,6 +482,8 @@ impl App {
                 },
                 Err(e) => {
                     self.unstack(&c.name, &push.refused).await?;
+                    let refusal = line::Refusal { checkout, pusher: Pusher::Landing, said: e.clone() };
+                    self.submit::<line::RefusePush>(refusal).await?;
                     did.push(json!({ "stack": c.name, "retry": e }));
                 }
             }

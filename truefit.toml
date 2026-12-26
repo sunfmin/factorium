@@ -2772,3 +2772,25 @@ name = "permission-prompt-never-allowed"
 says = "It never allows, and the variable that turns the check off is not set"
 source = "docs/adr/0086-a-permission-prompt-in-a-session-is-refused-by-its-hook.md:21"
 check = ["test a_claude_code_worker_in_a_declared_wait_is_refused_what_it_would_ask_permission_for, each_harness_starts_as_it_is_written"]
+
+[[promise]]
+name = "push-refused-found"
+says = "once a push was tried again and they have lasted past `stall_bound`, the bound of a landing on a line that does not move. It stands in for the finding of the landing or the promotion that waits behind it."
+source = "docs/adr/0087-a-push-refused-for-good-is-a-finding-and-tried-less-often.md:19"
+check = ["test a_landing_s_push_refused_otherwise_is_a_finding_past_the_stall_bound_and_tried_less_and_less_often, a_promotion_s_refused_push_is_a_finding_of_its_own_and_one_by_hand_tries_now"]
+why = "A checkout's landing pushes run one at a time, as its promotions do under their lock, and each refusal is one record of the line: no order of anything else can count one twice."
+why_forever = true
+
+[[promise]]
+name = "push-archived-found-at-once"
+says = "An archived repo is a finding at the first refusal"
+source = "docs/adr/0087-a-push-refused-for-good-is-a-finding-and-tried-less-often.md:23"
+check = ["test a_landing_s_push_to_an_archived_repo_is_a_finding_at_once_and_clears_as_a_push_goes_through, a_promotion_s_refused_push_is_a_finding_of_its_own_and_one_by_hand_tries_now"]
+
+[[promise]]
+name = "push-refused-waits-longer"
+says = "none after the first, then 1, 2 and 5 minutes, then 15; after an archived repo's, 15 at once. Until then no landing is stacked and no promotion starts."
+source = "docs/adr/0087-a-push-refused-for-good-is-a-finding-and-tried-less-often.md:25"
+check = ["test a_landing_s_push_refused_otherwise_is_a_finding_past_the_stall_bound_and_tried_less_and_less_often, a_landing_s_push_to_an_archived_repo_is_a_finding_at_once_and_clears_as_a_push_goes_through, a_promotion_s_refused_push_is_a_finding_of_its_own_and_one_by_hand_tries_now"]
+why = "The wait is read from one record of the line by the one tick that would push, the clock the only input: scenarios set the clock to each side of each wait."
+why_forever = true
