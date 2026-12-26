@@ -267,9 +267,8 @@ impl App {
         let PromotionPush { promotion, load, end } = p;
         match end.result().await.unwrap_or_else(|e| Err(format!("its push panicked: {e}"))) {
             Err(e) => {
-                let did = json!({ "promotion": promotion.checkout, "retry": e });
                 let refusal = line::Refusal { checkout: promotion.checkout, pusher: Pusher::Promotion, said: e };
-                Stage::Record(Record::Refused(refusal, did))
+                Stage::Record(Record::Refused(refusal))
             }
             Ok(synced) => Stage::Record(Record::Pushed(promotion, load, synced)),
         }

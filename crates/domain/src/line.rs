@@ -418,8 +418,8 @@ impl Line {
             }
             LineEvent::Merging { tip } => s.merging = Some(tip),
             LineEvent::PushRefused { pusher, said, at } => {
-                let before = s.refused.remove(&pusher);
-                s.refused.insert(pusher, Refusals::and(before, at, said));
+                let (since, times) = s.refused.get(&pusher).map_or((at, 0), |r| (r.since, r.times));
+                s.refused.insert(pusher, Refusals { since, last: at, times: times + 1, said });
             }
         }
     }

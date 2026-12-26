@@ -35,12 +35,6 @@ pub struct Refusals {
 }
 
 impl Refusals {
-    /// Those `before`, if any, and one more `at`, of which git `said`.
-    pub fn and(before: Option<Refusals>, at: i64, said: String) -> Refusals {
-        let (since, times) = before.map_or((at, 0), |b| (b.since, b.times));
-        Refusals { since, last: at, times: times + 1, said }
-    }
-
     fn archived(&self) -> bool {
         self.said.contains(ARCHIVED)
     }

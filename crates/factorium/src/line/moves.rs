@@ -120,7 +120,7 @@ pub(super) enum Record {
     GateEnded(line::GateEnd),
     Red(line::Promotion, Value),
     Pushed(line::Promotion, Option<Loads>, Synced),
-    Refused(line::Refusal, Value),
+    Refused(line::Refusal),
     Cut(line::Cut, Result<(String, Option<String>), String>, Synced),
     Left(line::Leaving),
     Filed(line::Await, Value),
@@ -150,9 +150,9 @@ impl Record {
                 did.clone()
             }
             Self::Pushed(p, load, synced) => app.record_push(p.clone(), *load, synced.clone()).await?,
-            Self::Refused(refusal, did) => {
+            Self::Refused(refusal) => {
                 app.submit::<line::RefusePush>(refusal.clone()).await?;
-                did.clone()
+                json!({ "promotion": refusal.checkout, "retry": refusal.said })
             }
             Self::Cut(cut, made, synced) => app.cut_recorded(cut.clone(), made.clone(), synced.clone()).await?,
             Self::Left(left) => return Ok(Stage::Wait(app.cut_left(left.clone()).await?)),
