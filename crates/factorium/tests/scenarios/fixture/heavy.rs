@@ -291,3 +291,17 @@ pub fn by_worker(n: u128) -> Asker {
 pub fn line_due(bound_at: i64) -> Asker {
     Asker::Line { checkout: "web".into(), job: factorium_domain::heavy::LineJob::Cut, bound_at: Some(bound_at) }
 }
+
+/// Stages an entry at the head of the heavy queue whose owner no longer asks
+/// for it: a CLI run's command queued behind a running one, then given up
+/// while its process lives on. Answers its id.
+pub async fn forgotten_entry(w: &World) -> Uuid {
+    w.while_busy(async {
+        let cli = w.run();
+        let mut asks = std::pin::pin!(cli.worker_exclusive(None, &w.dir, "echo forgotten"));
+        let queued = w.until_queued("echo forgotten");
+        tokio::select! { _ = &mut asks => panic!("it ran beside the busy command"), _ = queued => {} }
+    })
+    .await;
+    w.queued_entry("echo forgotten").await["id"].as_str().unwrap().parse().unwrap()
+}

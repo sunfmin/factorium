@@ -16,21 +16,7 @@ use factorium_domain::line::{Landing, Line, LineEvent, Stalls};
 use factum::Uuid;
 use serde_json::Value;
 
-use crate::fixture::{CLAUDE, POLL, STUCK, UP, World, id, until_file, worker};
-
-/// Stages an entry at the head of the heavy queue whose owner no longer asks
-/// for it: a CLI run's command queued behind a running one, then given up
-/// while its process lives on. Answers its id.
-async fn forgotten_entry(w: &World) -> Uuid {
-    w.while_busy(async {
-        let cli = w.run();
-        let mut asks = std::pin::pin!(cli.worker_exclusive(None, &w.dir, "echo forgotten"));
-        let queued = w.until_queued("echo forgotten");
-        tokio::select! { _ = &mut asks => panic!("it ran beside the busy command"), _ = queued => {} }
-    })
-    .await;
-    w.queued_entry("echo forgotten").await["id"].as_str().unwrap().parse().unwrap()
-}
+use crate::fixture::{CLAUDE, POLL, STUCK, UP, World, forgotten_entry, id, until_file, worker};
 
 #[tokio::test]
 async fn a_heavy_queue_that_starts_nothing_past_the_stall_bound_is_a_finding_until_its_head_is_taken_off() {

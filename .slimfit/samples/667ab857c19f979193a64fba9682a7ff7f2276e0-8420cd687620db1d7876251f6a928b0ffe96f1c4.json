@@ -1,0 +1,54 @@
+{
+  "tip": "667ab857c19f979193a64fba9682a7ff7f2276e0",
+  "from": "8420cd687620db1d7876251f6a928b0ffe96f1c4",
+  "pool": 515,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/domain/src/line.rs:1072:9: replace Stalls<'_>::queue -> Option<Found> with None",
+        "outcome": "killed",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/idle.rs:219:9: replace App::idle_start -> Answer<Option<Value>> with Answer::from(Some(Default::default()))",
+        "outcome": "unviable",
+        "at": "10:9"
+      },
+      {
+        "name": "crates/domain/src/watch.rs:118:24: replace match guard self.rounds < self.max(rounds_max) with false in Episode::due_awake_ms",
+        "outcome": "killed",
+        "at": "7:24"
+      },
+      {
+        "name": "crates/domain/src/health.rs:392:45: replace - with + in judge",
+        "outcome": "survived",
+        "at": "94:45"
+      },
+      {
+        "name": "crates/factorium/src/daemon/process.rs:191:9: replace App::down_with -> Option<String> with None",
+        "outcome": "killed",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/host/src/lib.rs:112:9: replace dyn Host +'_::pmset -> Pmset<'_> with Default::default()",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/swap.rs:143:9: replace crate::App::swap_now -> crate::Answer<Option<PathBuf>> with Answer::new()",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/doctor.rs:86:21: replace || with && in App::diagnose_since",
+        "outcome": "survived",
+        "at": "47:21"
+      }
+    ]
+  },
+  "failing_unmutated": {
+    "rust": [
+      "factorium::scenarios::work_dirs::a_step_that_reads_target_release_after_cargo_build_release_passes_in_a_landings_work_dir"
+    ]
+  }
+}
