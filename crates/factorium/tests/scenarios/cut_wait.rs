@@ -5,8 +5,10 @@
 //! waits held the daemon's for 54 and 39 min, and no line move started in any checkout.
 
 use std::path::Path;
+use std::process::Command;
 use std::sync::atomic::AtomicBool;
 
+use factorium_host::fork::Alone as _;
 use serde_json::{Value, json};
 
 use crate::fixture::{LOOK, OPENS, OPENS_ONCE, WorkerCommands, World, bounded, until_file, worker};
@@ -129,8 +131,7 @@ async fn a_daemon_that_ends_ends_its_cuts_wait() {
     let (dir, pid) = (w.dir.join("release-run"), w.dir.join("pid"));
     let cut = format!("steps = [\"{VERSION}\"]\nwait = \"echo $$ > {}; {}\"\n", pid.display(), w.holds(&dir));
     cutting(&w, &cut, &dir.join("started")).await;
-    let pid: u32 = std::fs::read_to_string(&pid).unwrap().trim().parse().unwrap();
-    assert!(factorium::host::procs::alive(pid));
+    assert!(waits_on(&w));
     // If the run could not be kept, a new binary could not take it over.
     let record = w.data().cut_release("web").join("run.json");
     until_file(&record).await;
@@ -139,7 +140,7 @@ async fn a_daemon_that_ends_ends_its_cuts_wait() {
     assert!(w.app.restart_held(false), "a wait without its record holds the swap");
     std::fs::rename(part, record).unwrap();
     bounded("the daemon's end", w.app.run(&AtomicBool::new(true), None)).await.unwrap();
-    assert!(!factorium::host::procs::alive(pid), "its wait runs on");
+    assert!(!waits_on(&w), "its wait runs on");
 }
 
 /// A daemon Homebrew installed, web's cut in its `wait`: the tag pushed and the release asked for
@@ -179,9 +180,13 @@ fn lines(w: &World, file: &str) -> usize {
     std::fs::read_to_string(w.dir.join(file)).map_or(0, |s| s.lines().count())
 }
 
+/// Whether the wait whose pid is in `pid` runs. Ended, `ps` may list it a while, exiting (`E`, on
+/// macOS) or a zombie: its parent is ended with it, so launchd reaps it, when it gets to it.
 fn waits_on(w: &World) -> bool {
     let pid = std::fs::read_to_string(w.dir.join("pid")).unwrap();
-    factorium::host::procs::alive(pid.trim().parse().unwrap())
+    let ps = Command::new("ps").args(["-o", "stat=", "-p", pid.trim()]).output_alone().unwrap();
+    let stat = String::from_utf8(ps.stdout).unwrap();
+    !(stat.trim().is_empty() || stat.contains(['E', 'Z']))
 }
 
 #[tokio::test]
