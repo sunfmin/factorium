@@ -102,6 +102,7 @@ async fn a_promotion_runs_in_a_work_dir_named_for_its_tip_removed_once_it_promot
     w.gated().await;
     let t = w.until_landed().await;
     let landed = t.landed[0]["commit"].as_str().expect("#1 lands").to_string();
+    w.ticks_to(&dir.join("started")).await;
     let name = format!("promotion web {}", &landed[..7]);
     runs_in_one(&w, &dir, &name, &format!("promotion of web: its gate run on the proving tip {}", &landed[..7])).await;
     // A directory named as its work dir, no worktree yet: the promotion may be making it.
@@ -368,7 +369,7 @@ async fn a_work_dir_the_backend_will_not_name_is_removed_and_its_job_does_not_st
 }
 
 #[tokio::test]
-async fn a_tick_that_asks_for_several_work_dirs_lists_the_backend_s_worktrees_once_for_them() {
+async fn a_tick_that_starts_several_work_dirs_lists_the_backend_s_worktrees_for_none_of_them() {
     let w = World::new();
     w.kit().await;
     let dir = w.dir.join("long");
@@ -384,12 +385,17 @@ async fn a_tick_that_asks_for_several_work_dirs_lists_the_backend_s_worktrees_on
         w.git(&path, &["fetch", "-q", "origin"]).unwrap();
     }
     let lists = || w.host.programs.backend.lists.load(std::sync::atomic::Ordering::SeqCst);
+    // Each work dir's making waits for its path, held here: what the tick lists meanwhile is its own.
+    let kind = factorium::LineDir::Promotion;
+    std::fs::create_dir_all(w.data().line(kind)).unwrap();
+    let held = names.map(|c| std::fs::File::create(w.data().made_in(kind, c)).unwrap());
+    held.iter().for_each(|f| f.lock_shared().unwrap());
     let before = lists();
-    let t = w.tick_fetched().await;
-    let made = line_dirs(&w).len();
-    assert_eq!(made, names.len(), "a promotion's work dir for each: {:?}", t.lines);
-    // The sweep and the watch's first look read their own, after the lines asked.
-    assert_eq!(lists() - before, 3, "one listing for its {made} work dirs, one the sweep's, one the look's");
+    w.tick_fetched().await;
+    assert_eq!(lists() - before, 2, "one listing the sweep's, one the look's");
+    drop(held);
+    bounded("the work dirs made", w.app.held_ended()).await;
+    assert_eq!(line_dirs(&w).len(), names.len(), "a promotion's work dir for each: {:?}", line_dirs(&w));
     std::fs::write(dir.join("release"), "").unwrap();
 }
 
@@ -434,7 +440,7 @@ async fn a_queued_promotion_takes_the_new_proving_tip_in_its_one_work_dir() {
     std::fs::write(cache.join("kept"), "cached").unwrap();
     let tip = w
         .while_busy(async {
-            w.tick_fetched().await;
+            until_made(&w).await;
             assert!(w.queued_entry("slow gate of web").await["started_at"].is_null());
             let path = w.dir.join("worktrees/promotion-web");
             assert_eq!(promotion_dirs(&w), [(path.clone(), first.clone())]);
@@ -448,7 +454,7 @@ async fn a_queued_promotion_takes_the_new_proving_tip_in_its_one_work_dir() {
                 w.git(&by_hand, &["push", "-q", "origin", &format!("+{tip}:proving"), "HEAD:refs/tags/second"])
                     .unwrap();
                 w.advance(1);
-                let t = w.tick_fetched().await;
+                let t = until_made(&w).await;
                 assert!(t.failed.is_empty(), "{:?}", t.failed);
                 assert_eq!(w.finding("failing:web").await, None);
                 assert_eq!(promotion_dirs(&w), [(path.clone(), tip.clone())]);
@@ -570,7 +576,7 @@ async fn a_cut_waiting_its_turn_keeps_its_work_dir_as_made_until_its_base_moves(
         assert_ne!(std::fs::read_to_string(at.join("README")).unwrap(), "changed", "a clean tree");
         // Another cut tags the previous base. Only the version changes this time.
         w.git(&w.dir.join("remotes/web.git"), &["tag", "v0.1.1", "main^"]).unwrap();
-        let t = w.tick_fetched().await;
+        let t = until_made(&w).await;
         assert!(t.failed.is_empty(), "{:?}", t.failed);
         let (_, name, comment) = shown();
         assert_eq!(name, "cut web v0.1.2");
@@ -733,10 +739,10 @@ async fn a_landing_waits_for_its_work_dir_while_ticks_go_on() {
     assert_eq!(std::fs::read_to_string(dirs[0].0.join("a")).unwrap(), "x");
 }
 
-/// A promotion's work dir is made in the tick. While a removal holds its path, the tick leaves
-/// the promotion for a later one, which makes it: nothing waits, and nothing failed.
+/// A promotion's work dir is made beside the ticks. While a removal holds its path, that waits
+/// there: no tick does, and nothing failed.
 #[tokio::test]
-async fn a_tick_leaves_a_promotion_whose_work_dir_the_backend_still_holds_to_a_later_one() {
+async fn ticks_go_on_while_a_promotion_waits_for_the_path_the_backend_still_holds() {
     let w = World::new();
     w.checkout("web").await;
     w.kit().await;
@@ -749,13 +755,112 @@ async fn a_tick_leaves_a_promotion_whose_work_dir_the_backend_still_holds_to_a_l
     removal.lock_shared().unwrap();
     w.gated().await;
     w.until_landed().await;
-    let busy = w.tick_fetched().await;
-    assert!(busy.failed.is_empty() && busy.lines.is_empty(), "{:?} {:?}", busy.failed, busy.lines);
+    for _ in 0..2 {
+        let busy = bounded("a tick", w.tick_fetched()).await;
+        assert!(busy.failed.is_empty() && busy.lines.is_empty(), "{:?} {:?}", busy.failed, busy.lines);
+    }
     assert!(!line_dirs(&w).iter().any(|(p, ..)| p.to_string_lossy().contains("promotion")), "none is made there");
     drop(removal);
     w.ticks_to(&dir.join("started")).await;
     std::fs::write(dir.join("release"), "").unwrap();
     bounded("the promotion's gate ending", w.app.held_ended()).await;
+}
+
+/// The tick that starts a move's work dir beside the ticks, and once that is made, the one that
+/// asks for its turn there: what they did, as one.
+async fn until_made(w: &World) -> factorium::Tick {
+    let mut t = w.tick_fetched().await;
+    bounded("its work dir made", w.app.held_ended()).await;
+    t.then(w.tick_fetched().await);
+    t
+}
+
+/// `web` with #1 done, its line about to make a work dir of `kind` (a promotion's or a cut's), and
+/// `on_name` called with its path as the backend, which has made it, is to name it.
+async fn makes_a_work_dir(kind: &str, on_name: impl FnMut() + Send + 'static) -> World {
+    let w = World::new();
+    declares(&w, &w.dir.join("long"), "[gate]\nfast = \"true\"\nslow = \"true\"\n\n[cut]\nsteps = [\"true\"]\n").await;
+    one_done(&w).await;
+    let (at, mut on_name) = (format!("{kind}-web"), on_name);
+    w.host.programs.backend.on(BackendCall::Name, move |path: &str| {
+        if path.ends_with(&at) {
+            on_name();
+        }
+    });
+    w
+}
+
+/// Seen 2026-12-27: a promotion's work dir, a worktree of 56,056 files, took 62 s of a 65 s tick.
+/// It is made beside the ticks, as a cut's is: each tick meanwhile is quick, starts no other, and
+/// its sweep leaves the half-made one be; one by hand is refused; and it goes on once it is there.
+#[tokio::test]
+async fn ticks_stay_quick_while_a_promotion_s_or_a_cut_s_work_dir_is_made_and_it_goes_on_once_it_is_there() {
+    for (kind, mv, did) in [("promotion", "promote", "promoted"), ("cut", "cut", "cut")] {
+        let (started, starts) = std::sync::mpsc::channel();
+        let (release, released) = std::sync::mpsc::channel::<()>();
+        let w = makes_a_work_dir(kind, move || {
+            let _ = started.send(());
+            let _ = released.recv();
+        })
+        .await;
+        bounded("its work dir being made", async {
+            while starts.try_recv().is_err() {
+                assert!(!w.tick_fetched().await.slow, "{kind}");
+                tokio::time::sleep(crate::fixture::LOOK).await;
+            }
+        })
+        .await;
+        let half = w.dir.join(format!("worktrees/{kind}-web"));
+        for _ in 0..3 {
+            w.clock.advance(30_000);
+            let t = bounded("a tick", w.tick_fetched()).await;
+            assert!(!t.slow && t.failed.is_empty(), "{kind}: {t:?}");
+            assert!(half.exists(), "{kind}: the sweep leaves it: {:?}", t.work_dirs);
+        }
+        let moving = w.doctor().await["moving"].clone();
+        assert_eq!((&moving[0]["move"], &moving[0]["phase"]), (&json!(mv), &json!("making")), "{moving}");
+        let cli = w.run();
+        let by_hand = if kind == "cut" { cli.cut("web").await } else { cli.promote("web").await }.unwrap();
+        assert!(
+            by_hand["why"].as_str().unwrap().starts_with(&format!("a {kind} of web runs: the daemon's")),
+            "{by_hand}"
+        );
+        drop(release);
+        bounded("it going on", async { while !w.tick().await.lines.iter().any(|l| l[did] == "web") {} }).await;
+        let ran = w.host.ran.lock().unwrap().join("\n");
+        assert_eq!(ran.matches(&format!("--name {kind} web --branch")).count(), 1, "{kind}: made once");
+    }
+}
+
+/// A daemon that dies while the backend makes a promotion's or a cut's work dir leaves it half
+/// made, at the path and on the branch the next one's takes: swept, it holds none up.
+#[tokio::test]
+async fn a_daemon_that_died_while_a_move_s_work_dir_was_made_holds_up_no_later_one() {
+    for (kind, did) in [("promotion", "promoted"), ("cut", "cut")] {
+        let (died, dies) = std::sync::mpsc::channel();
+        let mut w = makes_a_work_dir(kind, move || {
+            let _ = died.send(());
+            panic!("the daemon dies");
+        })
+        .await;
+        bounded("its work dir being made", async {
+            while dies.try_recv().is_err() {
+                w.tick_fetched().await;
+                tokio::time::sleep(crate::fixture::LOOK).await;
+            }
+        })
+        .await;
+        w.host.programs.backend.off(BackendCall::Name);
+        let half = w.dir.join(format!("worktrees/{kind}-web"));
+        // The next daemon's pid is another: the one that made it is dead.
+        let dead = format!("half made. {MARK}999999).");
+        Backend::new(&*w.host, DEFAULT_BACKEND).comment(&half, &dead).unwrap();
+        w.app = w.run();
+        bounded("the next daemon's", async { while !w.tick().await.lines.iter().any(|l| l[did] == "web") {} }).await;
+        w.tick().await;
+        assert!(!line_dirs(&w).iter().any(|(_, _, c)| *c == dead), "{kind}: {:?}", line_dirs(&w));
+        assert_eq!(w.finding("failing:web").await, None, "{kind}");
+    }
 }
 
 /// The backend removes whatever is at the path when it gets there. An idle run has
@@ -848,7 +953,8 @@ async fn a_work_dir_whose_delete_fails_is_left_in_the_trash_and_the_sweep_delete
     let left = PathBuf::from(f["trash"].as_str().unwrap());
     assert!(left.exists(), "its files stay in the trash: {f}");
     assert!(swept.iter().any(|d| d["trash"] == f["trash"] && d["deleting"] == true), "{swept:?}");
-    assert_eq!(line_dirs(&w), Vec::new(), "the backend forgot it");
+    // The promotion's, due once it landed, may stand.
+    assert!(!line_dirs(&w).iter().any(|(_, n, _)| n.starts_with("landing")), "the backend forgot it");
     std::fs::set_permissions(left.join("junk/locked"), std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
     // A sweep after its last failed try hands it to a delete that can.
     bounded("the sweep deleting it", async {
@@ -1043,8 +1149,14 @@ async fn a_promotion_waiting_for_its_gate_merges_a_second_push_onto_proving() {
     ticks_a_minute_apart(&w, 2).await;
     assert_eq!(parents(), format!("{proving} {}", w.remote_tip("web", "main")));
 
+    let first = parents();
     w.push_by_hand("web", "main", "hotfix", "second");
-    ticks_a_minute_apart(&w, 2).await;
+    bounded("the second push merged", async {
+        while parents() == first {
+            ticks_a_minute_apart(&w, 1).await;
+        }
+    })
+    .await;
     assert_eq!(parents(), format!("{proving} {}", w.remote_tip("web", "main")));
 }
 
@@ -1140,7 +1252,9 @@ async fn a_promotion_merging_a_moved_base_given_up_leaves_no_work_dir_and_one_ho
             w.commit(&by_hand, "new", "on top");
         }
         w.git(&by_hand, &["push", "-q", "origin", "proving"]).unwrap();
-        let swept = ticks_a_minute_apart(&w, 2).await;
+        // Every other tick only fetches. One judged starts on the new promotion's work dir, whose
+        // path this one holds; the sweep takes this one at the next judged, once that failed.
+        let swept = ticks_a_minute_apart(&w, 6).await;
         let found = work_dir_findings(&w).await;
         if let Some(needle) = expected {
             assert!(held.exists(), "{case}: kept: {swept:?}");

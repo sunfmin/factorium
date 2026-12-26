@@ -37,13 +37,14 @@
 (* the lock rules out. A daemon's landings, promotion and cut run apart,   *)
 (* each kind one at a time (ADR 0018; its tick's pass over the line:       *)
 (* crates/factorium/src/line.rs, App::lines and App::carry). A gate, a     *)
-(* cut's steps, a stacking's merge and a push run beside the ticks, so any *)
-(* step of another move or process goes between; a stacking or a push is  *)
-(* one step here, taken as it reads the tip or takes effect, as what       *)
-(* decides it changes nothing. What a tick records of a push that ended,   *)
-(* or of a red, it does whole before another of its moves (InTick); while  *)
-(* a push of the stack runs or is recorded, the stack is let be. A daemon  *)
-(* may die between any two steps (`Die`), and is started again with       *)
+(* cut's steps, a stacking's merge, a push and the making of a promotion's *)
+(* or a cut's work dir (between its read and its next step) run beside the *)
+(* ticks, so any step of another move or process goes between; a stacking  *)
+(* or a push is one step here, taken as it reads the tip or takes effect,  *)
+(* as what decides it changes nothing. What a tick records of a push that  *)
+(* ended, or of a red, it does whole before another of its moves (InTick); *)
+(* while a push of the stack runs or is recorded, the stack is let be. A   *)
+(* daemon may die between any two steps (`Die`), and is started again with *)
 (* nothing in flight and its stacks let go; its tick may fail on a store   *)
 (* write the disk refuses (`Fail`): a push's records are taken again from  *)
 (* the first by the next tick (a worker that ended landed already is let   *)
@@ -465,7 +466,7 @@ PromRed(p) == /\ Release(p)
                  THEN Refused(p) /\ UNCHANGED <<red, tipEnded>>
                  ELSE red' = promotion[p].from /\ tipEnded' = None /\ UNCHANGED failing
 
-\* App::merge_base: a base that is not an ancestor of the tip moved outside
+\* BaseMerge::onto (workdir.rs): a base that is not an ancestor of the tip moved outside
 \* factorium, and is merged onto it in the promotion's work dir; one that
 \* conflicts is red.
 PromMerge(p) ==

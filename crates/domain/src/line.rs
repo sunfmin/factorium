@@ -453,6 +453,8 @@ pub struct InFlight {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Phase {
+    /// Its work dir made, a base moved outside factorium merged there.
+    Making,
     /// Its heavy turn: a promotion's gate, a cut's steps.
     Gating,
     /// A promotion's mutants listed by slimfit.

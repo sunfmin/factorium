@@ -305,7 +305,8 @@ async fn cut_by_hand_while_the_daemons_cut_waits_in_the_queue_names_it_and_one_c
                 break;
             }
             w.clock.advance(17_000);
-            w.tick_alone().await;
+            w.tick_fetched().await;
+            crate::fixture::bounded("its work dir made", w.app.held_ended()).await;
         }
         let queued = w.queued_entry("cut of web").await;
         assert!(queued["started_at"].is_null(), "{queued}");

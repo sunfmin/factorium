@@ -823,8 +823,9 @@ async fn a_tick_past_half_the_hang_bound_is_a_finding_naming_its_longest_step() 
             let clock = w.clock.clone();
             w.host.programs.backend.on(BackendCall::Close, move |_: &str| clock.advance(70_000));
             w.done(&wk, file, "a\n").await;
-            let t = w.tick().await;
-            assert!(!t.landed.is_empty(), "{t:?}");
+            // To the slow one and no further: the promotion's quick ticks after it would resolve it.
+            w.gated().await;
+            w.until_landed().await;
             w.host.programs.backend.off(BackendCall::Close);
         }
     };

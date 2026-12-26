@@ -35,6 +35,14 @@ async fn lands_alone(w: &World) -> Tick {
     w.until_landed().await
 }
 
+/// #1's landing, then the ticks to its promotion's slow gate, which holds in `dir`: they make its
+/// work dir beside them first. Answers what the landing's did.
+async fn lands_then_gates(w: &World, dir: &Path) -> Tick {
+    let t = lands_alone(w).await;
+    w.ticks_to(&dir.join("started")).await;
+    t
+}
+
 /// The tick after a move's steps ended, which starts its finish beside the ticks (a push, a cut's
 /// tag and install), and the one after that ended, which records it: what they did, as one. A
 /// next move that holds in `next` until let end is not waited for: it starts only once the
@@ -219,7 +227,7 @@ async fn promotes_beside_the_ticks(pushed_within: bool) {
     let slow = format!("pwd >> {}; if test -e b; then {}; else {{long}}; fi", gates.display(), w.holds(&g));
     declares(&w, &dir, &format!("[gate]\nfast = \"true\"\nslow = \"{slow}\"\n")).await;
     let main = w.remote_tip("web", "main");
-    let t = lands_alone(&w).await;
+    let t = lands_then_gates(&w, &dir).await;
     let read = t.landed[0]["commit"].as_str().expect("#1 lands").to_string();
     assert_ne!(main, read);
     assert!(t.lines.is_empty(), "the slow gate runs on: {:?}", t.lines);
@@ -236,7 +244,8 @@ async fn promotes_beside_the_ticks(pushed_within: bool) {
     }
     let lines = ends(&w, &dir, "Promoted", Some(&g)).await;
     assert!(lines.iter().any(|l| l["promoted"] == "web" && l["tip"] == read.as_str()), "{lines:?}");
-    assert_eq!(queued_of_web(&w).await, ["slow gate of web"], "the tick that records it asks for the next one's");
+    w.ticks_to(&g.join("started")).await;
+    assert_eq!(queued_of_web(&w).await, ["slow gate of web"], "the next one's gate follows it");
     assert_eq!(w.remote_tip("web", "main"), read, "the base moves to the tip it read, not past it");
     std::fs::write(g.join("release"), "").unwrap();
     let t = w.tick().await;
@@ -251,8 +260,7 @@ async fn a_daemon_stopping_while_a_promotions_slow_gate_runs_ends_its_turn() {
     let w = World::new();
     let dir = w.dir.join("long");
     declares(&w, &dir, "[gate]\nfast = \"true\"\nslow = \"{long}\"\n").await;
-    lands_alone(&w).await;
-    until_file(&dir.join("started")).await;
+    lands_then_gates(&w, &dir).await;
     assert_eq!(queued_of_web(&w).await, ["slow gate of web"]);
     // Stopped before its first tick: it only ends what runs.
     let stop = std::sync::atomic::AtomicBool::new(true);
@@ -551,14 +559,14 @@ async fn named_until_its_next_try_ends(toml: &str, kind: &str, recorded: &str) {
     lands_alone(&w).await;
     let what = async || w.finding("failing:web").await.map(|f| f["what"].as_str().unwrap().to_string());
     let named = |what: &Option<String>| what.as_deref().is_some_and(|s| s.contains(&format!("{kind}: backend")));
-    for _ in 0..5 {
-        if named(&what().await) {
-            break;
+    crate::fixture::bounded("doctor naming that its work dir cannot be made", async {
+        while !named(&what().await) {
+            w.advance(1);
+            w.tick_alone().await;
+            w.app.held_ended().await;
         }
-        w.advance(1);
-        w.tick_alone().await;
-    }
-    assert!(named(&what().await), "its work dir cannot be made: {:?}", what().await);
+    })
+    .await;
     std::fs::remove_dir_all(&taken).unwrap();
     w.ticks_to(&dir.join("started")).await;
     for _ in 0..2 {
@@ -594,8 +602,7 @@ async fn a_swap_held_by_line_moves_past_its_bound_starts_no_new_move_and_swaps_o
     // #2's landing gate holds in `g`: stacked, it would hold the swap on.
     let fast = format!("if test -e b; then {}; fi", w.holds(&g));
     declares(&w, &dir, &format!("[gate]\nfast = \"{fast}\"\nslow = \"{{long}}\"\n")).await;
-    lands_alone(&w).await;
-    until_file(&dir.join("started")).await;
+    lands_then_gates(&w, &dir).await;
     w.links_newer("factorium", crate::fixture::OPENS);
     let held = tokio::time::timeout(STUCK, async {
         loop {

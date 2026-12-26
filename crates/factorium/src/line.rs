@@ -46,6 +46,7 @@ use serde_json::{Value, json};
 use crate::beside::Task;
 use crate::gate::Gated;
 use crate::needs::sync_global;
+use crate::workdir::{BaseMerge, Merge, Wanted};
 use crate::{Answer, App, LineDir, Refusal, fail};
 
 /// Fast-forwards the checkout's local base to `tip`, never further, where
@@ -176,9 +177,11 @@ impl App {
     /// A base that is not an ancestor of the tip moved outside factorium: it is merged onto the
     /// tip first, and the merge is what is gated, as any other tip; one that does not merge is red
     /// (docs/adr/0034-every-checkout-has-a-proving-branch-and-factorium-alone-moves-its-base.md).
-    async fn prepare_promotion(&self, c: &Checkout, here: &Git, mut promotion: line::Promotion) -> Answer<Stage> {
+    /// Answers what to gate, and the work dir it is gated in, the merge asked for there.
+    async fn prepare_promotion(&self, c: &Checkout, mut promotion: line::Promotion) -> Answer<(Promoting, Wanted)> {
         let git = self.host.git(&c.path);
         let (tip, base) = (&promotion.tip, &promotion.base);
+        let mut wanted = promotion_dir(c, tip);
         let line = self.state::<Lines>(line_id(&c.name)).await?;
         let mut gating = match line.unpromoted.iter().find(|l| &l.commit == tip) {
             Some(l) => Gating::SlowOnly { by: format!("{}#{}", c.name, l.number) },
@@ -187,46 +190,37 @@ impl App {
                 Gating::Full
             }
         };
-        let mut merged = None;
-        // A base moved outside factorium is merged onto the tip, as a landing merges a branch: one
-        // merge commit, conflicts only in the records the gate regenerates taking proving's copy.
-        // Dated as the later of the two, it is the same commit each tick its gate waits.
         if !git.is_ancestor(base, tip) {
-            let records = crate::declared_at(here, tip)?.gate.regenerated;
+            let records = crate::declared_at(&git, tip)?.gate.regenerated;
             let message = format!("Merge {} {MOVED_BASE}{}) into {}", c.base, &base[..7], c.proving);
             let commits = git.commits(tip, base).map_err(fail("git"))?;
+            // Dated as the later of the two.
             let at = git.committed_at(tip).and_then(|t| Ok(t.max(git.committed_at(base)?))).map_err(fail("git"))?;
             promotion.merged = Some(line::Merged { base: base.clone(), onto: tip.clone(), commits });
-            self.work_dir_touched(&here.dir);
-            match here.clone().dated_at(at).merge(base, &message, &records) {
-                Ok((sha, regenerated)) => {
-                    keep_verdicts(here, base, &regenerated)?;
-                    (promotion.tip, merged, gating) = (sha, Some(MergedBase { regenerated, message }), Gating::Full);
-                }
-                Err(e) => {
-                    let why = format!(
-                        "the base {base} moved outside factorium and does not merge into the proving tip {tip}: {e}; merge it into {} by hand",
-                        c.proving
-                    );
-                    promotion.red = Some(why.clone());
-                    promotion.gated = Gating::Full.said();
-                    return Ok(Stage::Record(Record::Red(promotion, json!({ "promotion": c.name, "red": why }))));
-                }
-            }
+            wanted.merge = Some(BaseMerge { base: base.clone(), message, records, at });
+            gating = Gating::Full;
         }
         promotion.gated = gating.said();
-        Ok(Stage::Promote(Promoting { promotion, gating, merged }))
+        Ok((Promoting { promotion, gating, merged: None }, wanted))
     }
 
-    /// The work dir of the promotion of `c`'s proving `tip`: its mutants' listing runs there, then
-    /// its gate.
-    pub(super) fn promotion_dir(&self, c: &Checkout, tip: &str, backend: &str) -> Answer<Git> {
-        let short = &tip[..tip.len().min(7)];
-        let about = format!(
-            "factorium's promotion of {}: its gate run on the proving tip {short}, the base {} moved to it once green.",
-            c.name, c.base
-        );
-        self.work_dir(c, LineDir::Promotion, backend, &format!("{} {short}", c.name), &about, tip)
+    /// `p` once its work dir is made as it was `wanted`, a base moved outside factorium `merged` there.
+    fn promotion_ready(c: &Checkout, mut p: Promoting, wanted: Wanted, merged: Option<Merge>) -> Stage {
+        match (merged, wanted.merge) {
+            (Some(Ok((sha, regenerated))), Some(m)) => {
+                (p.promotion.tip, p.merged) = (sha, Some(MergedBase { regenerated, message: m.message }));
+                Stage::Promote(p)
+            }
+            (Some(Err(e)), Some(m)) => {
+                let why = format!(
+                    "the base {} moved outside factorium and does not merge into the proving tip {}: {e}; merge it into {} by hand",
+                    m.base, wanted.rev, c.proving
+                );
+                p.promotion.red = Some(why.clone());
+                Stage::Record(Record::Red(p.promotion, json!({ "promotion": c.name, "red": why })))
+            }
+            _ => Stage::Promote(p),
+        }
     }
 
     /// Record an outside tip or merge before pushing so a lost answer cannot lose its cut.
@@ -332,6 +326,18 @@ impl App {
     }
 }
 
+/// The work dir of the promotion of `c`'s proving `tip`: its mutants' listing runs there, then
+/// its gate.
+fn promotion_dir(c: &Checkout, tip: &str) -> Wanted {
+    let short = &tip[..tip.len().min(7)];
+    let about = format!(
+        "factorium's promotion of {}: its gate run on the proving tip {short}, the base {} moved to it once green.",
+        c.name, c.base
+    );
+    let label = format!("{} {short}", c.name);
+    Wanted { kind: LineDir::Promotion, label, about, rev: tip.into(), merge: None }
+}
+
 /// `merged` with the records of `regenerated` amended into it as `by` rewrote them in `here`, its
 /// `message` naming them; `merged` as it is where there are none. Answers the commit.
 fn amended(here: &Git, merged: &str, message: &str, regenerated: &[String], by: &str) -> Answer<String> {
@@ -344,7 +350,7 @@ fn amended(here: &Git, merged: &str, message: &str, regenerated: &[String], by: 
 
 /// Each record of `regenerated` the merge in `here` took from the copy below keeps the verdicts
 /// of the merged `head` the gate does not rewrite ([`declared::with_kept`]).
-fn keep_verdicts(here: &Git, head: &str, regenerated: &[String]) -> Answer<()> {
+pub(crate) fn keep_verdicts(here: &Git, head: &str, regenerated: &[String]) -> Answer<()> {
     for r in regenerated {
         let path = here.dir.join(r);
         let below = std::fs::read_to_string(&path).unwrap_or_default();
