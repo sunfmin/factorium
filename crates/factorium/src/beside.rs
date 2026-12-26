@@ -149,9 +149,10 @@ impl Work {
             Work::Discard(d) if d.writing => Restart::Ended,
             // A tick records an upgrade or global sync retry before swapping, logs idempotent
             // sends, handles the owner's missed messages and moves the line on what a gate or push did.
-            Work::Upgrade(_) | Work::GlobalSync(_) | Work::Sending(_) | Work::Missed(_) => Restart::Collected,
-            // Ended by a restart, what it wrote of a large worktree would be written again.
-            Work::Start(_) => Restart::Collected,
+            // A start's worktree, ended by a restart, would be written again.
+            Work::Upgrade(_) | Work::GlobalSync(_) | Work::Sending(_) | Work::Missed(_) | Work::Start(_) => {
+                Restart::Collected
+            }
             // Its wait for a release uses nothing of the host, and may last as long as a remote queue.
             Work::Move(f) if f.outlives() => Restart::Outlives,
             _ if self.moves_line() => Restart::Collected,

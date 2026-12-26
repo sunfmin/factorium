@@ -44,12 +44,14 @@ impl End {
 /// A worker's start while its worktree is made beside the ticks, until a tick takes it up.
 pub(crate) struct Starting {
     of: WorkerBranch,
-    pick: Pick,
+    /// What its session is to open on.
+    pub(crate) pick: Pick,
     backend: String,
     since: i64,
     /// What it goes ahead of, if it is urgent.
     ahead_of: Option<Vec<String>>,
-    pub(crate) run: Task<Answer<Made>>,
+    /// Answers the proving tip it read, and the worktree made.
+    pub(crate) run: Task<Answer<(String, Next)>>,
 }
 
 impl Starting {
@@ -57,17 +59,6 @@ impl Starting {
     pub(crate) fn issue(&self) -> String {
         format!("{}#{}", self.of.checkout, self.of.number)
     }
-
-    /// The account its session is to open on, if its harness takes one.
-    pub(crate) fn account(&self) -> Option<String> {
-        self.pick.account.clone()
-    }
-}
-
-/// The worktree made for a start, and the proving tip it read.
-pub(crate) struct Made {
-    tip: String,
-    next: Next,
 }
 
 impl App {
@@ -96,13 +87,19 @@ impl App {
     /// The part of a start beside the ticks: the proving tip fetched, the issue taken, its worktree
     /// made. The take claims the issue ([`TakeIssue`]) until the start is recorded or undone, so no
     /// command that abandons a worktree acts on it meanwhile (factorium#189).
-    async fn make_worktree(&self, c: &Checkout, issue: &Issue, of: &WorkerBranch, backend: &str) -> Answer<Made> {
+    async fn make_worktree(
+        &self,
+        c: &Checkout,
+        issue: &Issue,
+        of: &WorkerBranch,
+        backend: &str,
+    ) -> Answer<(String, Next)> {
         // Unread, the tip leaves no worktree to start in (ADR 0021): nothing is taken.
         let tip = self.host.git(&c.path).fetch(&c.proving).map_err(fail("git"))?;
         let (checkout, number, pid) = (of.checkout.clone(), of.number, std::process::id());
         self.submit::<TakeIssue>(Taking { checkout, number, worker: of.id(), pid }).await?;
         let next = self.next_worktree(c, issue, of, &tip, backend).await?;
-        Ok(Made { tip, next })
+        Ok((tip, next))
     }
 
     /// Takes up a start whose worktree is made, or failed: its session opens and is recorded. A
@@ -125,7 +122,7 @@ impl App {
         of: &WorkerBranch,
         pick: &Pick,
         backend: &str,
-        made: Answer<Made>,
+        made: Answer<(String, Next)>,
         settings: &Settings,
     ) -> Answer {
         let (checkout, number, worker) = (of.checkout.as_str(), of.number, of.id());
@@ -133,16 +130,15 @@ impl App {
         // Read now: an edit or a comment made before is in its brief, one made after is owed to it.
         let issue = self.issue(checkout, number).await?;
         let opened = async {
-            let Made { tip, next } = made?;
+            let made = made?;
             if let Some(why) = issue.left_why() {
                 // One it was to resume is an earlier attempt's: it stays.
-                if next.resumed.is_none() && next.path.exists() {
-                    self.release_unopened(&of.unstarted(&next.path, backend)).await?;
+                if made.1.resumed.is_none() && made.1.path.exists() {
+                    self.release_unopened(&of.unstarted(&made.1.path, backend)).await?;
                 }
                 return Ok(Err(why));
             }
             let c = self.checkout(checkout).await?;
-            let made = Made { tip, next };
             self.open_worker(&c, &issue, of, pick, made, (backend, settings)).await.map(Ok)
         };
         let opened = opened.await;
@@ -440,7 +436,7 @@ impl App {
         issue: &Issue,
         of: &WorkerBranch,
         pick: &Pick,
-        Made { tip, next }: Made,
+        (tip, next): (String, Next),
         (backend, settings): (&str, &Settings),
     ) -> Answer<(Started, Option<String>)> {
         let name = of.worker();

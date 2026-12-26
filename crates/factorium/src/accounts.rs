@@ -62,7 +62,7 @@ impl App {
         if let Some(st) = self.state::<Watches>(watch_id()).await?.session {
             *on.entry(st.account).or_insert(0) += 1;
         }
-        for account in self.beside_find::<Box<Starting>, _>(|s| Some(s.account())) {
+        for account in self.beside_find::<Box<Starting>, _>(|s| Some(s.pick.account.clone())) {
             *on.entry(account).or_insert(0) += 1;
         }
         Ok(on.into_iter().filter_map(|(a, n)| Some((a?, n))).collect())

@@ -5,7 +5,6 @@
 use std::collections::BTreeMap;
 
 use factorium_domain::daemon::{Daemons, daemon_id};
-use factorium_domain::issue::Issue;
 use factorium_domain::settings::{Setting, Settings, Time};
 use factorium_domain::start::Reading;
 use factorium_domain::start::{self, Kind, Reason, Until, Verdicts};
@@ -13,6 +12,7 @@ use factorium_domain::tracker::{self, WorkerRow};
 use factorium_domain::watch::{Found, NoteAdmission, Watch};
 use factorium_domain::when::minutes;
 use factum::Value;
+use serde_json::json;
 
 use crate::life::Starting;
 use crate::load::Load;
@@ -162,22 +162,24 @@ impl App {
 }
 
 impl App {
-    /// The `under_way` starts ([`App::starting`]) whose worktree is long in the making: nothing
-    /// times the backend, and no other start begins meanwhile.
-    pub(crate) fn start_findings(&self, under_way: &[(Issue, i64)], f: &mut Vec<Found>) {
-        for (i, since) in under_way {
-            let took = self.now() - since - self.slept_since(*since);
-            if took < start::LONG_START_MS {
-                continue;
-            }
+    /// The starts under way ([`App::starting`]), as doctor shows them; a finding for each whose
+    /// worktree is long in the making: nothing times the backend, and no other start begins meanwhile.
+    pub(crate) async fn start_findings(&self, f: &mut Vec<Found>) -> Answer<Vec<Value>> {
+        let mut shown = Vec::new();
+        for (i, since) in self.starting(&self.live_workers().await?).await? {
             let issue = format!("{}#{}", i.checkout, i.number);
-            f.push(Found::new(
-                format!("start:{issue}"),
-                format!("the start of {issue} has been making its worktree for {} min: no other starts", minutes(took)),
-                "look whether its `git fetch` or the backend's `worktree create` still works; end the one that hangs, \
-                 and the next tick frees the issue",
-            ));
+            let took = self.now() - since - self.slept_since(since);
+            if took >= start::LONG_START_MS {
+                f.push(Found::new(
+                    format!("start:{issue}"),
+                    format!("the start of {issue} has been making its worktree for {} min: no other starts", minutes(took)),
+                    "look whether its `git fetch` or the backend's `worktree create` still works; end the one that hangs, \
+                     and the next tick frees the issue",
+                ));
+            }
+            shown.push(json!({ "issue": issue, "since": since, "utc": factorium_domain::when::utc(since) }));
         }
+        Ok(shown)
     }
 
     pub(crate) fn admission_finding(&self, w: &Watch, s: &Settings) -> Option<Found> {
