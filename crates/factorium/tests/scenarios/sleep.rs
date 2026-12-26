@@ -328,6 +328,23 @@ async fn doctor_reports_host_sleep_with_since_and_power_in_place_of_sleep_derive
     assert!(short_what.contains("30 s asleep") && short_what.contains("on unknown power"), "{short_what}");
 }
 
+/// A command running in the heavy queue is work under way by itself: with no
+/// worker and no round, a sleep over it is said, until it ended.
+#[tokio::test]
+async fn doctor_reports_a_sleep_over_a_running_command_alone_until_it_ended() {
+    let w = World::new();
+    w.tick().await;
+    w.while_busy(async {
+        w.clock.advance_wall(20 * 60_000);
+        w.tick().await;
+        assert_eq!(w.workers().await, Vec::<serde_json::Value>::new());
+        assert_eq!(w.heavy().await.len(), 1, "the command runs, and none waits");
+        assert_eq!(w.finding_keys().await, ["host:sleep"]);
+    })
+    .await;
+    assert_eq!(w.finding_keys().await, Vec::<String>::new(), "it ended: nothing is under way");
+}
+
 /// A command waiting in the heavy queue is work under way by itself: with no
 /// worker and no round, a sleep over it is said.
 #[tokio::test]
