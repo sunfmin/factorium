@@ -1,0 +1,10 @@
+{
+  "tree": "a81baa63488ae34c72940925f3ccd570e2b11249+d1fba762150c532c",
+  "lines": 164,
+  "serves": "factorium#1107",
+  "considered": "the beside-the-ticks registry (Task, Work, Restart::Collected), next_worktree, open_worker, begin, undo_start and stopped_meanwhile, all reused; start_worker, replaced; release_worker for a dead daemon's worktree, which reads a half-written one as full of deletions and would keep each",
+  "reviewer": "codex:01a2b4a8-59c2-71a1-86a0-66510d5d1210:default",
+  "author": "claude-code:37d9d9f7-c002-524b-b47b-4052840e1df6:opus",
+  "cut": "crates/factorium/src/life.rs: replace Made with (String, Next), pass the result through without destructuring and rebuilding it in open_made, and expose pick within the crate to drop Starting::account in accounts.rs. crates/factorium/src/daemon/start.rs and doctor.rs: build the starting view and overdue findings in one traversal, formatting each issue once. crates/factorium/src/beside.rs: fold Work::Start into the existing Restart::Collected match arm.",
+  "answer": "Made all: Made is (String, Next), passed through whole; pick is visible in the crate and Starting::account is gone; the starting view and its findings are one traversal; Work::Start is in the existing Collected arm."
+}
