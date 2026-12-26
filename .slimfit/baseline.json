@@ -1,12 +1,12 @@
 {
   "suites": {
     "rust": {
-      "prod_lines": 32039,
-      "test_lines": 38198,
-      "tests": 1170,
+      "prod_lines": 32081,
+      "test_lines": 38337,
+      "tests": 1173,
       "failures": 0,
       "test_seconds": 186.755,
-      "covered_lines": 20351,
+      "covered_lines": 20376,
       "uncovered_lines": 107
     }
   },
@@ -101,6 +101,13 @@
       "from": 0.0,
       "to": 1.0,
       "reason": "App::goal_facts: replacing && with || in !done && !facts.paces.contains_key(&at.checkout) only recomputes identical checkout pace for open issues or inserts unused pace entries for closed issues; Goal::read never consults pace for closed issues, so the guard only spares store reads (factorium#138)."
+    },
+    {
+      "suite": "rust",
+      "metric": "survived_mutants",
+      "from": 0.0,
+      "to": 1.0,
+      "reason": "moves.rs advance_flights, `finishing_cut && failed` made `||`: it also marks a cut made as carried this tick, which it already is. Every fetch started while a cut is made marks its cut carried when collected (fetch_lines, `cutting`), and a checkout still fetching is not carried at all, so no tick that records a cut made starts the next one. Only a cut taken over from the binary before, whose first fetch began before the takeover, could, and there the mutant only leaves the next cut to the next tick"
     }
   ],
   "kept": [
@@ -673,12 +680,6 @@
       "test": "factorium::scenarios::line::proving_ahead_with_nothing_landed_is_gated_promoted_and_cut_by_hand_or_on_a_quiet_fetch",
       "hash": "fc3150bc2773ae20",
       "reason": "Proving alone advances. Both manual and quiet fetch paths must run both gates and cut once without a rejected push or merge."
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::line::a_cut_still_locked_past_the_bound_fails_naming_the_holder_and_is_cleared_once_installed_anyway",
-      "hash": "7a9eabfb31bbfea4",
-      "reason": "A persistent lock requires the exact backoff, holder filtering and read-back without another upgrade. Curl refusal must fail immediately."
     },
     {
       "suite": "rust",
@@ -2916,8 +2917,8 @@
   "mutants_from": "aecedfe95ea64c2ffd1051647d481738087a510c",
   "measured": {
     "rust": {
-      "uncovered_lines": 278,
-      "test_seconds": 1132.608
+      "uncovered_lines": 279,
+      "test_seconds": 929.299
     }
   }
 }
