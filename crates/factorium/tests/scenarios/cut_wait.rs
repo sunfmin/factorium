@@ -25,7 +25,7 @@ async fn cutting(w: &World, cut: &str, to: &Path) {
     let cut = cut.replace("$RUNS", &w.dir.join("runs").display().to_string());
     w.land_by_hand("web", "factorium.toml", &format!("[gate]\nfast = \"true\"\n\n[cut]\nformula = \"web\"\n{cut}"));
     w.app.issue_add("web", "a", "body", false, &[]).await.unwrap();
-    w.tick_alone().await;
+    w.tick_starts().await;
     w.done(&worker(&w.app).await, "a", "x").await;
     w.host.reading.lock().unwrap().cpu_busy = 99;
     w.ticks_to(to).await;

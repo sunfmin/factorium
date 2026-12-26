@@ -24,7 +24,7 @@ impl World {
 
     /// One tick, as the daemon ticks, noted in `said`.
     pub async fn tick_said(&self, said: &Said) -> Tick {
-        let t = self.tick_alone().await;
+        let t = self.tick_starts().await;
         let json = |v: serde_json::Value| v.to_string();
         let line = format!(
             "tick at {} ms: lines {} failed {} landed {}",

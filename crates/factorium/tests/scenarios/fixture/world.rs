@@ -344,6 +344,21 @@ impl World {
         t
     }
 
+    /// A tick, and the one that takes up the start it began, once its worktree is made: what they
+    /// did, as one.
+    pub async fn tick_starts(&self) -> Tick {
+        let t = starts(&self.app).await.unwrap();
+        self.ticks.lock().unwrap().push(self.last_seq());
+        t
+    }
+
+    /// A tick that begins a start, its worktree made: the next one takes it up. The watch's
+    /// session is up by then, so what a scenario refuses after this meets the worker's.
+    pub async fn begun(&self) {
+        self.tick_alone().await;
+        assert!(bounded("a start's worktree", self.app.start_made()).await, "a start is under way");
+    }
+
     /// One tick, as the daemon ticks.
     pub async fn tick_alone(&self) -> Tick {
         let t = self.app.tick().await.unwrap();
@@ -483,6 +498,15 @@ pub fn each<I: Send, T: Send, F: Future<Output = T>>(
         let running: Vec<_> = inputs.into_iter().map(|i| s.spawn(move || block_on(case(i)))).collect();
         running.into_iter().map(|r| r.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic))).collect()
     })
+}
+
+/// [`World::tick_starts`] of `app`, or why one of its ticks failed.
+pub async fn starts(app: &App) -> Answer<Tick> {
+    let mut t = app.tick().await?;
+    if bounded("a start's worktree", app.start_made()).await {
+        t.then(app.tick().await?);
+    }
+    Ok(t)
 }
 
 /// Runs `f` to its end on a runtime of its own, as a `#[tokio::test]` does.

@@ -68,6 +68,8 @@ impl App {
             let chat = self.chat_findings(s, f).await?;
             f.extend(stalls);
             f.extend(resources);
+            let starting = self.starting(&self.live_workers().await?).await?;
+            self.start_findings(&starting, f);
             f.extend(self.admission_finding(&w, s));
             f.extend(self.account_findings().await?);
             let (slow, kept_sleep) = self.daemon_findings(operator, &checkouts, s, f).await?;
@@ -99,6 +101,12 @@ impl App {
             view["reviews"] = self.reviews_view(self.next_digest(s, &notices), &inbox);
             view["owner_chat"] = self.chat_view(s, &chat);
             view["slow_tick"] = json!(slow);
+            view["starting"] = (starting.iter())
+                .map(|(i, since)| {
+                    let issue = format!("{}#{}", i.checkout, i.number);
+                    json!({ "issue": issue, "since": since, "utc": factorium_domain::when::utc(*since) })
+                })
+                .collect();
             view["findings"] = json!(f);
             self.operator_view(view, &load, s, &w, &left).await.map(Some)
         };

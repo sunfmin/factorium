@@ -435,7 +435,7 @@ impl App {
     /// last attempt left on disk is abandoned ([`App::abandon`]). Claimed
     /// ([`App::claimed`]), but never refused for a start under way: the
     /// owner's stop wins. It closes, abandoning nothing, and the start ends
-    /// its worker, its worktree kept ([`App::start_worker`]).
+    /// with it ([`App::take_up_start`]).
     pub async fn issue_close(&self, checkout: &str, number: u64, reason: &str) -> Answer {
         self.close_abandoning(checkout, number, reason, Removal::Waited).await
     }
@@ -477,7 +477,7 @@ impl App {
 
     /// Leaves an issue to a person: only `issue ready` moves it again. A
     /// worker on it ends, keeping its worktree; one still starting, its
-    /// start ends ([`App::start_worker`]).
+    /// start ends ([`App::take_up_start`]).
     pub async fn issue_wait_for_human(&self, checkout: &str, number: u64, reason: &str) -> Answer {
         self.leave::<WaitForHuman>(checkout, number, reason, true).await
     }
@@ -536,7 +536,7 @@ impl App {
         act: impl Future<Output = Answer<T>>,
     ) -> Answer<T> {
         self.clear_dead_claim(&self.issue(checkout, number).await?).await?;
-        let claim = Claiming { checkout: checkout.into(), number, claim: Claim { by, pid: std::process::id() } };
+        let claim = Claiming { checkout: checkout.into(), number, claim: Claim::of(by, std::process::id()) };
         match self.submit::<ClaimIssue>(claim.clone()).await {
             Err(r) if r.code == "ended" => return act.await,
             claimed => claimed?,

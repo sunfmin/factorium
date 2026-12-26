@@ -108,7 +108,15 @@ async fn a_tmpdir_whose_run_died_is_swept_and_a_worker_s_goes_with_its_worktree(
     let wk = w.working(crate::fixture::CLAUDE, "a").await;
     let its = w.data().worker_tmp("web-1-1");
     assert!(its.is_dir(), "a worker's session has one");
-    let line = w.host.ran.lock().unwrap().iter().find(|l| l.contains("terminal open")).cloned().unwrap();
+    let line = w
+        .host
+        .ran
+        .lock()
+        .unwrap()
+        .iter()
+        .find(|l| l.contains("terminal open") && l.contains("--title web#1"))
+        .cloned()
+        .unwrap();
     assert!(line.contains(&format!("TMPDIR='{}'", its.display())), "{line}");
     // A process killed in the middle of its run left one; its pid, this one's, says nothing of it.
     let dead = w.data().tmp().join(format!("{}-999999999", std::process::id()));

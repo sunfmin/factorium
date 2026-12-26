@@ -33,5 +33,6 @@ mod path;
 mod queue;
 mod stacked;
 mod stall;
+mod starting;
 mod tasks_window;
 mod work_dirs;

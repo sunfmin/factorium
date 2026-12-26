@@ -28,6 +28,7 @@ use serde_json::json;
 use crate::beside::{Task, Work};
 use crate::daemon::contained;
 use crate::heavy::{Beside, Job, OnEnded, Took, Turn};
+use crate::life::Starting;
 use crate::load::Load;
 use crate::{Answer, App, LineDir, Refusal, fail};
 
@@ -233,7 +234,8 @@ impl App {
             awake: Some(self.awake()),
             settings: settings.clone(),
         };
-        let idle = load.queue.idle(&workers, &at).is_ok();
+        // The worker being started keeps the host from idle, as one at work does.
+        let idle = !self.beside_any::<Box<Starting>>(|_| true) && load.queue.idle(&workers, &at).is_ok();
         // Due by what the base declared as last fetched: no fetch while none is due.
         let mut due = Vec::new();
         for c in checkouts.iter().filter(|c| !c.idle_off) {

@@ -1,10 +1,11 @@
-//! The tick's one start ([`App::start_one`]), by the start's verdicts
+//! The tick's step in the one start under way ([`App::start_one`]), by the start's verdicts
 //! ([`start::decide`]), and what the start reads ([`App::verdicts`]), which
 //! doctor reads alike.
 
 use std::collections::BTreeMap;
 
 use factorium_domain::daemon::{Daemons, daemon_id};
+use factorium_domain::issue::Issue;
 use factorium_domain::settings::{Setting, Settings, Time};
 use factorium_domain::start::Reading;
 use factorium_domain::start::{self, Kind, Reason, Until, Verdicts};
@@ -12,14 +13,16 @@ use factorium_domain::tracker::{self, WorkerRow};
 use factorium_domain::watch::{Found, NoteAdmission, Watch};
 use factorium_domain::when::minutes;
 use factum::Value;
-use serde_json::json;
 
+use crate::life::Starting;
 use crate::load::Load;
 use crate::{Answer, App};
 
 impl App {
-    /// One start, if the start's verdicts allow: the worker it started, or
-    /// what holds the host's start (noted for doctor); neither when none is.
+    /// What a tick does about starts, one at a time: takes up the one whose worktree is made
+    /// ([`App::take_up_start`]); else, none under way, begins the first the verdicts allow
+    /// ([`App::begin_start`]). So the next is judged on a host read after this one's session
+    /// opened. Answers the worker started, or what holds the host's start (noted for doctor).
     /// `live`: the live workers, which the order and the cap count.
     pub(crate) async fn start_one(
         &self,
@@ -27,26 +30,37 @@ impl App {
         settings: &Settings,
         live: &[WorkerRow],
     ) -> Answer<(Option<Value>, Option<String>)> {
-        let verdicts = self.verdicts(live, settings, &load.reading(), Until::Start).await?;
         let mut started = None;
-        let held = match verdicts.first_start() {
-            None => verdicts.unstarted().first().map(|r| (*r).clone()),
-            Some(v) => {
-                let (checkout, number, urgent) = (&v.ready.row.checkout, v.ready.row.number, v.ready.row.urgent);
-                match self.start_worker(checkout, number, settings).await {
-                    Ok(mut s) => {
-                        if urgent {
-                            s["urgent"] = json!({ "ahead_of": verdicts.ahead_of });
-                        }
-                        started = Some(s);
-                        // An urgent start halts the host from now, not from the next tick.
-                        self.note_halt().await?;
-                        None
+        let held = if let Some(s) = self.beside_collect::<Box<Starting>>(|_| true).pop() {
+            let issue = s.issue();
+            match Box::pin(self.take_up_start(*s, settings)).await {
+                Ok(s) => {
+                    started = Some(s);
+                    // An urgent start halts the host from now, not from the next tick.
+                    self.note_halt().await?;
+                    None
+                }
+                // A command claimed it before the start did: it starts on a later tick.
+                Err(r) if r.code == "claimed" => Some(Reason::claim(&issue, r.message)),
+                // A person's stop came before its take.
+                Err(r) if matches!(r.code.as_str(), "not_ready" | "ended") => None,
+                Err(r) => return Err(r),
+            }
+        } else if self.beside_any::<Box<Starting>>(|_| true) {
+            None
+        } else {
+            let verdicts = self.verdicts(live, settings, &load.reading(), Until::Start).await?;
+            match verdicts.first_start() {
+                None => verdicts.unstarted().first().map(|r| (*r).clone()),
+                Some(v) => {
+                    let row = &v.ready.row;
+                    let ahead_of = row.urgent.then(|| verdicts.ahead_of.clone());
+                    match self.begin_start(&row.checkout, row.number, settings, ahead_of).await {
+                        Ok(()) => None,
+                        // What the kit answers since it was read: it starts on a later tick.
+                        Err(r) if r.code == "no_harness" => Some(Reason::new(Kind::Kit, r.message)),
+                        Err(r) => return Err(r),
                     }
-                    // What the kit or a claim answers since it was read: it starts on a later tick.
-                    Err(r) if r.code == "no_harness" => Some(Reason::new(Kind::Kit, r.message)),
-                    Err(r) if r.code == "claimed" => Some(Reason::claim(&v.ready.issue(), r.message)),
-                    Err(r) => return Err(r),
                 }
             }
         };
@@ -135,18 +149,37 @@ impl App {
         Ok(start::by_window(&open))
     }
 
-    /// What the `workers` hold of each checkout ([`start::Live`]): how
-    /// many, and what their issues wait for.
+    /// What the `workers`, and those being started ([`App::starting`]), hold of each checkout
+    /// ([`start::Live`]): how many, and what their issues wait for.
     pub(crate) async fn live_on(&self, workers: &[WorkerRow]) -> Answer<start::Live> {
         let mut issues = Vec::new();
         for w in workers {
-            issues.push((w.checkout.as_str(), self.issue(&w.checkout, w.number).await?.waits));
+            issues.push(self.issue(&w.checkout, w.number).await?);
         }
-        Ok(start::Live::of(issues.iter().map(|(c, waits)| (*c, waits.as_slice()))))
+        issues.extend(self.starting(workers).await?.into_iter().map(|(i, _)| i));
+        Ok(start::Live::of(issues.iter().map(|i| (i.checkout.as_str(), i.waits.as_slice()))))
     }
 }
 
 impl App {
+    /// The `under_way` starts ([`App::starting`]) whose worktree is long in the making: nothing
+    /// times the backend, and no other start begins meanwhile.
+    pub(crate) fn start_findings(&self, under_way: &[(Issue, i64)], f: &mut Vec<Found>) {
+        for (i, since) in under_way {
+            let took = self.now() - since - self.slept_since(*since);
+            if took < start::LONG_START_MS {
+                continue;
+            }
+            let issue = format!("{}#{}", i.checkout, i.number);
+            f.push(Found::new(
+                format!("start:{issue}"),
+                format!("the start of {issue} has been making its worktree for {} min: no other starts", minutes(took)),
+                "look whether its `git fetch` or the backend's `worktree create` still works; end the one that hangs, \
+                 and the next tick frees the issue",
+            ));
+        }
+    }
+
     pub(crate) fn admission_finding(&self, w: &Watch, s: &Settings) -> Option<Found> {
         let (since, why) = w.held.as_ref()?;
         let held = factorium_domain::when::awake_since(*since, w.held_awake, self.now(), self.awake());
