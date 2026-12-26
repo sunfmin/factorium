@@ -8,7 +8,7 @@ use crate::fixture::WorkerCommands;
 use factorium_domain::issue::Author;
 use serde_json::{Value, json};
 
-use crate::fixture::{CLAUDE, Terminal, World, findings, id, keyed, refused, worker, worktree};
+use crate::fixture::{CLAUDE, Terminal, World, findings, id, keyed, refused, starts, worker, worktree};
 
 fn handle(wk: &Value) -> &str {
     wk["terminal"].as_str().unwrap()
@@ -46,6 +46,7 @@ async fn a_session_that_cannot_be_handed_its_brief_has_its_terminal_closed() {
     w.checkout("web").await;
     w.kit_of(&["codex=codex"]).await;
     w.app.issue_add("web", "t", "body", false, &[]).await.unwrap();
+    w.begun().await;
     w.host.programs.fault("send-refused", true);
     assert!(w.app.tick().await.is_err());
     let rows = w.app.workers(true).await.unwrap()["workers"].take();
@@ -56,7 +57,7 @@ async fn a_session_that_cannot_be_handed_its_brief_has_its_terminal_closed() {
     // Its next start fails too, and the backend will not close that terminal: the
     // refusal names the terminal left open.
     *w.host.programs.backend.refuse_close.lock().unwrap() = true;
-    let refused = format!("{:?}", w.app.tick().await.unwrap_err());
+    let refused = format!("{:?}", starts(&w.app).await.unwrap_err());
     let rows = w.app.workers(true).await.unwrap()["workers"].take();
     let open = rows.as_array().unwrap().iter().find(|r| r["closed"] == false).expect("one left open");
     assert!(refused.contains(&format!("its terminal {} is not closed", handle(open))), "{refused}");
@@ -74,6 +75,7 @@ async fn a_start_that_fails_after_its_session_opened_closes_it_and_frees_its_iss
         w.checkout("web").await;
         w.kit_of(&[kit]).await;
         w.app.issue_add("web", "t", "body", false, &[]).await.unwrap();
+        w.begun().await;
         w.disk_refuses(kind, true);
         assert!(w.app.tick().await.is_err(), "{kind}");
         let opened: Vec<(String, Terminal)> =

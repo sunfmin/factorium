@@ -42,7 +42,7 @@ async fn declares(w: &World, dir: &Path, toml: &str) {
 /// #1 of `web` done, its worker's change committed.
 async fn one_done(w: &World) {
     w.app.issue_add("web", "a", "body", false, &[]).await.unwrap();
-    w.tick_alone().await;
+    w.tick_starts().await;
     w.done(&worker(&w.app).await, "a", "x").await;
 }
 
@@ -146,7 +146,7 @@ async fn a_workers_worktree_is_commented_with_its_issue() {
     w.checkout("web").await;
     w.kit().await;
     w.app.issue_add("web", "a title", "body", false, &[]).await.unwrap();
-    w.tick_alone().await;
+    w.tick_starts().await;
     let path = crate::fixture::worktree(&worker(&w.app).await);
     let (name, comment) =
         w.host.programs.backend.made.lock().unwrap().get(&path).cloned().expect("the backend made it");
@@ -227,14 +227,14 @@ async fn a_file_unchanged_since_the_last_landing_keeps_its_mtime_in_the_next_one
     );
     w.land_by_hand("web", "factorium.toml", &format!("[gate]\nfast = {gate:?}\n"));
     w.app.issue_add("web", "a", "body", false, &[]).await.unwrap();
-    w.tick_alone().await;
+    w.tick_starts().await;
     w.lands("web", 1, "a").await;
     let first: Vec<String> = std::fs::read_to_string(&seen).unwrap().lines().map(str::to_string).collect();
     std::fs::remove_file(&seen).unwrap();
     // Past the mtimes' resolution: a file checked out anew would read as newer.
     tokio::time::sleep(std::time::Duration::from_millis(1100)).await;
     w.app.issue_add("web", "b", "body", false, &[]).await.unwrap();
-    w.tick_alone().await;
+    w.tick_starts().await;
     w.done(&w.worker_on("web", 2).await, "a", "changed").await;
     assert_eq!(w.tick().await.landed[0]["landed"], "web#2");
     let second: Vec<String> = std::fs::read_to_string(&seen).unwrap().lines().map(str::to_string).collect();
@@ -260,13 +260,13 @@ async fn a_step_that_reads_target_release_after_cargo_build_release_passes_in_a_
     let gate = r#"test -z "$CARGO_TARGET_DIR" && cargo build --release -q && ./target/release/web | grep -q built"#;
     w.land_by_hand("web", "factorium.toml", &format!("[gate]\nfast = '{gate}'\nfast_limit = 300\n"));
     w.app.issue_add("web", "a", "body", false, &[]).await.unwrap();
-    w.tick_alone().await;
+    w.tick_starts().await;
     w.lands("web", 1, "a").await;
     let kept = w.data().cache(factorium::LineDir::Landing, "web", 0).join("target/release/web");
     assert!(kept.is_file(), "the build is kept in the cache once the work dir goes");
     // The next landing's work dir has it back as its `target`.
     w.app.issue_add("web", "b", "body", false, &[]).await.unwrap();
-    w.tick_alone().await;
+    w.tick_starts().await;
     w.lands("web", 2, "b").await;
     assert!(kept.is_file());
 }
@@ -294,7 +294,7 @@ async fn a_checkout_whose_work_dir_cannot_be_made_stops_no_other_and_doctor_name
     w.tick_fetched().await;
     assert!(w.app.landing_motion(None).until_stacked().await);
     w.app.issue_add("api", "b", "body", false, &[]).await.unwrap();
-    let t = w.tick_alone().await;
+    let t = w.tick_starts().await;
     let line = t.line().expect("logged");
     assert!(line.contains(&no_path("landing-web")), "in the tick's record: {line}");
     assert_eq!(t.started.as_ref().map(|s| s["issue"].clone()), Some("api#2".into()), "{t:?}");
@@ -308,15 +308,24 @@ async fn a_checkout_whose_work_dir_cannot_be_made_stops_no_other_and_doctor_name
     assert_eq!(w.finding("failing:api").await, None);
 
     // While it is tried again beside the ticks, it stands.
-    w.tick_alone().await;
+    let mut t = w.tick_alone().await;
     assert!(w.finding("failing:web").await.is_some(), "it stands while the next try runs");
-    let t = w.until_landed().await;
+    if t.landed.is_empty() {
+        t = w.until_landed().await;
+    }
     assert_eq!(t.landed[0]["landed"], "api#1", "{:?}", t.landed);
 
     // It stands too beside a failure of api's own, each tick's: one of two ticks tries web again.
     w.done(&w.worker_on("api", 2).await, "b", "x").await;
     let (remote, away) = (w.dir.join("remotes/api.git"), w.dir.join("remotes/away.git"));
     std::fs::rename(&remote, &away).unwrap();
+    // api#2 may be stacked yet on what was fetched before.
+    w.until(async || {
+        w.app.landing_motion(None).until_stacked().await;
+        w.tick_fetched().await;
+        w.finding("failing:api").await.is_some()
+    })
+    .await;
     for _ in 0..2 {
         w.app.landing_motion(None).until_stacked().await;
         w.tick_fetched().await;
@@ -670,7 +679,7 @@ async fn a_landing_whose_path_a_leftover_takes_is_stacked_in_the_same_tick_at_an
     let w = World::new();
     let at = landed_once(&w).await;
     w.app.issue_add("web", "b", "body", false, &[]).await.unwrap();
-    w.tick_alone().await;
+    w.tick_starts().await;
     w.done(&w.worker_on("web", 2).await, "b", "x").await;
     // One git does not ignore: the sweep leaves it too.
     comes_back(&at, "notes.txt");

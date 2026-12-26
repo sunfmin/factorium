@@ -57,6 +57,7 @@ pub(crate) struct Pass {
 }
 
 /// A worker's branch, `factorium/<checkout>-<number>-<attempt>`.
+#[derive(Clone, PartialEq, Eq)]
 pub(crate) struct WorkerBranch {
     pub checkout: String,
     pub number: u64,
@@ -64,6 +65,24 @@ pub(crate) struct WorkerBranch {
 }
 
 impl WorkerBranch {
+    /// The worker of its attempt.
+    pub fn id(&self) -> uuid::Uuid {
+        worker_id(&self.checkout, self.number, self.attempt)
+    }
+
+    /// Its attempt, never recorded started, in the worktree `backend` made for it at `path`.
+    pub fn unstarted(&self, path: &Path, backend: &str) -> Started {
+        Started {
+            checkout: self.checkout.clone(),
+            number: self.number,
+            attempt: self.attempt,
+            worktree: path.to_string_lossy().into_owned(),
+            branch: self.name(),
+            backend: Some(backend.into()),
+            ..Started::default()
+        }
+    }
+
     /// What its worktree and session are named: `<checkout>-<number>-<attempt>`.
     pub fn worker(&self) -> String {
         format!("{}-{}-{}", self.checkout, self.number, self.attempt)
@@ -241,7 +260,14 @@ impl App {
         let Ok(trees) = git.worktrees() else { return Ok(()) };
         let Ok(free) = nested(&git, &c, path, &trees) else { return Ok(()) };
         self.release_nested(&git, free)?;
-        self.release_tree(git, st)
+        self.release_tree(git, st, Changes::Keep)
+    }
+
+    /// Frees the worktree made for an attempt whose session never opened, half written or whole:
+    /// nobody worked in it, so it goes whatever git says it lacks, with no look at the proving tip.
+    pub(crate) async fn release_unopened(&self, st: &Started) -> Answer<()> {
+        let c = self.checkout(&st.checkout).await?;
+        self.release_tree(self.host.git(&c.path), st, Changes::Discard)
     }
 
     /// The worktree `issue`'s last attempt kept, holding work that is
@@ -296,7 +322,7 @@ impl App {
     /// of an issue that is closed or this database does not hold, or not its
     /// last started attempt's (which may resume an older attempt's branch);
     /// none a worker not ended works in ([`App::worked_in`]), nor one being
-    /// removed beside the ticks ([`App::removing`]).
+    /// removed ([`App::removing`]) or made ([`App::making_tree`]) beside the ticks.
     async fn orphaned(&self, checkouts: &[Checkout], search: Search) -> Answer<Pass> {
         let mut pass = Pass::default();
         for c in checkouts {
@@ -308,7 +334,7 @@ impl App {
                 if matches!(&search, Search::At(at) if *at != real(path)) {
                     continue;
                 }
-                if self.removing(path) || self.worked_in(path).await? {
+                if self.removing(path) || self.making_tree(&w) || self.worked_in(path).await? {
                     continue;
                 }
                 let (number, attempt) = (w.number, w.attempt);
@@ -509,7 +535,7 @@ impl App {
                     let why = format!("{} changed since its work was committed: it is kept", st.worktree);
                     return Err(Refusal::new("changed_since", why));
                 }
-                self.release_tree(git, st)?;
+                self.release_tree(git, st, Changes::Keep)?;
             }
         }
         let open = self.issue(&st.checkout, st.number).await.is_ok_and(|i| i.status != Status::Closed);

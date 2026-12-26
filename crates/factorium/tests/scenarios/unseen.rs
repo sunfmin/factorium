@@ -245,10 +245,10 @@ async fn a_comment_made_while_its_worker_starts_is_never_lost() {
     // In its brief, it stands for no other.
     w.app.issue_comment("web", 1, "an earlier one").await.unwrap();
     let (db, host) = (w.db.clone(), w.host.clone());
-    // The worker's terminal alone: the watch's opens after it.
+    // The worker's terminal alone, once: the watch's opens too.
     let mut made = false;
-    w.host.programs.backend.on(BackendCall::Open, move |_: &str| {
-        if std::mem::replace(&mut made, true) {
+    w.host.programs.backend.on(BackendCall::Open, move |dir: &str| {
+        if !dir.contains("web-1-") || std::mem::replace(&mut made, true) {
             return;
         }
         let said =

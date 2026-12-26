@@ -539,11 +539,16 @@ impl App {
         self.beside_add(Work::Removing(Removing { dir: Some(idle.dir.clone()), trash: None, run }));
     }
 
-    /// Release a worker's worktree beside the ticks. Forget its branch only
-    /// after removal succeeds through the backend that opened it.
-    pub(crate) fn release_tree(&self, git: Git, st: &factorium_domain::worker::Started) -> Answer<()> {
+    /// Release a worker's worktree beside the ticks, its uncommitted `changes` with it or holding
+    /// it. Forget its branch only after removal succeeds through the backend that opened it.
+    pub(crate) fn release_tree(
+        &self,
+        git: Git,
+        st: &factorium_domain::worker::Started,
+        changes: Changes,
+    ) -> Answer<()> {
         let path = Path::new(&st.worktree);
-        let ending = self.dirs(factorium_host::opened_on(st.tree_backend())).aside(path, None, Changes::Keep);
+        let ending = self.dirs(factorium_host::opened_on(st.tree_backend())).aside(path, None, changes);
         let (at, branch) = (path.to_path_buf(), st.branch.clone());
         self.tree_ending(Some(path), ending, move || git.forget(&at, &branch)).map_err(fail("backend"))
     }

@@ -935,6 +935,16 @@ pub enum Claimant {
 pub struct Claim {
     pub by: Claimant,
     pub pid: u32,
+    /// When it was made (ms), as its command stamps it; none on one made before claims kept it.
+    #[serde(default)]
+    pub at: Option<i64>,
+}
+
+impl Claim {
+    /// `by`'s, in process `pid`.
+    pub fn of(by: Claimant, pid: u32) -> Claim {
+        Claim { by, pid, at: None }
+    }
 }
 
 impl std::fmt::Display for Claim {
@@ -956,7 +966,7 @@ on_issue!(TakeIssue, "issue.take", Taking, |s, p, now| match (s.status, s.worker
     (_, _, Some(c)) => no("claimed", c.to_string()),
     (Status::Ready, None, None) => Ok(vec![
         IssueEvent::IssueTaken { worker: p.worker },
-        IssueEvent::IssueClaimed { claim: Claim { by: Claimant::Start, pid: p.pid } },
+        IssueEvent::IssueClaimed { claim: Claim { at: Some(now.0), ..Claim::of(Claimant::Start, p.pid) } },
     ]),
     (_, Some(_), _) => no("taken", "a worker holds it already"),
     _ => no("not_ready", format!("it is {}", named(s.status))),
@@ -980,12 +990,12 @@ on_issue!(ClaimIssue, "issue.claim", Claiming, |s, p, now| match &s.claim {
             p.checkout, p.number, p.checkout, p.number
         ),
     ),
-    None => Ok(vec![IssueEvent::IssueClaimed { claim: p.claim.clone() }]),
+    None => Ok(vec![IssueEvent::IssueClaimed { claim: Claim { at: Some(now.0), ..p.claim.clone() } }]),
 });
 
-// Frees the claim, if `claim` holds it still.
+// Frees the claim, if `claim`'s holder and process hold it still.
 on_issue!(UnclaimIssue, "issue.unclaim", Claiming, |s, p, now| {
-    only(s.claim.as_ref() == Some(&p.claim), IssueEvent::IssueUnclaimed)
+    only(s.claim.as_ref().is_some_and(|c| (c.by, c.pid) == (p.claim.by, p.claim.pid)), IssueEvent::IssueUnclaimed)
 });
 
 on_issue!(ReleaseIssue, "issue.release", Take, |s, p, now| {

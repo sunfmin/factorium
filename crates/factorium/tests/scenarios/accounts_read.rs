@@ -76,7 +76,7 @@ async fn a_reading_that_hangs_or_fails_delays_no_tick_and_no_start_and_is_tried_
         books.hung = Some("claude-code".into());
         books.accounts.get_mut("codex").unwrap().engine_says = Some(("failed", FIX.into()));
     }
-    let t = bounded("the tick that starts the readings", w.tick_alone()).await;
+    let t = bounded("the tick that starts the readings", w.tick_starts()).await;
     bounded("a reading starting", starts).await.unwrap();
     assert!(t.started.is_some(), "a worker starts while a reading hangs: {t:?}");
     w.advance(61);

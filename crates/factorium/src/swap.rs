@@ -183,8 +183,9 @@ impl crate::App {
     }
 
     /// Whether the daemon drains for a swap held past `swap_hold_max` ([`Self::swap_now`]): it
-    /// starts no new work a restart waits for (a line move, the upgrade, a send, a listing of
-    /// the owner's chat), and lets what runs end.
+    /// starts no new work a restart waits for (a line move, the upgrade, a send, a listing of the
+    /// owner's chat), and lets what runs end. A worker's start still begins: the tick that takes one
+    /// up begins no other, so none holds the swap past one start.
     pub(crate) fn draining(&self) -> bool {
         self.memory.lock().unwrap().swap.draining
     }
