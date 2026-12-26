@@ -462,8 +462,24 @@ impl App {
         let blocked = self.blockers(&issue).await?.iter().any(|w| w.met.is_none());
         let ran = matches!(sight, Sight::Down(_))
             && (self.outbox(&live.session).await?.arrived(&Sender::Brief) || self.turn(&live.session).is_some());
-        let seen =
-            Observation { worker, sight, load, quiet, heavy, blocked, background, ran, evidence, settings: s.clone() };
+        let slept_since_closed = match sight {
+            Sight::Closed(Some(at)) => self.slept_since(at),
+            _ => 0,
+        };
+        let seen = Observation {
+            worker,
+            sight,
+            load,
+            quiet,
+            heavy,
+            blocked,
+            background,
+            ran,
+            evidence,
+            settings: s.clone(),
+            awake: Some(self.awake()),
+            slept_since_closed,
+        };
         match Verdict::of(&self.decide::<Observe>(seen).await?) {
             Verdict::Fine => Ok(None),
             Verdict::Waits { why, hot } => {
@@ -495,7 +511,7 @@ impl App {
     }
 
     async fn end_reader(&self, worker: Uuid, live: &Live, reader: &ReaderEnded, bound: i64) -> Answer<Option<Value>> {
-        let ReaderEnded { pid, command, shell, at } = reader;
+        let ReaderEnded { pid, command, shell, at, .. } = reader;
         let waits = |p: &factorium_host::Proc| {
             p.pid == *pid && p.stdin_open && p.elapsed_s as i64 * 1000 >= bound && reads_stdin(&p.command)
         };

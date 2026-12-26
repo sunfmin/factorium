@@ -32,7 +32,7 @@ pub use procs::Proc;
 pub use reading::Reading;
 pub use shell::{Launchctl, MERGED_ONTO, PLACE, Priority, Programs, Ran, Said, SessionRan, System, end, end_left, run};
 pub use tmp::{Scratch, TMPDIR};
-pub use tools::{Lightbox, Memguard, Rolesmith, Slimfit, Unread};
+pub use tools::{Lightbox, Memguard, Pmset, Rolesmith, Slimfit, Unread};
 
 /// Whether another holds an exclusive `flock` on `path`. A shared lock is tried
 /// and let go at once, never taken over a holder; a file not there is not held.
@@ -105,6 +105,11 @@ impl dyn Host + '_ {
     /// The host's memory guard's kills, as its log keeps them.
     pub fn memguard(&self) -> Memguard<'_> {
         Memguard(self.programs())
+    }
+
+    /// The host's power source, as `pmset` reads it on macOS.
+    pub fn pmset(&self) -> Pmset<'_> {
+        Pmset(self.programs())
     }
 
     /// The engine accounts' one home.

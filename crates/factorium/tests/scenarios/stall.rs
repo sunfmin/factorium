@@ -580,7 +580,8 @@ async fn check_snapshots(w: &World) {
 /// stall bound of 10, the heavy queue, under rules 0.2.0, holding `entries`.
 fn landing_beside(entries: Vec<Entry>) -> Vec<String> {
     let queue = Queue { entries, rules: "0.2.0".into(), ..Queue::default() };
-    let stalls = Stalls { queue: &queue, settings: &Default::default(), now: 11 * 60_000, swap: None };
+    let stalls =
+        Stalls { queue: &queue, settings: &Default::default(), now: 11 * 60_000, awake: 11 * 60_000, swap: None };
     let landing = stalls.landing("w", &IssueRef::new("web", 2), 0, None, None);
     stalls.queue().into_iter().chain(landing).map(|f| f.key).collect()
 }
@@ -622,7 +623,13 @@ fn a_landing_whose_fast_gate_waits_behind_what_runs_is_no_stall() {
 fn a_landing_left_unstacked_while_the_daemon_drains_for_a_swap_names_the_swap_and_starts_no_round() {
     let queue = Queue { rules: "0.2.0".into(), ..Queue::default() };
     let swap = held_swap("the landing gate of hoist#3", false);
-    let stalls = Stalls { queue: &queue, settings: &Default::default(), now: 16 * 60_000, swap: Some(&swap) };
+    let stalls = Stalls {
+        queue: &queue,
+        settings: &Default::default(),
+        now: 16 * 60_000,
+        awake: 16 * 60_000,
+        swap: Some(&swap),
+    };
     let found = stalls.landing("w", &IssueRef::new("web", 2), 0, None, None).expect("it waited 16 min");
     assert_eq!(found.key, "landing:w");
     assert!(found.quiet, "no round: the tick works, {}", found.what);
@@ -638,7 +645,7 @@ fn a_landing_left_unstacked_while_the_daemon_drains_for_a_swap_names_the_swap_an
 
 /// A swap to 0.1.347 held since 0 by `by`, a cut or not.
 fn held_swap(by: &str, cut: bool) -> HeldSwap {
-    HeldSwap { runs: "0.1.345".into(), links: "0.1.347".into(), since: 0, by: vec![by.into()], cut }
+    HeldSwap { runs: "0.1.345".into(), links: "0.1.347".into(), since: 0, since_awake: None, by: vec![by.into()], cut }
 }
 
 /// Seen 2026-12-23: a landing gate held a swap 74 min, and two promotions the drain did not start
@@ -654,7 +661,8 @@ fn an_overdue_promotion_or_cut_names_the_swap_the_daemon_drains_for_and_starts_n
     let uncut = (Line { uncut: landing(), ..Line::default() }, day + 1, "uncut:web");
     for (line, now, key) in [unpromoted, uncut] {
         let found = |swap: Option<&HeldSwap>| {
-            let stalls = Stalls { queue: &queue, settings: &Default::default(), now: now * 60_000, swap };
+            let stalls =
+                Stalls { queue: &queue, settings: &Default::default(), now: now * 60_000, awake: now * 60_000, swap };
             let mut found = Vec::new();
             stalls.moves("web", &line, true, false, &[], &mut found);
             assert_eq!(found.len(), 1, "{key}");
@@ -688,7 +696,8 @@ fn a_stalled_queue_names_why_its_first_is_held_when_a_why_was_kept() {
     let what = |why: &str| {
         let held = vec![HeldFrom { at: 0, kind: Held::Cpu, why: why.into() }];
         let queue = Queue { entries: vec![Entry { held, ..Entry::default() }], ..Queue::default() };
-        let stalls = Stalls { queue: &queue, settings: &Default::default(), now: 11 * 60_000, swap: None };
+        let stalls =
+            Stalls { queue: &queue, settings: &Default::default(), now: 11 * 60_000, awake: 11 * 60_000, swap: None };
         stalls.queue().expect("nothing runs for 11 min").what
     };
     let held = what("cpu: 99% busy");
@@ -702,7 +711,8 @@ fn a_stalled_queue_names_why_its_first_is_held_when_a_why_was_kept() {
 fn an_overdue_promotion_names_the_queues_oldest_and_how_long_it_has_waited() {
     let waiting = Entry { queued_at: 17 * 60_000, ..gate("api", Kind::Fast, None) };
     let queue = Queue { entries: vec![waiting], rules: "0.2.0".into(), ..Queue::default() };
-    let stalls = Stalls { queue: &queue, settings: &Default::default(), now: 90 * 60_000, swap: None };
+    let stalls =
+        Stalls { queue: &queue, settings: &Default::default(), now: 90 * 60_000, awake: 90 * 60_000, swap: None };
     let landed = Landing { number: 2, commit: "a".into(), at: 0 };
     let mut found = Vec::new();
     stalls.moves("web", &Line { unpromoted: vec![landed], ..Line::default() }, false, false, &[], &mut found);
@@ -747,7 +757,8 @@ fn an_overdue_cut_queued_and_held_by_room_opens_no_finding_until_the_stall_bound
     let line = Line { uncut: vec![promoted], ..Line::default() };
     let found = |entries: Vec<Entry>, now: i64| {
         let queue = Queue { entries, rules: "0.2.0".into(), ..Queue::default() };
-        let stalls = Stalls { queue: &queue, settings: &Default::default(), now: now * 60_000, swap: None };
+        let stalls =
+            Stalls { queue: &queue, settings: &Default::default(), now: now * 60_000, awake: now * 60_000, swap: None };
         let mut found = Vec::new();
         stalls.moves("web", &line, true, false, &[], &mut found);
         found.into_iter().map(|f| (f.key, f.what)).collect::<Vec<_>>()
@@ -833,7 +844,8 @@ fn an_overdue_landing_is_no_finding_until_a_tick_had_time_since_the_promotion_be
     let mut line = Line::default();
     let found = |line: &Line, now: i64| {
         let queue = Queue::default();
-        let stalls = Stalls { queue: &queue, settings: &Default::default(), now: now * min, swap: None };
+        let stalls =
+            Stalls { queue: &queue, settings: &Default::default(), now: now * min, awake: now * min, swap: None };
         let mut found = Vec::new();
         stalls.moves("web", line, true, false, &[], &mut found);
         found.into_iter().map(|f| (f.key, f.what)).collect::<Vec<_>>()
@@ -872,7 +884,8 @@ fn a_promotion_that_makes_a_cut_owed_gives_ticks_the_stall_bound_before_uncut_op
     let mut line = Line::default();
     let keys = |line: &Line, now: i64| {
         let queue = Queue::default();
-        let stalls = Stalls { queue: &queue, settings: &Default::default(), now: now * min, swap: None };
+        let stalls =
+            Stalls { queue: &queue, settings: &Default::default(), now: now * min, awake: now * min, swap: None };
         let mut found = Vec::new();
         stalls.moves("web", line, true, false, &[], &mut found);
         found.into_iter().map(|f| f.key).collect::<Vec<_>>()

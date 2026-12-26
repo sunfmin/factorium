@@ -70,12 +70,12 @@ impl App {
         }
         let roots = queue.running().filter_map(|e| Some((e.ask.asker.worker()?, e.ask.pid))).collect();
         if let Some(procs) = self.host.processes_now() {
-            return Some(Processes { at: self.now(), roots, procs });
+            return Some(Processes { at: self.awake(), roots, procs });
         }
         let host = self.host.clone();
         self.beside_add(Work::Processes(Scan(Task::blocking(move || {
             let procs = host.processes();
-            Processes { at: host.clock().now(), roots, procs }
+            Processes { at: host.clock().awake(), roots, procs }
         }))));
         ended?.0.result().await.ok()
     }
@@ -120,13 +120,25 @@ impl Processes {
     /// as `stills` says: an entry of its own waiting, or started
     /// within `hold` ms and alive, keeps it from being silent: one waiting
     /// for a resource is waiting, not silent.
-    pub(crate) fn worker(&self, worker: Uuid, host: &Load, now: i64, hold: i64, stills: &health::Stills) -> Share<'_> {
+    pub(crate) fn worker(
+        &self,
+        worker: Uuid,
+        host: &Load,
+        now: i64,
+        awake: i64,
+        hold: i64,
+        stills: &health::Stills,
+    ) -> Share<'_> {
         let mine = |e: &Entry| e.ask.asker.worker() == Some(worker);
         let (held, tag) = (self.granted(worker), Some(worker.to_string()));
         let procs: Vec<_> = self.procs.iter().filter(|p| p.worker == tag && !held.contains(&p.pid)).collect();
         let cpu = procs.iter().map(|p| p.cpu).sum::<f64>();
         let load = health::Load::of(cpu, procs.iter().map(|p| p.rss_kib).sum(), procs.len() as u64, host.cores);
-        let live = |e: &Entry| host.alive(e.ask.pid) && e.started_at.is_none_or(|t| now - t <= hold);
+        let live = |e: &Entry| {
+            host.alive(e.ask.pid)
+                && e.started_at
+                    .is_none_or(|t| factorium_domain::when::awake_since(t, e.started_awake, now, awake) <= hold)
+        };
         let background = background(&self.procs, &tag, &held)
             .into_iter()
             .map(|p| health::Background {

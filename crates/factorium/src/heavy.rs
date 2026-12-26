@@ -708,7 +708,8 @@ impl App {
             cost,
             short,
         };
-        self.submit::<EnqueueHeavy>(Enqueue { ask, keep: settings.ms(Time::HeavyKeep) }).await?;
+        self.submit::<EnqueueHeavy>(Enqueue { ask, keep: settings.ms(Time::HeavyKeep), awake: Some(self.awake()) })
+            .await?;
         let (at, rules) = (self.queue_reading(settings), self.rules.clone());
         // Held, the ask records only a change of the kind of reason it waits for.
         let events = self.decide::<StartHeavy>(Begin { id, at, rules }).await?;
@@ -724,8 +725,8 @@ impl App {
     /// The host's reading as the queue is asked with it, under `settings`.
     fn queue_reading(&self, settings: Settings) -> Reading {
         // Stamped before the host is read: a start after it is not in it.
-        let at = self.now();
-        Reading { host: crate::load::Load::queue(&*self.host), at, settings }
+        let (at, awake) = (self.now(), Some(self.awake()));
+        Reading { host: crate::load::Load::queue(&*self.host), at, awake, settings }
     }
 
     /// Runs the started `id`'s steps, noting the session each runs in, and
@@ -814,7 +815,7 @@ impl App {
         let seen = factorium_domain::heavy::Seen { queue, holders_gone, given_back_ended };
         seen.halt(f);
         let mut resources = Vec::new();
-        seen.resources(s, self.now(), &mut resources);
+        seen.resources(s, self.now(), self.awake(), &mut resources);
         Ok(resources)
     }
 

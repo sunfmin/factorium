@@ -80,6 +80,7 @@ registry! {
     lark: Mutex<lark::FakeLark>, "lark.rs", LARK_FAULTS => "lark-cli";
     lightbox: Mutex<lightbox::FakeLightbox>, "lightbox.rs", LIGHTBOX_FAULTS => "lightbox";
     log: Mutex<log::FakeLog>, "log.rs", LOG_FAULTS => "log";
+    pmset: Mutex<pmset::FakePmset>, "pmset.rs", PMSET_FAULTS => "pmset";
 }
 
 /// The value after `--name` in `args`.

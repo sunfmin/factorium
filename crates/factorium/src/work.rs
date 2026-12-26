@@ -241,7 +241,8 @@ impl App {
     /// from now, held to two hours. Kept on its issue, as its comment.
     pub async fn worker_waiting(&self, worker: Uuid, why: &str, for_ms: i64) -> Answer {
         let st = self.live(worker, Want::Working).await?.started;
-        self.submit::<w::DeclareWait>(w::Declare { worker, why: why.into(), for_ms }).await?;
+        let awake = Some(self.awake());
+        self.submit::<w::DeclareWait>(w::Declare { worker, why: why.into(), for_ms, awake }).await?;
         let wk = self.state::<Workers>(worker).await?;
         let d = wk.wait.declared().expect("a wait just declared");
         let mins = factorium_domain::when::minutes(d.until - d.at);

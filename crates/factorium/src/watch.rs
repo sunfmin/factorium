@@ -30,11 +30,12 @@ impl App {
     async fn ensure_watch(&self, before: &watch::Watch, settings: &Settings) -> Answer<Option<String>> {
         if let Some((st, s)) = before.session.as_ref().and_then(|st| Some((st, self.watch_session(st)?))) {
             let sight = self.see(&s, None);
-            let now = self.now();
-            let fell = matches!(sight, Some(Sight::Down(_))) && now - st.at > UP_BOUND_MS;
+            let (now, awake) = (self.now(), self.awake());
+            let session_awake = factorium_domain::when::awake_since(st.at, st.awake_at, now, awake);
+            let fell = matches!(sight, Some(Sight::Down(_))) && session_awake > UP_BOUND_MS;
             let (again, rounds_max) = (settings.ms(Time::RoundAgain), settings.get(Setting::RoundsMax) as u32);
-            let unheard = (before.unheard_since(again, rounds_max))
-                .is_some_and(|t| now - t > UNHEARD_BOUND_MS && now - st.at > UNHEARD_BOUND_MS);
+            let unheard = (before.unheard_awake_ms(now, awake, again, rounds_max))
+                .is_some_and(|w| w > UNHEARD_BOUND_MS && session_awake > UNHEARD_BOUND_MS);
             match sight {
                 Some(Sight::Gone) => {}
                 // Briefed with rules this binary does not hold: between
@@ -66,6 +67,7 @@ impl App {
             rules,
             backend: Some(backend),
             at: 0,
+            awake_at: Some(self.awake()),
         })
         .await?;
         let started = self.state::<Watches>(watch_id()).await?;
@@ -97,7 +99,8 @@ impl App {
         let (bound, again) = (settings.ms(Time::RoundBound), settings.ms(Time::RoundAgain));
         let rounds_max = settings.get(Setting::RoundsMax) as u32;
         let findings = found.len();
-        self.submit::<LookNow>(Look { found, bound, again, rounds_max, ready, running }).await?;
+        let awake = Some(self.awake());
+        self.submit::<LookNow>(Look { found, bound, again, rounds_max, ready, running, awake }).await?;
         let after = self.state::<Watches>(watch_id()).await?;
         // The running round, passed once to each watch session, when it can take it.
         if let (Some(r), Some(s)) = (&after.round, &session)
@@ -167,7 +170,8 @@ impl App {
     /// `factorium watch report`: ends the round with what the watch found
     /// and did; `human` is what only the owner can do.
     pub async fn watch_report(&self, text: &str, human: Option<&str>) -> Answer {
-        self.submit::<FileReport>(Filed { text: text.into(), human: human.map(Into::into) }).await?;
+        let awake = Some(self.awake());
+        self.submit::<FileReport>(Filed { text: text.into(), human: human.map(Into::into), awake }).await?;
         let s = self.state::<Watches>(watch_id()).await?;
         Ok(json!({ "reported": s.reports.last() }))
     }

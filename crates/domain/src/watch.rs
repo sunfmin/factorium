@@ -24,6 +24,8 @@ pub struct Episode {
     pub what: String,
     pub fix: String,
     pub opened_at: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub opened_awake: Option<i64>,
     /// The round it started, if any.
     pub round: Option<u64>,
     /// What was said about it since it opened: comments on a waiting
@@ -46,6 +48,8 @@ pub struct Episode {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct RoundEnd {
     pub at: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub awake_at: Option<i64>,
     pub report: Option<String>,
 }
 
@@ -59,6 +63,19 @@ impl Watch {
         }
         let due = self.episodes.values().filter_map(|e| e.due_at(again, rounds_max)).min()?;
         Some(due.max(self.last_round.as_ref().and_then(|r| r.ended).unwrap_or(0)))
+    }
+
+    /// How long (awake ms) a round has been due with none started at `(now, awake)`;
+    /// `None` when no round is due or one is running.
+    pub fn unheard_awake_ms(&self, now: i64, awake: i64, again: i64, rounds_max: u32) -> Option<i64> {
+        if self.round.is_some() {
+            return None;
+        }
+        let waited = self.episodes.values().filter_map(|e| e.due_awake_ms(now, awake, again, rounds_max)).max()?;
+        match self.last_round.as_ref().and_then(|r| Some((r.ended?, r.ended_awake))) {
+            Some((ended, ended_awake)) => Some(waited.min(crate::when::awake_since(ended, ended_awake, now, awake))),
+            None => Some(waited),
+        }
     }
 
     /// The episodes whose rounds are spent, none running: still standing,
@@ -82,9 +99,28 @@ impl Episode {
         if self.owner { rounds_max.min(1) } else { rounds_max }
     }
 
-    /// It is due a round now ([`Episode::due_at`]).
-    fn due(&self, now: i64, again: i64, rounds_max: u32) -> bool {
-        self.due_at(again, rounds_max).is_some_and(|t| now >= t)
+    /// It is due a round now (judged by awake time when `awake` is given).
+    fn due(&self, now: i64, awake: Option<i64>, again: i64, rounds_max: u32) -> bool {
+        match awake {
+            Some(a) => self.due_awake_ms(now, a, again, rounds_max).is_some(),
+            None => self.due_at(again, rounds_max).is_some_and(|t| now >= t),
+        }
+    }
+
+    /// How long (awake ms) this episode has been due a round at `(now, awake)`;
+    /// `None` when not due yet, quiet, running, or rounds spent.
+    fn due_awake_ms(&self, now: i64, awake: i64, again: i64, rounds_max: u32) -> Option<i64> {
+        match &self.ended {
+            _ if self.quiet => None,
+            _ if self.round.is_none() => {
+                Some(crate::when::awake_since(self.opened_at, self.opened_awake, now, awake).max(0))
+            }
+            Some(e) if self.rounds < self.max(rounds_max) => {
+                let since_end = crate::when::awake_since(e.at, e.awake_at, now, awake);
+                (since_end >= again).then_some(since_end - again)
+            }
+            _ => None,
+        }
     }
 
     /// Since when (ms) it is due a round: since it opened, none started
@@ -113,9 +149,13 @@ pub struct Round {
     pub n: u64,
     pub episode: String,
     pub at: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub awake_at: Option<i64>,
     /// When it ended (ms): reported, or past its bound; `None`: it runs.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ended: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ended_awake: Option<i64>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -126,6 +166,8 @@ pub struct Report {
     /// What only the owner can do: spend money, mostly.
     pub human: Option<String>,
     pub at: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub awake_at: Option<i64>,
 }
 
 /// An owner-only finding whose round was reported: remembered by key until
@@ -155,6 +197,9 @@ pub struct Watch {
     pub last_look: i64,
     /// Admission held since then, for this reason.
     pub held: Option<(i64, String)>,
+    /// Awake clock ms when admission became held; `None` for holds recorded before awake tracking.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub held_awake: Option<i64>,
     /// The kind of `held`'s reason; none for one noted before kinds were kept.
     pub held_kind: Option<crate::start::Kind>,
     /// The report whose owner's part the owner has seen.
@@ -233,6 +278,8 @@ pub enum WatchEvent {
         #[serde(flatten)]
         found: Found,
         at: i64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        awake_at: Option<i64>,
     },
     /// What was said about an open episode, all of it.
     EpisodeHeard {
@@ -258,10 +305,14 @@ pub enum WatchEvent {
         n: u64,
         episode: String,
         at: i64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        awake_at: Option<i64>,
     },
     RoundEnded {
         n: u64,
         why: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        awake_at: Option<i64>,
     },
     /// Written before the outbox (#47), which now records what reached
     /// each watch session; read and ignored.
@@ -276,6 +327,8 @@ pub enum WatchEvent {
         /// None in one kept before kinds were.
         #[serde(default)]
         kind: Option<crate::start::Kind>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        awake_at: Option<i64>,
     },
     AdmissionOpen,
     HumanSeen {
@@ -287,12 +340,12 @@ pub enum WatchEvent {
     },
 }
 
-/// The running round ended at `at` (ms): it is the last round now.
+/// The running round ended at `(at, awake_at)`: it is the last round now.
 /// Answers its episode; `None`: none ran.
-fn end_round(s: &mut Watch, at: i64) -> Option<String> {
+fn end_round(s: &mut Watch, at: i64, awake_at: Option<i64>) -> Option<String> {
     let r = s.round.take()?;
     let episode = r.episode.clone();
-    s.last_round = Some(Round { ended: Some(at), ..r });
+    s.last_round = Some(Round { ended: Some(at), ended_awake: awake_at, ..r });
     Some(episode)
 }
 
@@ -331,10 +384,19 @@ impl Aggregate for Watches {
                 s.down = Some(Down { since: s.down.as_ref().map_or(at, |d| d.since), why })
             }
             WatchEvent::WatchUp => s.down = None,
-            WatchEvent::EpisodeOpened { found, at } => {
+            WatchEvent::EpisodeOpened { found, at, awake_at } => {
                 let prev = s.reported_owner(&found).cloned();
                 let Found { key, what, fix, heard, quiet, owner } = found;
-                let mut e = Episode { what, fix, opened_at: at, heard, quiet, owner, ..Episode::default() };
+                let mut e = Episode {
+                    what,
+                    fix,
+                    opened_at: at,
+                    opened_awake: awake_at,
+                    heard,
+                    quiet,
+                    owner,
+                    ..Episode::default()
+                };
                 if let Some(prev) = prev {
                     (e.round, e.rounds, e.ended) = (Some(prev.round), 1, Some(prev.ended));
                 }
@@ -362,29 +424,31 @@ impl Aggregate for Watches {
                     e.quiet = quiet;
                 }
             }
-            WatchEvent::RoundStarted { n, episode, at } => {
+            WatchEvent::RoundStarted { n, episode, at, awake_at } => {
                 if let Some(e) = s.episodes.get_mut(&episode) {
                     (e.round, e.rounds) = (Some(n), e.rounds + 1);
                 }
                 s.rounds = n;
-                s.round = Some(Round { n, episode, at, ended: None });
+                s.round = Some(Round { n, episode, at, awake_at, ended: None, ended_awake: None });
             }
-            WatchEvent::RoundEnded { .. } => {
+            WatchEvent::RoundEnded { awake_at, .. } => {
                 s.closed_owner_round = None;
-                if let Some(episode) = end_round(s, s.last_look)
+                if let Some(episode) = end_round(s, s.last_look, awake_at)
                     && let Some(e) = s.episodes.get_mut(&episode)
                 {
-                    e.ended = Some(RoundEnd { at: s.last_look, report: None });
+                    e.ended = Some(RoundEnd { at: s.last_look, awake_at, report: None });
                 }
             }
-            WatchEvent::AdmissionHeld { why, at, kind } => (s.held, s.held_kind) = (Some((at, why)), kind),
-            WatchEvent::AdmissionOpen => (s.held, s.held_kind) = (None, None),
+            WatchEvent::AdmissionHeld { why, at, kind, awake_at } => {
+                (s.held, s.held_kind, s.held_awake) = (Some((at, why)), kind, awake_at)
+            }
+            WatchEvent::AdmissionOpen => (s.held, s.held_kind, s.held_awake) = (None, None, None),
             WatchEvent::HumanSeen { round } => s.seen = round,
             WatchEvent::DecidedRead { at } => s.decided_read = at,
             WatchEvent::Reported(r) => {
-                end_round(s, r.at);
+                end_round(s, r.at, r.awake_at);
                 let closed = s.closed_owner_round.take().filter(|(k, _, _)| *k == r.episode);
-                let ended = RoundEnd { at: r.at, report: Some(r.text.clone()) };
+                let ended = RoundEnd { at: r.at, awake_at: r.awake_at, report: Some(r.text.clone()) };
                 let owner_words = match s.episodes.get_mut(&r.episode) {
                     Some(e) => {
                         if e.round.is_none() {
@@ -424,6 +488,9 @@ pub struct Started {
     /// When it started (ms), as the command records it; 0: before starts were timed.
     #[serde(default)]
     pub at: i64,
+    /// Awake clock ms when it started; `None` for sessions started before awake tracking.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub awake_at: Option<i64>,
 }
 
 command!(StartWatch, "watch.start", Watches, Started, |_p| watch_id(), |s, p, now| {
@@ -490,6 +557,9 @@ pub struct Look {
     /// Whether its session runs at all.
     #[serde(default)]
     pub running: Running,
+    /// Awake clock ms at this look; `None` falls back to wall-clock `now`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub awake: Option<i64>,
 }
 
 // A look: the watch not running is noted since the look that first found it
@@ -512,7 +582,7 @@ command!(LookNow, "watch.look", Watches, Look, |_p| watch_id(), |s, p, now| {
     }
     for f in &p.found {
         match s.episodes.get(&f.key) {
-            None => ev.push(WatchEvent::EpisodeOpened { found: f.clone(), at: now.0 }),
+            None => ev.push(WatchEvent::EpisodeOpened { found: f.clone(), at: now.0, awake_at: p.awake }),
             Some(e) => {
                 if e.heard != f.heard {
                     ev.push(WatchEvent::EpisodeHeard { key: f.key.clone(), heard: f.heard.clone() });
@@ -527,15 +597,15 @@ command!(LookNow, "watch.look", Watches, Look, |_p| watch_id(), |s, p, now| {
     for k in &gone {
         ev.push(WatchEvent::EpisodeClosed { key: (*k).clone() });
     }
-    let timed_out = s.round.as_ref().filter(|r| now.0 - r.at > p.bound);
+    let timed_out = s.round.as_ref().filter(|r| crate::when::awake_elapsed(r.at, r.awake_at, now.0, p.awake) > p.bound);
     if let Some(r) = timed_out {
-        ev.push(WatchEvent::RoundEnded { n: r.n, why: "past its bound".into() });
+        ev.push(WatchEvent::RoundEnded { n: r.n, why: "past its bound".into(), awake_at: p.awake });
     }
     let mut rounded = s.round.as_ref().filter(|_| timed_out.is_none()).map(|r| r.episode.clone());
     if rounded.is_none() && p.ready {
         let ended = timed_out.map(|r| &r.episode);
         let next = (s.episodes.iter())
-            .filter(|(k, e)| e.due(now.0, p.again, p.rounds_max) && !gone.contains(k) && ended != Some(*k))
+            .filter(|(k, e)| e.due(now.0, p.awake, p.again, p.rounds_max) && !gone.contains(k) && ended != Some(*k))
             .min_by_key(|(_, e)| (e.round.is_some(), e.ended.as_ref().map_or(e.opened_at, |d| d.at)))
             .map(|(k, _)| k.clone())
             .or_else(|| {
@@ -545,7 +615,12 @@ command!(LookNow, "watch.look", Watches, Look, |_p| watch_id(), |s, p, now| {
                     .map(|f| f.key.clone())
             });
         if let Some(episode) = &next {
-            ev.push(WatchEvent::RoundStarted { n: s.rounds + 1, episode: episode.clone(), at: now.0 });
+            ev.push(WatchEvent::RoundStarted {
+                n: s.rounds + 1,
+                episode: episode.clone(),
+                at: now.0,
+                awake_at: p.awake,
+            });
         }
         rounded = next;
     }
@@ -563,6 +638,8 @@ command!(LookNow, "watch.look", Watches, Look, |_p| watch_id(), |s, p, now| {
 pub struct Filed {
     pub text: String,
     pub human: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub awake: Option<i64>,
 }
 
 command!(FileReport, "watch.report", Watches, Filed, |_p| watch_id(), |s, p, now| {
@@ -576,14 +653,24 @@ command!(FileReport, "watch.report", Watches, Filed, |_p| watch_id(), |s, p, now
         text: p.text.clone(),
         human: p.human.clone().filter(|h| !h.trim().is_empty()),
         at: now.0,
+        awake_at: p.awake,
     })])
 });
 
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct Admission {
+    pub reason: Option<crate::start::Reason>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub awake: Option<i64>,
+}
+
 // Admission's state: held for one kind of reason stays held since it began; `None`: nothing holds it.
-command!(NoteAdmission, "watch.admission", Watches, Option<crate::start::Reason>, |_p| watch_id(), |s, p, now| {
-    Ok(match (p, &s.held) {
+command!(NoteAdmission, "watch.admission", Watches, Admission, |_p| watch_id(), |s, p, now| {
+    Ok(match (&p.reason, &s.held) {
         (Some(w), Some(_)) if Some(w.kind) == s.held_kind => Vec::new(),
-        (Some(w), _) => vec![WatchEvent::AdmissionHeld { why: w.why.clone(), at: now.0, kind: Some(w.kind) }],
+        (Some(w), _) => {
+            vec![WatchEvent::AdmissionHeld { why: w.why.clone(), at: now.0, kind: Some(w.kind), awake_at: p.awake }]
+        }
         (None, Some(_)) => vec![WatchEvent::AdmissionOpen],
         (None, None) => Vec::new(),
     })

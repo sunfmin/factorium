@@ -1043,6 +1043,7 @@ pub struct Stalls<'a> {
     pub queue: &'a Queue,
     pub settings: &'a Settings,
     pub now: i64,
+    pub awake: i64,
     /// The swap the daemon holds back, draining for it or not yet: each finding asks it whether
     /// it holds what the finding is of ([`HeldSwap::drains`], [`HeldSwap::holds_landings`]).
     pub swap: Option<&'a HeldSwap>,
@@ -1063,7 +1064,7 @@ fn after_swap(does: &str) -> String {
 impl Stalls<'_> {
     /// The swap whose drain holds the landings unstacked.
     pub fn holds_landings(&self) -> Option<&HeldSwap> {
-        self.swap.filter(|h| h.holds_landings(self.now, self.settings))
+        self.swap.filter(|h| h.holds_landings(self.now, self.awake, self.settings))
     }
 
     /// The heavy queue starts nothing, or its oldest entry waited past the hold bound too.
@@ -1071,7 +1072,7 @@ impl Stalls<'_> {
         let (q, s, now) = (self.queue, self.settings, self.now);
         let stall = s.ms(Time::StallBound);
         let e = q.oldest(now)?;
-        let waited = now - e.queued_at;
+        let waited = crate::when::awake_since(e.queued_at, e.queued_awake, now, self.awake);
         let idle = q.running().next().is_none();
         if (idle && waited > stall) || waited > s.ms(Time::HoldBound) + stall {
             let running: Vec<String> = q.running().map(Entry::named).collect();
@@ -1125,7 +1126,7 @@ impl Stalls<'_> {
                 format!(
                     "{checkout}#{number} has waited {} min to land and is not stacked while {}",
                     minutes(now - since),
-                    swap.draining(now)
+                    swap.draining(now, self.awake)
                 ),
                 after_swap("stacks"),
             ));
@@ -1162,11 +1163,11 @@ impl Stalls<'_> {
             format!("; the heavy queue's oldest waiting is {}, queued {ago} min ago", e.named())
         });
         // Whatever holds the swap, a cut too, its drain starts no move: `why` and `fix` are then not it.
-        let drain = self.swap.filter(|h| h.drains(now, s));
+        let drain = self.swap.filter(|h| h.drains(now, self.awake, s));
         let overdue = |key: String, what: String, why: String, fix: String| match drain {
             Some(swap) => Found::quiet(
                 key,
-                format!("{what}, and is not started while {}", swap.draining(now)),
+                format!("{what}, and is not started while {}", swap.draining(now, self.awake)),
                 after_swap("starts"),
             ),
             None => Found::new(key, format!("{what}, and {why}"), fix),

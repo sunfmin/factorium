@@ -43,6 +43,7 @@ mod readings;
 mod release;
 mod resource;
 mod review;
+mod sleep;
 mod snapshot_codes;
 mod stale;
 mod start;

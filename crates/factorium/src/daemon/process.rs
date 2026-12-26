@@ -177,7 +177,8 @@ impl App {
     /// The daemon is alive and ticking, now: what [`Self::daemon_down`]
     /// reads. A file, not an event: a tick that does nothing records nothing.
     fn note_ticked(&self) {
-        let _ = std::fs::write(self.data().ticked(), self.now().to_string());
+        let line = daemon::format_ticked(self.now(), self.awake(), self.monotonic());
+        let _ = std::fs::write(self.data().ticked(), line);
     }
 
     /// Why no daemon runs on this database, if none does: its pid file names
@@ -191,9 +192,80 @@ impl App {
         // The lock is tried only on a live pid: a daemon starting takes it
         // before it writes its own, and is never refused for this look.
         let locked = pid.is_some() && lock::held(&self.data().pid());
-        let ticked = std::fs::read_to_string(self.data().ticked()).ok().and_then(|t| t.trim().parse().ok());
+        let (ticked, ticked_awake, _) = std::fs::read_to_string(self.data().ticked())
+            .ok()
+            .map(|t| daemon::parse_ticked(&t))
+            .unwrap_or((None, None, None));
         let every = s.ms(Time::TickEvery);
-        daemon::down(&daemon::Probe { pid, locked, ticked }, every, self.now())
+        daemon::down(&daemon::Probe { pid, locked, ticked, ticked_awake }, every, self.now(), self.awake())
+    }
+
+    /// Pending sleep episode from the current tick, else what the daemon kept.
+    fn current_sleep(&self, kept: Option<&daemon::HostSleep>) -> Option<daemon::HostSleep> {
+        self.memory.lock().unwrap().sleep_in_tick.as_ref().map_or_else(|| kept.cloned(), Clone::clone)
+    }
+
+    /// Updates `existing` with `gap` `(since, slept_ms)` at `(now, awake)`, reading power once.
+    fn record_sleep(
+        &self,
+        existing: Option<daemon::HostSleep>,
+        (since, slept): (i64, i64),
+        now: i64,
+        awake: i64,
+    ) -> daemon::HostSleep {
+        daemon::HostSleep::record(existing, since, slept, now, awake, self.host.pmset().power())
+    }
+
+    /// OS sleep ms detected between previous `(pw, pa, pm)` and current `(now, awake, mono)`
+    /// clocks, with its estimated wall start, when at least [`daemon::SLEEP_STEP_MS`].
+    fn sleep_gap((pw, pa, pm): (i64, i64, i64), (now, awake, mono): (i64, i64, i64)) -> Option<(i64, i64)> {
+        let slept = (mono >= pm && awake >= pa).then(|| (mono - pm) - (awake - pa))?;
+        (slept >= daemon::SLEEP_STEP_MS).then(|| ((now - slept).max(pw), slept))
+    }
+
+    /// Compares `(now, awake, monotonic)` against the last observed clocks,
+    /// recording any OS sleep gap and updating `sleep_in_tick` when an episode
+    /// starts, accumulates sleep, or clears after staying awake.
+    pub(crate) fn observe_sleep(&self, kept: Option<&daemon::HostSleep>) {
+        let clocks @ (now, awake, _) = (self.now(), self.awake(), self.monotonic());
+        let gap = {
+            let mut m = self.memory.lock().unwrap();
+            let Some(prev) = m.last_clocks.replace(clocks) else { return };
+            let gap = Self::sleep_gap(prev, clocks);
+            if let Some((start, slept)) = gap {
+                m.sleep_gaps.push((start, now, slept));
+                let cutoff = now - factorium_domain::when::DAY;
+                m.sleep_gaps.retain(|&(_, end_w, _)| end_w >= cutoff);
+            }
+            gap
+        };
+        let current = self.current_sleep(kept);
+        if let Some(gap) = gap {
+            let updated = self.record_sleep(current, gap, now, awake);
+            self.memory.lock().unwrap().sleep_in_tick = Some(Some(updated));
+        } else if current.is_some_and(|s| !s.active(now, awake)) {
+            self.memory.lock().unwrap().sleep_in_tick = Some(None);
+        }
+    }
+
+    /// Active host-sleep episode as doctor sees it now, combining what the
+    /// daemon recorded with any sleep detected since `daemon.tick` when probing
+    /// a separate daemon process.
+    pub(crate) fn active_sleep(
+        &self,
+        kept: Option<&daemon::HostSleep>,
+        probe_daemon: bool,
+    ) -> Option<daemon::HostSleep> {
+        let clocks @ (now, awake, _) = (self.now(), self.awake(), self.monotonic());
+        let active = self.current_sleep(kept).filter(|s| s.active(now, awake));
+        if probe_daemon
+            && let Ok(text) = std::fs::read_to_string(self.data().ticked())
+            && let (Some(tw), Some(ta), Some(tm)) = daemon::parse_ticked(&text)
+            && let Some(gap) = Self::sleep_gap((tw, ta, tm), clocks)
+        {
+            return Some(self.record_sleep(active, gap, now, awake));
+        }
+        active
     }
 
     pub(crate) fn daemon_absent(&self, s: &Settings) -> Option<Found> {
@@ -208,7 +280,7 @@ impl App {
         checkouts: &[factorium_domain::checkout::Checkout],
         s: &Settings,
         f: &mut Vec<Found>,
-    ) -> Answer<Option<daemon::SlowTick>> {
+    ) -> Answer<(Option<daemon::SlowTick>, Option<daemon::HostSleep>)> {
         let mut kept = self.state::<daemon::Daemons>(daemon::daemon_id()).await?;
         let listed = |c: &str| checkouts.iter().any(|x| x.name == c);
         kept.failed.retain(|f| listed(&f.checkout));
@@ -219,8 +291,8 @@ impl App {
             self.memory.lock().unwrap().zombies
         };
         let seen = daemon::Seen { kept, zombies };
-        seen.findings(s, self.now(), f);
-        Ok(seen.kept.slow)
+        seen.findings(s, self.now(), self.awake(), f);
+        Ok((seen.kept.slow, seen.kept.sleep))
     }
 
     pub(crate) async fn dead_letters_finding(&self) -> Answer<Option<Found>> {

@@ -1,0 +1,10 @@
+{
+  "tree": "e1eb7937fa351a9c22e8915c3ec95b77ff427a06+830b8d1c314352e8",
+  "lines": 461,
+  "serves": "factorium#139",
+  "considered": "reusing existing Clock::awake/ManualClock::advance_wall, extending daemon.tick and existing NoteTick/LookNow/Observe/EnqueueHeavy/StartHeavy commands instead of adding new aggregates or commands, sharing awake_since/awake_elapsed in domain::when and HostSleep::record in domain::daemon",
+  "reviewer": "codex:01a2afb9-2880-77d2-8826-5e85dc6af593:default",
+  "author": "agy:aba5ef68-774a-515f-8f0e-57332f6a01fd:default",
+  "cut": "crates/factorium/src/daemon/process.rs: share sleep-gap detection, pending-episode selection and episode updates between observe_sleep and active_sleep; crates/domain/src/daemon.rs: initialize HostSleep once and accumulate from the active episode, and parse tick fields with one iterator; crates/domain/src/worker.rs: drop Declared.awake_at, which is written but never read, keeping awake_until; crates/domain/src/health.rs: replace started_at with a shared elapsed-since-start helper for fell and judge, and retain the latest ReaderEnded by reference in remedy; crates/host/src/clock.rs: select the two clock IDs with platform-specific imports and share the read_clock calls.",
+  "answer": "Applied all five cuts: extracted current_sleep, sleep_gap, and record_sleep in daemon/process.rs; simplified HostSleep::record and parse_ticked in domain/daemon.rs; dropped unused Declared.awake_at in domain/worker.rs; replaced started_at with since_start and kept ReaderEnded by reference in domain/health.rs; selected AWAKE_CLOCK and MONOTONIC_CLOCK via platform cfg consts in host/clock.rs."
+}

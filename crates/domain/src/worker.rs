@@ -48,6 +48,9 @@ pub struct Started {
     pub base: String,
     /// When it started, in ms.
     pub at: i64,
+    /// Awake clock ms when it started; `None` for workers started before awake tracking.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub awake_at: Option<i64>,
     /// The role it started with; `None`: none (factorium#250).
     pub role: Option<StartedRole>,
     /// The backend CLI that opened its terminal (ADR 0070);
@@ -118,19 +121,28 @@ pub struct Worker {
     pub why: Option<String>,
     /// When its status last changed, in ms.
     pub since: i64,
+    /// Awake clock ms when its status last changed; `None` when not tracked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub since_awake: Option<i64>,
     /// The landed commit.
     pub landed: Option<String>,
     /// Since when its processes have been over their share, in ms.
     pub over_since: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub over_since_awake: Option<i64>,
     /// Its turn open, its processes near idle and its screen unchanged:
     /// that screen's hash, and since when, in ms.
     pub quiet: Option<(u64, i64)>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quiet_awake: Option<i64>,
     /// Something holds its silence clock: a heavy entry of its own in
     /// flight, or its issue blocked.
     pub heavy: bool,
     /// When what last held its silence clock let go, in ms: its silence
     /// counts from no earlier.
     pub freed_at: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub freed_awake: Option<i64>,
     #[serde(skip)]
     pub wait: Waiting,
     /// The tokens its session spent, as its session files said once it
@@ -330,6 +342,8 @@ pub struct Declared {
     pub why: String,
     pub at: i64,
     pub until: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub awake_until: Option<i64>,
 }
 
 /// Tokens a session spent: those it was given (cached ones too) and those
@@ -414,6 +428,8 @@ pub enum WorkerEvent {
     /// Its processes went over their share.
     WentOver {
         at: i64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        awake_at: Option<i64>,
     },
     /// Its processes are back within their share.
     CameUnder,
@@ -423,6 +439,8 @@ pub enum WorkerEvent {
     WentQuiet {
         screen: u64,
         at: i64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        awake_at: Option<i64>,
     },
     /// Its processes or its screen moved again, or its turn closed.
     Stirred,
@@ -432,6 +450,8 @@ pub enum WorkerEvent {
     /// What held its silence clock all let go.
     HeavyFreed {
         at: i64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        awake_at: Option<i64>,
     },
     /// Its processes held over their share past `hot_for`: what, and where
     /// the evidence of them is.
@@ -540,13 +560,17 @@ impl Aggregate for Workers {
 
     fn evolve(s: &mut Worker, event: WorkerEvent) {
         if let Some(Standing { status, why, since }) = event.standing() {
-            (s.status, s.why, s.since, s.done_refused, s.observed) = (status, why, since, None, false);
+            (s.status, s.why, s.since, s.since_awake, s.done_refused, s.observed) =
+                (status, why, since, None, None, false);
             // A change of status ends a declared wait or a limit. Only
             // Unpark ends a park behind the issue's waits.
             s.wait = s.wait.changed(status, None);
         }
         match event {
-            WorkerEvent::WorkerStarted(started) => s.started = Some(*started),
+            WorkerEvent::WorkerStarted(started) => {
+                s.since_awake = started.awake_at;
+                s.started = Some(*started);
+            }
             WorkerEvent::LandingRed { tip, moved, .. } => {
                 s.red_tip = tip;
                 if moved {
@@ -556,18 +580,27 @@ impl Aggregate for Workers {
                 }
             }
             WorkerEvent::WorkerLanded { commit, .. } => s.landed = Some(commit),
-            WorkerEvent::WorkerWaits { observed, .. } => (s.over_since, s.quiet, s.observed) = (None, None, observed),
-            WorkerEvent::WorkerResumed { .. } => (s.reds, s.red_tip, s.moved_reds, s.quiet) = (0, None, 0, None),
+            WorkerEvent::WorkerWaits { observed, .. } => {
+                (s.over_since, s.over_since_awake, s.quiet, s.quiet_awake, s.observed) =
+                    (None, None, None, None, observed)
+            }
+            WorkerEvent::WorkerResumed { .. } => {
+                (s.reds, s.red_tip, s.moved_reds, s.quiet, s.quiet_awake) = (0, None, 0, None, None)
+            }
             WorkerEvent::WorkerParked | WorkerEvent::ParkedBehind { .. } => {
                 s.wait = Waiting::at(s.status, s.wait.declared().cloned(), true);
             }
             WorkerEvent::WorkerUnparked => s.wait = Waiting::at(s.status, s.wait.declared().cloned(), false),
-            WorkerEvent::WentQuiet { screen, at } => s.quiet = Some((screen, at)),
-            WorkerEvent::Stirred => s.quiet = None,
-            WorkerEvent::WentOver { at } => s.over_since = Some(at),
-            WorkerEvent::CameUnder => s.over_since = None,
+            WorkerEvent::WentQuiet { screen, at, awake_at } => {
+                (s.quiet, s.quiet_awake) = (Some((screen, at)), awake_at)
+            }
+            WorkerEvent::Stirred => (s.quiet, s.quiet_awake) = (None, None),
+            WorkerEvent::WentOver { at, awake_at } => (s.over_since, s.over_since_awake) = (Some(at), awake_at),
+            WorkerEvent::CameUnder => (s.over_since, s.over_since_awake) = (None, None),
             WorkerEvent::HeavyHeld => s.heavy = true,
-            WorkerEvent::HeavyFreed { at } => (s.heavy, s.freed_at) = (false, Some(at)),
+            WorkerEvent::HeavyFreed { at, awake_at } => {
+                (s.heavy, s.freed_at, s.freed_awake) = (false, Some(at), awake_at)
+            }
             WorkerEvent::Spent(tokens) => s.spent = Some(tokens),
             WorkerEvent::WaitDeclared(d) => s.wait = s.wait.changed(s.status, Some(d)),
             WorkerEvent::WaitEnded => s.wait = s.wait.changed(s.status, None),
@@ -857,6 +890,8 @@ pub struct Declare {
     pub why: String,
     /// How long it waits, in ms; held to [`DECLARED_MAX_MS`].
     pub for_ms: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub awake: Option<i64>,
 }
 
 // A working worker declares a wait on a long command of its own: its
@@ -872,8 +907,10 @@ on_worker!(DeclareWait, "worker.declare_wait", Declare, |s, p, now| {
     if p.for_ms <= 0 {
         return no("no_bound", "say until when: a duration past now");
     }
-    let until = now.0 + p.for_ms.min(DECLARED_MAX_MS);
-    Ok(vec![WorkerEvent::WaitDeclared(Declared { why: p.why.clone(), at: now.0, until })])
+    let bound = p.for_ms.min(DECLARED_MAX_MS);
+    let until = now.0 + bound;
+    let awake_until = p.awake.map(|a| a + bound);
+    Ok(vec![WorkerEvent::WaitDeclared(Declared { why: p.why.clone(), at: now.0, until, awake_until })])
 });
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

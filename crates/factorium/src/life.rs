@@ -370,6 +370,7 @@ impl App {
             brief: opened.brief.to_string_lossy().into_owned(),
             base: tip,
             at: 0,
+            awake_at: Some(self.awake()),
             role,
             backend: Some(opened.backend),
             worktree_backend: next.worktree_backend,

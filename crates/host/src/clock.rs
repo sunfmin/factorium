@@ -16,14 +16,41 @@ pub type Sleep<'a> = Pin<Box<dyn Future<Output = ()> + Send + 'a>>;
 pub trait Clock: Send + Sync + std::fmt::Debug {
     /// Milliseconds since the Unix epoch.
     fn now(&self) -> i64;
-    /// Milliseconds of awake time since an arbitrary origin: pauses while the
-    /// host sleeps, so durations measured on it do not charge OS sleep to the
-    /// work running across it.
+    /// Milliseconds of awake time since boot (system-wide, not per-process):
+    /// pauses while the host sleeps, so durations measured on it do not charge
+    /// OS sleep to the work running across it (`CLOCK_UPTIME_RAW` on macOS,
+    /// `CLOCK_MONOTONIC` on Linux).
     fn awake(&self) -> i64;
+    /// Milliseconds of monotonic time since boot (system-wide): does not pause
+    /// while the host sleeps (`CLOCK_MONOTONIC_RAW` on macOS, `CLOCK_BOOTTIME`
+    /// on Linux). `monotonic() - awake()` is cumulative OS sleep since boot.
+    fn monotonic(&self) -> i64 {
+        self.now()
+    }
     /// Ends once this clock reads `ms` later than it does now.
     fn sleep(&self, ms: u64) -> Sleep<'_>;
     /// As `sleep`, blocking the calling thread.
     fn wait(&self, ms: u64);
+}
+
+#[cfg(target_os = "macos")]
+const AWAKE_CLOCK: libc::clockid_t = libc::CLOCK_UPTIME_RAW;
+#[cfg(target_os = "macos")]
+const MONOTONIC_CLOCK: libc::clockid_t = libc::CLOCK_MONOTONIC_RAW;
+#[cfg(not(target_os = "macos"))]
+const AWAKE_CLOCK: libc::clockid_t = libc::CLOCK_MONOTONIC;
+#[cfg(not(target_os = "macos"))]
+const MONOTONIC_CLOCK: libc::clockid_t = libc::CLOCK_BOOTTIME;
+
+/// Reads POSIX clock `id` as milliseconds.
+#[allow(unsafe_code)]
+fn read_clock(id: libc::clockid_t) -> i64 {
+    let mut ts = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+    // SAFETY: `ts` is a valid out-pointer for `clock_gettime`.
+    let ok = unsafe { libc::clock_gettime(id, &mut ts) } == 0;
+    #[allow(clippy::unnecessary_cast)]
+    let (secs, nsecs) = (ts.tv_sec as i64, ts.tv_nsec as i64);
+    if ok { secs * 1000 + nsecs / 1_000_000 } else { 0 }
 }
 
 /// The system's clock.
@@ -37,8 +64,11 @@ impl Clock for SystemClock {
     }
 
     fn awake(&self) -> i64 {
-        static ORIGIN: OnceLock<std::time::Instant> = OnceLock::new();
-        ORIGIN.get_or_init(std::time::Instant::now).elapsed().as_millis() as i64
+        read_clock(AWAKE_CLOCK)
+    }
+
+    fn monotonic(&self) -> i64 {
+        read_clock(MONOTONIC_CLOCK)
     }
 
     fn wait(&self, ms: u64) {

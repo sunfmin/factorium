@@ -1005,16 +1005,20 @@ fn a_tick_is_logged_once_it_did_something_or_was_slow() {
 
 #[test]
 fn a_daemon_is_down_without_a_live_pid_its_lock_or_a_tick_within_the_bound() {
-    let running = Probe { pid: Some(7), locked: true, ticked: Some(0) };
-    assert_eq!(down(&running, 10_000, 120_000), None, "the two-minute floor");
-    assert!(down(&running, 10_000, 120_001).unwrap().contains("not ticked for 120 s: it hangs"));
+    let running = Probe { pid: Some(7), locked: true, ticked: Some(0), ticked_awake: None };
+    assert_eq!(down(&running, 10_000, 120_000, 120_000), None, "the two-minute floor");
+    assert!(down(&running, 10_000, 120_001, 120_001).unwrap().contains("not ticked for 120 s: it hangs"));
     let later = Probe { ticked: Some(5_000), ..running.clone() };
-    assert_eq!(down(&later, 10_000, 125_000), None, "silence counts from its last tick");
-    assert!(down(&later, 10_000, 125_001).is_some());
-    assert_eq!(down(&running, 60_000, 300_000), None, "five ticks, past the floor");
-    assert!(down(&Probe::default(), 10_000, 0).unwrap().contains("names no live process"));
-    assert!(down(&Probe { locked: false, ..running.clone() }, 10_000, 0).unwrap().contains("its lock"));
-    assert_eq!(down(&Probe { ticked: None, ..running }, 10_000, i64::MAX / 2), None, "an older binary runs");
+    assert_eq!(down(&later, 10_000, 125_000, 125_000), None, "silence counts from its last tick");
+    assert!(down(&later, 10_000, 125_001, 125_001).is_some());
+    assert_eq!(down(&running, 60_000, 300_000, 300_000), None, "five ticks, past the floor");
+    assert!(down(&Probe::default(), 10_000, 0, 0).unwrap().contains("names no live process"));
+    assert!(down(&Probe { locked: false, ..running.clone() }, 10_000, 0, 0).unwrap().contains("its lock"));
+    assert_eq!(
+        down(&Probe { ticked: None, ..running }, 10_000, i64::MAX / 2, i64::MAX / 2),
+        None,
+        "an older binary runs"
+    );
 }
 
 #[test]

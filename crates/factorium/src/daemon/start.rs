@@ -50,7 +50,11 @@ impl App {
                 }
             }
         };
-        self.submit::<NoteAdmission>(held.clone()).await?;
+        self.submit::<NoteAdmission>(factorium_domain::watch::Admission {
+            reason: held.clone(),
+            awake: Some(self.awake()),
+        })
+        .await?;
         Ok((started, held.map(|h| h.why)))
     }
 
@@ -145,14 +149,14 @@ impl App {
 impl App {
     pub(crate) fn admission_finding(&self, w: &Watch, s: &Settings) -> Option<Found> {
         let (since, why) = w.held.as_ref()?;
-        let now = self.now();
-        if now - since < s.ms(Time::HeldFor) {
+        let held = factorium_domain::when::awake_since(*since, w.held_awake, self.now(), self.awake());
+        if held < s.ms(Time::HeldFor) {
             return None;
         }
         let kind = w.held_kind.map_or("admission".into(), |k| k.name());
         Some(Found::new(
             format!("held:{kind}"),
-            format!("admission held for {} min: {why}", minutes(now - since)),
+            format!("admission held for {} min: {why}", minutes(held)),
             "find what holds the resource: a hot process, a full disk; free it",
         ))
     }

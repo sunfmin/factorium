@@ -227,7 +227,12 @@ impl App {
             made = contained(failed, LineDir::Idle, &p.checkout, did)?.flatten();
         }
         let workers: Vec<_> = live.iter().map(|w| w.state.status).collect();
-        let at = heavy::Reading { host: load.reading(), at: self.now(), settings: settings.clone() };
+        let at = heavy::Reading {
+            host: load.reading(),
+            at: self.now(),
+            awake: Some(self.awake()),
+            settings: settings.clone(),
+        };
         let idle = load.queue.idle(&workers, &at).is_ok();
         // Due by what the base declared as last fetched: no fetch while none is due.
         let mut due = Vec::new();

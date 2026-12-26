@@ -157,11 +157,11 @@ impl App {
         f: &mut Vec<Found>,
         view: Option<&mut Value>,
     ) -> Answer<Vec<Found>> {
-        let now = self.now();
+        let (now, awake) = (self.now(), self.awake());
         // As the daemon's last good tick recorded it: doctor's process drains nothing.
         let Daemon { held, gate_lacks, .. } = self.state::<Daemons>(daemon_id()).await?;
         let lacks = |checkout: &str| gate_lacks.get(checkout).map_or(&[][..], Vec::as_slice);
-        let stalls = Stalls { queue, settings: s, now, swap: held.as_ref() };
+        let stalls = Stalls { queue, settings: s, now, awake, swap: held.as_ref() };
         let mut moves = Vec::new();
         let mut lines = BTreeMap::new();
         let (mut idle, mut promoted, mut holds, mut mutants, mut moving, mut cuts_held, mut cuts_waiting) =
@@ -267,7 +267,7 @@ impl App {
                 };
                 let mut row = json!({ "worker": w.worker, "issue": issue, "place": place, "of": same.count(), "urgent": urgent, "stack": stack });
                 if let Some(swap) = stalls.holds_landings().filter(|_| row["stack"].is_null()) {
-                    row["held"] = json!(swap.draining(now));
+                    row["held"] = json!(swap.draining(now, awake));
                 }
                 landing.push(row);
             }
