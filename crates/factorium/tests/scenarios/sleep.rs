@@ -11,11 +11,12 @@ use factorium::host::{Clock, Proc};
 use factorium_domain::daemon::{Probe, down, format_ticked, parse_ticked};
 use factorium_domain::heavy::{Ask, Asker, Entry, Queue, Reading, Seen};
 use factorium_domain::settings::Settings;
+use factorium_domain::watch::{Found, Look, LookNow, Watch, Watches};
 use factorium_domain::when::utc;
-use factum::Uuid;
+use factum::{Aggregate, By, Command, Instant, Uuid};
 use serde_json::json;
 
-use crate::fixture::{CLAUDE, World, finding_keys, findings, id, room, worker};
+use crate::fixture::{CLAUDE, World, finding_keys, findings, forgotten_entry, id, room, worker};
 
 /// Acceptance: a daemon whose last tick is older than the bound by the wall
 /// clock, and younger by time awake, is not said to hang; one that missed its
@@ -149,6 +150,54 @@ async fn a_worker_is_not_found_hung_silent_or_stuck_for_time_the_host_slept() {
     assert!(wk_now["why"].as_str().unwrap().contains("silent for"), "{wk_now}");
 }
 
+/// A turn that closes partway through a sleep is silent from its close on, for
+/// the time awake alone: neither the part of the sleep before it closed is
+/// taken off its silence, nor the part after it added.
+#[tokio::test]
+async fn a_worker_whose_turn_closed_partway_through_a_sleep_is_silent_for_its_awake_time_since() {
+    let w = World::new();
+    let wk = w.working(CLAUDE, "t").await;
+    let tree = wk["worktree"].as_str().unwrap();
+    // Awake 20 min in its turn, so its start is past the 30 min silent_bound at the checks below.
+    w.claude_session(tree, true, (w.app_now() / 1000) as u64);
+    w.clock.advance(20 * 60_000);
+    w.tick().await;
+    // Sleeps 45 min; its turn closes 30 min in.
+    w.clock.advance_wall(30 * 60_000);
+    w.claude_session(tree, false, (w.app_now() / 1000) as u64);
+    w.clock.advance_wall(15 * 60_000);
+    w.tick().await;
+
+    w.clock.advance(29 * 60_000);
+    w.tick().await;
+    assert_eq!(worker(&w.app).await["status"], "working", "awake 29 min since its turn closed");
+    w.clock.advance(2 * 60_000);
+    w.tick().await;
+    let now = worker(&w.app).await;
+    assert_eq!(now["status"], "waiting", "awake 31 min since its turn closed: {now}");
+    assert!(now["why"].as_str().unwrap().contains("silent for 31 min"), "{now}");
+}
+
+/// An episode no round was started for has waited the time awake since it
+/// opened, not the time asleep.
+#[test]
+fn an_episode_waits_for_its_round_by_time_awake_since_it_opened() {
+    let mut s = Watch::default();
+    let look = Look {
+        found: vec![Found::new("worker:a".into(), "it waits".into(), "answer it")],
+        bound: 1_000,
+        again: 0,
+        rounds_max: 3,
+        ready: false,
+        running: Default::default(),
+        awake: Some(1_000),
+    };
+    let events = LookNow::decide(&s, &look, &By::Principal("test".into()), Instant(10_000)).unwrap().events;
+    events.into_iter().for_each(|e| Watches::evolve(&mut s, e));
+    // An hour by the wall clock, five minutes of it awake.
+    assert_eq!(s.unheard_awake_ms(3_610_000, 301_000, 0, 3), Some(300_000));
+}
+
 /// Heavy holds: neither `hold_bound` (`Queue::ends` / `overheld_at`) nor a
 /// named resource's declared hold (`Seen::resources`) counts OS sleep against
 /// the holder; awake overrun still ends/flags it.
@@ -277,4 +326,41 @@ async fn doctor_reports_host_sleep_with_since_and_power_in_place_of_sleep_derive
     let d_short = w.doctor().await;
     let short_what = findings(&d_short).iter().find(|f| f["key"] == "host:sleep").unwrap()["what"].as_str().unwrap();
     assert!(short_what.contains("30 s asleep") && short_what.contains("on unknown power"), "{short_what}");
+}
+
+/// A command waiting in the heavy queue is work under way by itself: with no
+/// worker and no round, a sleep over it is said.
+#[tokio::test]
+async fn doctor_reports_a_sleep_over_a_queued_command_alone() {
+    let w = World::new();
+    forgotten_entry(&w).await;
+    w.tick().await;
+    w.clock.advance_wall(20 * 60_000);
+    w.tick().await;
+    assert_eq!(w.workers().await, Vec::<serde_json::Value>::new());
+    assert_eq!(w.heavy().await.len(), 1, "the command still waits");
+    assert_eq!(w.finding_keys().await, ["host:sleep"]);
+}
+
+/// A finding that follows from the sleep is told as the sleep even when
+/// nothing else is under way: no worker, no round, nothing queued.
+#[tokio::test]
+async fn doctor_reports_a_sleep_in_place_of_a_finding_it_caused_alone() {
+    let w = World::new();
+    w.checkout("web").await;
+    w.kit().await;
+    w.app.issue_add("web", "a", "body", false, &[]).await.unwrap();
+    w.host.reading.lock().unwrap().memory_free = 5;
+    assert!(w.tick().await.held.unwrap().starts_with("memory"));
+    w.advance(29);
+    w.tick().await;
+    w.clock.advance_wall(20 * 60_000);
+    w.tick().await;
+    assert_eq!(w.finding_keys().await, Vec::<String>::new(), "held 29 min awake: no finding, so no round");
+    // Past the 30 min held_for, before a tick could open a round on it.
+    w.advance(2);
+    assert_eq!(w.finding_keys().await, ["host:sleep"], "in place of `held:memory`");
+    // Awake 5 min, the sleep is over: the finding stands as itself.
+    w.advance(3);
+    assert_eq!(w.finding_keys().await, ["held:memory"]);
 }

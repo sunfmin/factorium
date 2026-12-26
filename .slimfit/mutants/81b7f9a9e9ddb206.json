@@ -1,0 +1,40 @@
+{
+  "tree": "667ab857c19f979193a64fba9682a7ff7f2276e0+7367988541bacd56",
+  "picker": "codex:01a2afcf-bdb3-79f2-a636-1da990839120:default",
+  "author": "claude-code:ae7d7018-07ad-55e2-bc37-6765e16f4aa1:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/domain/src/when.rs:46:20: replace match guard awake_now >= a with true in awake_since",
+        "why": "A reboot resets the awake clock and must trigger wall-clock fallback even when an earlier awake timestamp exists.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/lib.rs:441:102: replace - with + in App::slept_since",
+        "why": "A turn beginning partway through a sleep gap should discount only the overlapping portion of that gap.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/factorium/src/heavy/steps.rs:131:72: replace - with + in App::rejoin",
+        "why": "Rejoining a running step must deduct previously consumed awake time from its remaining deadline.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/watch.rs:394:21: delete field opened_awake from struct Episode expression in <impl Aggregate for Watches>::evolve",
+        "why": "Losing the opening awake timestamp during replay silently restores wall-clock timing for an episode spanning sleep.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/factorium/src/doctor.rs:87:21: replace || with && in App::diagnose_since",
+        "why": "A sleep-related finding alone should trigger consolidation even when no worker, watch round or queued entry remains.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      }
+    ]
+  },
+  "added_lines": 651
+}
