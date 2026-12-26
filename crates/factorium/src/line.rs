@@ -25,6 +25,7 @@ mod findings;
 mod moves;
 mod stack;
 
+pub(crate) use cut::ReadingBack;
 pub(crate) use fetch::{Fetched, Fetching};
 pub(crate) use moves::{Flight, in_flight};
 use moves::{Progress, Record, Stage};
@@ -139,6 +140,7 @@ impl App {
         }
         self.rejoin_releases(checkouts, &mut flights).await?;
         Box::pin(self.advance_flights(live, &mut moves, &mut flights, settings)).await?;
+        self.advance_read_backs(&mut moves, &mut flights).await?;
         let landed = Box::pin(self.landings(checkouts, live, &mut flights, &mut moves, settings)).await?;
         for c in checkouts.iter().filter(|c| !self.fetching(&c.name)) {
             self.carry_due(c, live, &mut flights, &mut moves, settings).await?;

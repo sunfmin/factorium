@@ -115,12 +115,18 @@ impl Git {
 
     /// [`Git::run`], with `env` added to git's environment.
     fn run_with(&self, args: &[&str], env: &[(&str, &Path)]) -> Result<String, String> {
-        self.run_coded(args, env, None).map(|(_, said)| said)
+        self.run_coded(args, env, None, None).map(|(_, said)| said)
     }
 
-    /// [`Git::run_with`], exiting `also` answered as well, with its exit code.
-    fn run_coded(&self, args: &[&str], env: &[(&str, &Path)], also: Option<i32>) -> Result<(i32, String), String> {
-        let out = self.output(args, env, None)?;
+    /// [`Git::run_with`], `input` fed to stdin and exiting `also` answered as well, with its exit code.
+    fn run_coded(
+        &self,
+        args: &[&str],
+        env: &[(&str, &Path)],
+        input: Option<&[u8]>,
+        also: Option<i32>,
+    ) -> Result<(i32, String), String> {
+        let out = self.output(args, env, input)?;
         let said = String::from_utf8_lossy(&out.stdout).trim().to_string();
         let code = out.status.code();
         if out.status.success() || (also.is_some() && code == also) {
@@ -430,7 +436,7 @@ impl Git {
     pub fn merges(&self, tip: &str, branch: &str, regenerated: &[String]) -> Result<(), NoMerge> {
         let args = ["merge-tree", "--write-tree", "--name-only", "--no-messages", tip, branch];
         // 0: it merges; 1: it conflicts, its tree then each conflicting path.
-        let (code, said) = self.run_coded(&args, &[], Some(1)).map_err(NoMerge::git)?;
+        let (code, said) = self.run_coded(&args, &[], None, Some(1)).map_err(NoMerge::git)?;
         if code == 0 {
             return Ok(());
         }
@@ -560,7 +566,7 @@ impl Git {
             let mut args = vec!["-c", "core.quotePath=false", "check-ignore", "--no-index", "--"];
             args.extend(paths.iter().map(String::as_str));
             // 1: none of them is ignored.
-            let (_, said) = self.run_coded(&args, &[], Some(1))?;
+            let (_, said) = self.run_coded(&args, &[], None, Some(1))?;
             let ignored: std::collections::BTreeSet<&str> = said.lines().collect();
             for p in paths.iter().filter(|p| !ignored.contains(p.as_str())) {
                 if !p.ends_with('/') {
@@ -652,17 +658,21 @@ impl Git {
     /// moved moved, so a clone made from here holds origin's alone. Reads no
     /// network.
     pub fn version_tags(&self) -> Result<Vec<String>, String> {
-        let refs = |pattern: &str, strip: usize| -> Result<Vec<(String, String)>, String> {
-            let format = format!("--format=%(refname:lstrip={strip}) %(objectname)");
-            let listed = self.run(&["for-each-ref", &format, pattern])?;
-            Ok(listed.lines().filter_map(|l| l.split_once(' ')).map(|(n, o)| (n.into(), o.into())).collect())
-        };
-        let origin = refs(&format!("{ORIGIN_TAGS}v*"), 4)?;
-        for (name, _) in refs(VERSION_TAGS, 2)?.iter().filter(|here| !origin.iter().any(|o| o.0 == here.0)) {
-            self.run(&["update-ref", "-d", &format!("refs/tags/{name}")])?;
+        let pat = format!("{ORIGIN_TAGS}v*");
+        let listed = self.run(&["for-each-ref", "--format=%(refname) %(objectname)", &pat, VERSION_TAGS])?;
+        let (mut origin, mut local) = (BTreeMap::new(), BTreeMap::new());
+        for (r, o) in listed.lines().filter_map(|l| l.split_once(' ')) {
+            if let Some(n) = r.strip_prefix(ORIGIN_TAGS) {
+                origin.insert(n, o);
+            } else if let Some(n) = r.strip_prefix("refs/tags/") {
+                local.insert(n, o);
+            }
         }
-        for (name, object) in &origin {
-            self.run(&["update-ref", &format!("refs/tags/{name}"), object])?;
+        let del = local.keys().filter(|n| !origin.contains_key(*n)).map(|n| format!("delete refs/tags/{n}\n"));
+        let upd = origin.iter().filter(|(n, o)| local.get(*n) != Some(*o));
+        let batch: String = del.chain(upd.map(|(n, o)| format!("update refs/tags/{n} {o}\n"))).collect();
+        if !batch.is_empty() {
+            self.run_coded(&["update-ref", "--stdin"], &[], Some(batch.as_bytes()), None)?;
         }
         self.lines(&["tag", "--list", "v[0-9]*", "--sort=-version:refname"])
     }

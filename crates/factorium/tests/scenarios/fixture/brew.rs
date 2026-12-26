@@ -16,6 +16,8 @@ use super::{During, FakeHost, StandIn, git_of};
 pub struct FakeBrew {
     /// Before the next upgrade.
     pub during: During,
+    /// Before the next `brew list`.
+    pub during_list: During,
     /// Formula → the version installed.
     pub installed: BTreeMap<String, String>,
     /// Formula → the version the tap has.
@@ -232,6 +234,12 @@ impl StandIn for Mutex<FakeBrew> {
     fn run(&self, host: &FakeHost, args: &[&str], env: &[(&str, &str)]) -> Said {
         if args.first() == Some(&"upgrade") {
             let hook = self.lock().unwrap().during.take();
+            if let Some(run) = hook {
+                run();
+            }
+        }
+        if args.first() == Some(&"list") {
+            let hook = self.lock().unwrap().during_list.take();
             if let Some(run) = hook {
                 run();
             }
