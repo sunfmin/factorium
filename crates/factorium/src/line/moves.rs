@@ -644,7 +644,7 @@ impl App {
         let stage = match l.due(mv, &look, || self.tips(c, &git, l.merging.as_deref()))? {
             Err(not) => {
                 if let (NotDue::CutFailed { .. }, Some(failed)) = (&not, &l.cut_failed)
-                    && let Some(progress) = self.cut_read_back(c, failed, waited).await?
+                    && let Some(progress) = self.cut_read_back(c, failed).await?
                 {
                     return Ok(progress);
                 }

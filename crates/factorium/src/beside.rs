@@ -117,7 +117,7 @@ kinds! {
     Heavy(crate::heavy::Beside) => |b| Some(b.0.steps.end()),
     // A checkout's promotion or cut in flight, whatever its phase: [`crate::line::Flight`].
     Move(Box<crate::line::Flight>) => |f| f.ended(),
-    ReadBack(crate::line::ReadingBack) => |r| r.end.as_ref().map(Task::end),
+    ReadBack(crate::line::ReadingBack) => |r| Some(&r.end.ended),
     // Idle work before its run: [`crate::idle::Preparing`].
     Idle(crate::idle::Preparing) => |p| Some(&p.run.ended),
     Fetch(crate::line::Fetching) => |f| Some(&f.end.ended),
@@ -170,7 +170,7 @@ impl Work {
         match self {
             Work::Heavy(b) => b.1.landing().is_some(),
             Work::Move(_) | Work::StackMerge(_) | Work::StackPush(_) => true,
-            Work::ReadBack(r) => !r.ended_none(),
+            Work::ReadBack(r) => !r.end.is_ended() || r.stands.load(std::sync::atomic::Ordering::Acquire),
             _ => false,
         }
     }
@@ -180,7 +180,7 @@ impl Work {
         match self {
             Work::Heavy(b) => b.1.landing().map(|(c, n)| format!("the landing gate of {c}#{n}")).unwrap_or_default(),
             Work::Move(f) => f.what(),
-            Work::ReadBack(r) => format!("the cut of {}", r.checkout()),
+            Work::ReadBack(r) => format!("the cut of {}", r.record.checkout),
             Work::StackMerge(m) => format!("the stacking of {}'s landings", m.checkout),
             Work::StackPush(p) => format!("the push of {}'s landings", p.checkout),
             Work::Typing(_) => "messages typed at sessions".into(),

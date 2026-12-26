@@ -20,7 +20,6 @@ use factorium_host::{Git, Host, Ran};
 use super::Synced;
 use super::moves::{Flights, Progress, Record, Stage};
 use crate::beside::{Task, Work};
-use crate::daemon::contained;
 use crate::heavy::Job;
 use crate::needs::sync_global;
 use crate::{Answer, App, LineDir, fail};
@@ -37,31 +36,13 @@ pub(crate) struct Finishing {
 }
 
 /// A failed cut read back beside the daemon's ticks: Homebrew, the binary's proof and its link
-/// checks run on a thread of their own, and the tick that finds them ended records the cut if
-/// they hold (ADR 0005).
+/// checks run on a thread of their own, and a later tick records the cut if they hold (ADR 0005).
 pub(crate) struct ReadingBack {
-    cut: ReadBack,
-    stands: Arc<AtomicBool>,
-    pub(crate) end: Option<Task<bool>>,
-}
-
-impl ReadingBack {
-    pub(crate) fn checkout(&self) -> &str {
-        &self.cut.record.checkout
-    }
-
-    /// Whether its checks ended and found nothing to record.
-    pub(crate) fn ended_none(&self) -> bool {
-        self.end.as_ref().is_some_and(Task::is_ended) && !self.stands.load(Ordering::Acquire)
-    }
-}
-
-/// What a read-back records if its checks hold.
-#[derive(Clone)]
-struct ReadBack {
-    record: line::Cut,
-    formula: Option<String>,
+    pub(crate) record: line::Cut,
+    formula: String,
     failed: line::CutFailure,
+    pub(crate) stands: Arc<AtomicBool>,
+    pub(crate) end: Task<bool>,
 }
 
 /// How a cut's finish ended: made at the tagged commit, its formula installed (if any) and the
@@ -342,13 +323,8 @@ impl App {
     /// formula, the Homebrew, proof and link checks run beside the ticks ([`ReadingBack`]),
     /// and a later tick records the cut once they hold ([`App::advance_read_backs`]).
     /// The steps before the tag leave nothing to read back: the tag is pushed only once they pass.
-    pub(super) async fn cut_read_back(
-        &self,
-        c: &Checkout,
-        failed: &line::CutFailure,
-        waited: bool,
-    ) -> Answer<Option<Progress>> {
-        if !waited && self.beside_any::<ReadingBack>(|r| r.checkout() == c.name) {
+    pub(super) async fn cut_read_back(&self, c: &Checkout, failed: &line::CutFailure) -> Answer<Option<Progress>> {
+        if self.beside_any::<ReadingBack>(|r| r.record.checkout == c.name) {
             return Ok(Some(Progress::Running));
         }
         let git = self.host.git(&c.path);
@@ -358,89 +334,46 @@ impl App {
         let covered = failed.commit.as_deref().map(|b| tagged_on(&git, b)).transpose()?.and_then(Result::ok);
         let version = covered.map_or_else(|| failed.version.clone(), |(v, _)| v);
         let Ok(tagged) = git.sha(&format!("refs/tags/{version}")) else { return Ok(None) };
-        let Some(cut) = crate::declared_at(&git, &tagged).ok().and_then(|d| d.cut) else {
-            return Ok(None);
-        };
-        let record = line::Cut {
-            checkout: c.name.clone(),
-            version: version.clone(),
-            commit: tagged,
-            base: None,
-            failed: None,
-            in_step: false,
-            no_room: false,
-            superseded: None,
-        };
-        let read = ReadBack { record, formula: cut.formula.clone(), failed: failed.clone() };
+        let Some(cut) = crate::declared_at(&git, &tagged).ok().and_then(|d| d.cut) else { return Ok(None) };
+        let mut record = cut_of(c, &version, tagged, None);
+        record.base = None;
         let Some(formula) = cut.formula else {
-            return Ok(self.cut_read_back_recorded(&read).await?.map(Progress::Done));
+            return Ok(self.record_read(record, None, failed).await?.map(Progress::Done));
         };
         // Proven before it is linked: a refused keg, linked back from, is not linked again.
-        let (host, prove) = (self.host.clone(), self.prover());
-        let stands = Arc::new(AtomicBool::new(false));
-        let mark = stands.clone();
+        let (host, prove, stands) = (self.host.clone(), self.prover(), Arc::new(AtomicBool::new(false)));
+        let (f, mark) = (formula.clone(), stands.clone());
         let end = Task::blocking(move || {
             let brew = host.brew();
-            let ok = brew.has(&formula, &version) && {
-                let bin = brew.keg(&formula, &version).map(|k| k.join("bin/factorium")).filter(|b| b.is_file());
-                bin.is_none_or(|b| prove(&b).is_ok()) && brew.linked(&formula, &version).is_ok()
+            let ok = brew.has(&f, &version) && {
+                let bin = brew.keg(&f, &version).map(|k| k.join("bin/factorium")).filter(|b| b.is_file());
+                bin.is_none_or(|b| prove(&b).is_ok()) && brew.linked(&f, &version).is_ok()
             };
             mark.store(ok, Ordering::Release);
             ok
         });
-        if waited {
-            return Ok(if end.result().await.unwrap_or(false) {
-                self.cut_read_back_recorded(&read).await?.map(Progress::Done)
-            } else {
-                None
-            });
-        }
-        self.beside_add(Work::ReadBack(ReadingBack { cut: read, stands, end: Some(end) }));
+        self.beside_add(Work::ReadBack(ReadingBack { record, formula, failed: failed.clone(), stands, end }));
         Ok(Some(Progress::Running))
     }
 
     pub(super) async fn advance_read_backs(&self, moves: &mut Steps, pass: &mut Flights) -> Answer<()> {
-        let mut ready = self.beside_collect::<ReadingBack>(|_| true).into_iter();
-        while let Some(mut rb) = ready.next() {
-            let checkout = rb.checkout().to_string();
-            if !self.checkout_state(&checkout).await?.listed {
-                continue;
-            }
-            let stood = match rb.end.take() {
-                Some(end) => end.result().await.unwrap_or(false),
-                None => true,
-            };
-            if stood {
-                match self.cut_read_back_recorded(&rb.cut).await {
-                    Ok(Some(did)) => pass.lines.push(did),
-                    Ok(None) => {}
-                    Err(e) if e.of_store() => {
-                        self.beside_add(Work::ReadBack(rb));
-                        ready.for_each(|r| self.beside_add(Work::ReadBack(r)));
-                        return Err(e);
-                    }
-                    Err(e) => {
-                        let _ = contained(&mut pass.failed, LineDir::Cut, &checkout, Err::<(), _>(e))?;
-                    }
-                }
+        for rb in self.beside_collect::<ReadingBack>(|_| true) {
+            let checkout = rb.record.checkout.clone();
+            if rb.end.result().await.unwrap_or(false) && self.checkout_state(&checkout).await?.listed {
+                pass.lines.extend(self.record_read(rb.record, Some(rb.formula), &rb.failed).await?);
             }
             moves.ended(&format!("finishing the cut of {checkout}: reading back"), self.now());
         }
         Ok(())
     }
 
-    async fn cut_read_back_recorded(&self, read: &ReadBack) -> Answer<Option<Value>> {
-        let ReadBack { record, formula, failed } = read;
-        let line = self.state::<Lines>(line_id(&record.checkout)).await?;
-        if line.cut_failed.as_ref() != Some(failed) {
+    async fn record_read(&self, cut: line::Cut, f: Option<String>, on: &line::CutFailure) -> Answer<Option<Value>> {
+        if self.state::<Lines>(line_id(&cut.checkout)).await?.cut_failed.as_ref() != Some(on) {
             return Ok(None);
         }
-        let did = json!({
-            "cut": record.checkout, "version": record.version, "commit": record.commit,
-            "installed": formula, "read_back": true,
-            "in_place_of": (record.version != failed.version).then_some(&failed.version),
-        });
-        self.submit::<line::RecordCut>(record.clone()).await?;
+        let did = json!({ "cut": cut.checkout, "version": cut.version, "commit": cut.commit, "installed": f,
+            "read_back": true, "in_place_of": (cut.version != on.version).then_some(&on.version) });
+        self.submit::<line::RecordCut>(cut).await?;
         Ok(Some(did))
     }
 }

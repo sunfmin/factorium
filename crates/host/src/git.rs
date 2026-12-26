@@ -115,20 +115,11 @@ impl Git {
 
     /// [`Git::run`], with `env` added to git's environment.
     fn run_with(&self, args: &[&str], env: &[(&str, &Path)]) -> Result<String, String> {
-        self.run_coded(args, env, None).map(|(_, said)| said)
+        self.run_coded(args, env, None, None).map(|(_, said)| said)
     }
 
-    /// [`Git::run`], with `input` fed to git's stdin.
-    fn run_stdin(&self, args: &[&str], input: &[u8]) -> Result<String, String> {
-        self.run_io(args, &[], Some(input), None).map(|(_, said)| said)
-    }
-
-    /// [`Git::run_with`], exiting `also` answered as well, with its exit code.
-    fn run_coded(&self, args: &[&str], env: &[(&str, &Path)], also: Option<i32>) -> Result<(i32, String), String> {
-        self.run_io(args, env, None, also)
-    }
-
-    fn run_io(
+    /// [`Git::run_with`], `input` fed to stdin and exiting `also` answered as well, with its exit code.
+    fn run_coded(
         &self,
         args: &[&str],
         env: &[(&str, &Path)],
@@ -445,7 +436,7 @@ impl Git {
     pub fn merges(&self, tip: &str, branch: &str, regenerated: &[String]) -> Result<(), NoMerge> {
         let args = ["merge-tree", "--write-tree", "--name-only", "--no-messages", tip, branch];
         // 0: it merges; 1: it conflicts, its tree then each conflicting path.
-        let (code, said) = self.run_coded(&args, &[], Some(1)).map_err(NoMerge::git)?;
+        let (code, said) = self.run_coded(&args, &[], None, Some(1)).map_err(NoMerge::git)?;
         if code == 0 {
             return Ok(());
         }
@@ -575,7 +566,7 @@ impl Git {
             let mut args = vec!["-c", "core.quotePath=false", "check-ignore", "--no-index", "--"];
             args.extend(paths.iter().map(String::as_str));
             // 1: none of them is ignored.
-            let (_, said) = self.run_coded(&args, &[], Some(1))?;
+            let (_, said) = self.run_coded(&args, &[], None, Some(1))?;
             let ignored: std::collections::BTreeSet<&str> = said.lines().collect();
             for p in paths.iter().filter(|p| !ignored.contains(p.as_str())) {
                 if !p.ends_with('/') {
@@ -667,32 +658,21 @@ impl Git {
     /// moved moved, so a clone made from here holds origin's alone. Reads no
     /// network.
     pub fn version_tags(&self) -> Result<Vec<String>, String> {
-        use std::fmt::Write as _;
-        let listed = self.run(&[
-            "for-each-ref",
-            "--format=%(refname) %(objectname)",
-            &format!("{ORIGIN_TAGS}v*"),
-            VERSION_TAGS,
-        ])?;
+        let pat = format!("{ORIGIN_TAGS}v*");
+        let listed = self.run(&["for-each-ref", "--format=%(refname) %(objectname)", &pat, VERSION_TAGS])?;
         let (mut origin, mut local) = (BTreeMap::new(), BTreeMap::new());
-        for (refname, object) in listed.lines().filter_map(|l| l.split_once(' ')) {
-            if let Some(name) = refname.strip_prefix(ORIGIN_TAGS) {
-                origin.insert(name, object);
-            } else if let Some(name) = refname.strip_prefix("refs/tags/") {
-                local.insert(name, object);
+        for (r, o) in listed.lines().filter_map(|l| l.split_once(' ')) {
+            if let Some(n) = r.strip_prefix(ORIGIN_TAGS) {
+                origin.insert(n, o);
+            } else if let Some(n) = r.strip_prefix("refs/tags/") {
+                local.insert(n, o);
             }
         }
-        let mut updates = String::new();
-        for name in local.keys().filter(|n| !origin.contains_key(*n)) {
-            let _ = writeln!(updates, "delete refs/tags/{name}");
-        }
-        for (name, object) in &origin {
-            if local.get(name) != Some(object) {
-                let _ = writeln!(updates, "update refs/tags/{name} {object}");
-            }
-        }
-        if !updates.is_empty() {
-            self.run_stdin(&["update-ref", "--stdin"], updates.as_bytes())?;
+        let del = local.keys().filter(|n| !origin.contains_key(*n)).map(|n| format!("delete refs/tags/{n}\n"));
+        let upd = origin.iter().filter(|(n, o)| local.get(*n) != Some(*o));
+        let batch: String = del.chain(upd.map(|(n, o)| format!("update refs/tags/{n} {o}\n"))).collect();
+        if !batch.is_empty() {
+            self.run_coded(&["update-ref", "--stdin"], &[], Some(batch.as_bytes()), None)?;
         }
         self.lines(&["tag", "--list", "v[0-9]*", "--sort=-version:refname"])
     }
