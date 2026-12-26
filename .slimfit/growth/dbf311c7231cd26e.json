@@ -1,0 +1,10 @@
+{
+  "tree": "1c62943024872be48a6ca7040d3fd2ffd98bc1b1+b0fa0c7f2f8aa7e3",
+  "lines": 123,
+  "serves": "factorium#1109",
+  "considered": "the landing's making beside the ticks (Work::StackMerge, Dirs::make), reused for the making itself; Flight's stages and Ticket's lock, reused to hold the move meanwhile; the once-a-tick worktree listing, deleted",
+  "reviewer": "codex:01a2b4ac-e05b-70d3-a471-a6f950b90e67:default",
+  "author": "claude-code:15608767-714b-5c42-931f-4a537fbf75a7:opus",
+  "cut": "crates/factorium/src/workdir.rs: take the untouched entry with remove in work_dir_ready, return its Ready by value, and drop the duplicate slot removal in work_dir_making and work_dir_used call in work_dir_ready since work_dir_made already marks and reinserts it. In BaseMerge::onto, keep the merge result, call keep_verdicts through if let Ok((_, regenerated)) = &result, and return Ok(result) since Git::merge already returns a String error.",
+  "answer": "both made: work_dir_ready takes the entry by remove, and BaseMerge::onto keeps the merge result; its error is still made a String there, as Git::merge gives a NoMerge"
+}

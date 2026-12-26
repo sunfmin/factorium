@@ -226,13 +226,11 @@ impl BaseMerge {
     /// Merges it onto what `here` has checked out, the records it took from the tip's copy keeping
     /// the base's verdicts the gate does not rewrite.
     fn onto(&self, here: &Git) -> Answer<Merge> {
-        match here.clone().dated_at(self.at).merge(&self.base, &self.message, &self.records) {
-            Ok((sha, regenerated)) => {
-                crate::line::keep_verdicts(here, &self.base, &regenerated)?;
-                Ok(Ok((sha, regenerated)))
-            }
-            Err(e) => Ok(Err(e.to_string())),
+        let merge = here.clone().dated_at(self.at).merge(&self.base, &self.message, &self.records);
+        if let Ok((_, regenerated)) = &merge {
+            crate::line::keep_verdicts(here, &self.base, regenerated)?;
         }
+        Ok(merge.map_err(|e| e.to_string()))
     }
 }
 
@@ -483,8 +481,8 @@ impl App {
         Dirs { host: self.host.clone(), data: self.data(), backend: backend.into(), caches: m.caches.clone() }
     }
 
-    /// The work dir this process made of `c`'s move as it is `wanted`, unless something ran in it
-    /// since ([`App::work_dir_touched`]).
+    /// Takes the work dir this process made of `c`'s move as it is `wanted`, unless something ran in
+    /// it since ([`App::work_dir_touched`]); [`App::work_dir_made`] keeps it again.
     pub(crate) fn work_dir_ready(&self, c: &Checkout, backend: &str, wanted: &Wanted) -> Option<Ready> {
         let slot = self.data().cache(wanted.kind, &c.name, 0);
         let same = |u: &Untouched| {
@@ -493,9 +491,8 @@ impl App {
                 && (&was.rev, &was.label, &was.merge) == (&now.rev, &now.label, &now.merge)
                 && u.ready.here.dir.is_dir()
         };
-        let ready = self.memory.lock().unwrap().untouched.get(&slot).filter(|u| same(u)).map(|u| u.ready.clone())?;
-        self.work_dir_used(&ready.here.dir);
-        Some(ready)
+        // One made as something else is no longer as it was, even where making it anew fails half way.
+        self.memory.lock().unwrap().untouched.remove(&slot).filter(same).map(|u| u.ready)
     }
 
     /// Makes the work dir of `c`'s move as it is `wanted` ([`Dirs::make`]), or takes the one it
@@ -508,9 +505,6 @@ impl App {
         wanted: &Wanted,
         here: Option<Git>,
     ) -> Task<Answer<Ready>> {
-        // One made before is no longer as it was, even where this fails half way.
-        let slot = self.data().cache(wanted.kind, &c.name, 0);
-        self.memory.lock().unwrap().untouched.remove(&slot);
         let (dirs, c, w) = (self.dirs(backend), c.clone(), wanted.clone());
         Task::blocking(move || {
             let here = match here {
