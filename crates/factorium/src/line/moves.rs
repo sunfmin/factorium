@@ -553,8 +553,11 @@ impl App {
                     f.stage,
                     Stage::Listing { .. } | Stage::Record(Record::Mutants { .. } | Record::Filed(..))
                 );
+                let finishing_cut = matches!(f.stage, Stage::Finishing(_) | Stage::Record(Record::Cut(..)));
                 let result = f.drive(self, live, settings, &mut part).await;
-                if listed && matches!(result, Ok(Progress::Done(_))) {
+                if (listed && matches!(result, Ok(Progress::Done(_))))
+                    || (finishing_cut && matches!(&result, Ok(Progress::Done(d)) if d["failed"].is_string()))
+                {
                     pass.carried.push((checkout.clone(), kind));
                 }
                 result
@@ -641,9 +644,9 @@ impl App {
         let stage = match l.due(mv, &look, || self.tips(c, &git, l.merging.as_deref()))? {
             Err(not) => {
                 if let (NotDue::CutFailed { .. }, Some(failed)) = (&not, &l.cut_failed)
-                    && let Some(did) = self.cut_read_back(c, failed).await?
+                    && let Some(progress) = self.cut_read_back(c, failed, waited).await?
                 {
-                    return Ok(Progress::Done(did));
+                    return Ok(progress);
                 }
                 return Ok(Progress::Wait(line::why(not)));
             }

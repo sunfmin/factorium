@@ -349,3 +349,96 @@ async fn a_landing_past_the_cut_bound_as_the_cut_before_it_is_made_is_no_uncut_f
     assert_eq!(cut(&next).unwrap()["version"], "v0.1.1", "{:?}", next.lines);
     assert_eq!(w.finding("uncut:web").await, None);
 }
+
+#[tokio::test]
+async fn a_failed_cuts_read_back_blocking_in_homebrew_runs_beside_the_ticks_and_records_once_it_answers() {
+    let w = World::new();
+    w.installed("web");
+    w.host.programs.fault("upgrade-refused", true);
+    let wk = w.working(CLAUDE, "a").await;
+    w.done(&wk, "a", "x").await;
+    let t = w.tick().await;
+    let failed = t.lines.iter().find(|l| l["cut"] == "web").expect("a cut ran");
+    assert!(failed["failed"].is_string(), "{failed}");
+    assert!(w.finding("cut:web:v0.1.0").await.is_some());
+    assert!(!w.app.moves_run(), "no read-back started on the tick the cut failed");
+
+    // Homebrew now has v0.1.0, but `brew list --versions` blocks until the scenario releases it.
+    w.host.programs.fault("upgrade-refused", false);
+    let (hook, mut starts, end) = paused();
+    {
+        let mut brew = w.host.programs.brew.lock().unwrap();
+        brew.installed.insert("web".into(), "0.1.0".into());
+        brew.during_list = Some(hook);
+    }
+    let lists = || w.host.brewed().iter().filter(|b| *b == "list --versions web").count();
+    let before_lists = lists();
+    let cut = |t: &Tick| t.lines.iter().find(|l| l["cut"] == "web").cloned();
+    ticks_until(&w, "read-back calling Homebrew", |t| {
+        assert!(cut(t).is_none(), "not recorded before Homebrew answers: {:?}", t.lines);
+        starts.try_recv().is_ok()
+    })
+    .await;
+    assert!(w.app.moves_run(), "read-back runs beside the ticks");
+    for _ in 0..2 {
+        let t = tick_quick(&w).await;
+        assert!(cut(&t).is_none(), "read-back still runs: {:?}", t.lines);
+    }
+    assert_eq!(w.recorded("CutMade"), 0, "not recorded before read-back finishes");
+    assert_eq!(lists(), before_lists + 1, "no second read-back started while one runs");
+
+    end.send(()).unwrap();
+    bounded("read-back ending", w.app.held_ended()).await;
+    let t = tick_quick(&w).await;
+    let read = cut(&t).expect("the tick after read-back ends records the cut");
+    assert_eq!(
+        (&read["version"], &read["read_back"], &read["installed"]),
+        (&serde_json::json!("v0.1.0"), &serde_json::json!(true), &serde_json::json!("web"))
+    );
+    assert_eq!(w.recorded("CutMade"), 1);
+    assert_eq!(w.finding("cut:web:v0.1.0").await, None);
+    assert!(!w.app.moves_run());
+}
+
+#[tokio::test]
+async fn a_failed_cuts_read_back_blocking_in_binary_proof_runs_beside_the_ticks_and_records_once_it_proves() {
+    let w = World::new();
+    w.installed("web");
+    w.host.programs.fault("upgrade-refused", true);
+    let wk = w.working(CLAUDE, "a").await;
+    w.done(&wk, "a", "x").await;
+    let t = w.tick().await;
+    assert!(t.lines.iter().any(|l| l["cut"] == "web" && l["failed"].is_string()), "{:?}", t.lines);
+    assert!(w.finding("cut:web:v0.1.0").await.is_some());
+
+    // Homebrew installs v0.1.0 whose binary proof blocks until `dir/release` is written.
+    w.host.programs.fault("upgrade-refused", false);
+    let dir = w.dir.join("proof");
+    let script = format!("#!/bin/sh\n{} || exit 1\necho '{{\"findings\": []}}'\n", w.holds(&dir));
+    w.links_version("web", "0.1.0", &script);
+    crate::fixture::link_bin(&w.dir, "web", w.app_now());
+    w.host.programs.brew.lock().unwrap().installed.insert("web".into(), "0.1.0".into());
+
+    let cut = |t: &Tick| t.lines.iter().find(|l| l["cut"] == "web").cloned();
+    ticks_until(&w, "read-back proving the binary", |t| {
+        assert!(cut(t).is_none(), "not recorded before proof ends: {:?}", t.lines);
+        dir.join("started").exists()
+    })
+    .await;
+    assert!(w.app.moves_run(), "read-back runs beside the ticks");
+    let t = tick_quick(&w).await;
+    assert!(cut(&t).is_none(), "tick returns while proof runs: {:?}", t.lines);
+    assert_eq!(w.recorded("CutMade"), 0);
+
+    std::fs::write(dir.join("release"), "").unwrap();
+    bounded("read-back proof ending", w.app.held_ended()).await;
+    let t = tick_quick(&w).await;
+    let read = cut(&t).expect("the tick after proof ends records the cut");
+    assert_eq!(
+        (&read["version"], &read["read_back"], &read["installed"]),
+        (&serde_json::json!("v0.1.0"), &serde_json::json!(true), &serde_json::json!("web"))
+    );
+    assert_eq!(w.recorded("CutMade"), 1);
+    assert_eq!(w.finding("cut:web:v0.1.0").await, None);
+    assert!(!w.app.moves_run());
+}
