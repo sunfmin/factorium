@@ -8,6 +8,7 @@ use std::path::PathBuf;
 
 use clap::{CommandFactory, Parser, Subcommand};
 use factorium::host::shell::{GRACE, MERGED_ONTO, TAIL_LINES};
+use factorium::host::{READ_WAIT, TITLE_MAX};
 use factorium::{Answer, Apart, App, Caller, Distinct, Filing, OUTPUTS_KEPT, Part, Refusal, Session, Share};
 use factorium_domain::daemon::{CHECK_LIMIT_S, RECHECK_S, SAID_LINES};
 use factorium_domain::declared::{self, FITS, Gate};
@@ -28,7 +29,7 @@ const OWNER: &str = "Run by the owner";
 
 /// The manual: clap's command tree, each command's text read from its doc
 /// comment as written, a group's (`issue`) ended by its [`commands`]; and
-/// [`FactoriumToml`], its defaults the declaration's own.
+/// [`FactoriumToml`], its defaults the declaration's own, and [`BackendCalls`].
 pub fn manual() -> agent_help::Help {
     let cli = Cli::command();
     let name = cli.get_name().to_owned();
@@ -37,6 +38,9 @@ pub fn manual() -> agent_help::Help {
     let gate = Gate::default();
     agent_help::Help::new(cli)
         .topic::<FactoriumToml>()
+        .topic::<BackendCalls>()
+        .constant("SCREEN_WAIT_S", READ_WAIT.as_secs())
+        .constant("TITLE_MAX", TITLE_MAX)
         .constant("FAST", &gate.fast)
         .constant("FAST_LIMIT", gate.fast_limit)
         .constant("SLOW_LIMIT", gate.slow_limit)
@@ -87,6 +91,11 @@ pub fn help(of: &[String]) -> Result<String, Refusal> {
 #[derive(agent_help::Topic)]
 #[topic(name = "factorium-toml")]
 struct FactoriumToml;
+
+#[doc = include_str!("backend.md")]
+#[derive(agent_help::Topic)]
+#[topic(name = "backend")]
+struct BackendCalls;
 
 /// `command`, under `parent`, with each group in it, itself among them,
 /// its text ended by a `## Commands` list of its visible subcommands, each

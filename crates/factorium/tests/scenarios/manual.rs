@@ -227,6 +227,58 @@ fn the_help_holds_every_key_of_factorium_toml() {
     assert!(index.contains("- `factorium help factorium-toml`: "), "found from `--help`:\n{index}");
 }
 
+/// `help backend` lists the calls the client makes of a backend, flag for
+/// flag, and no others: each method, given the help's own placeholders, is
+/// refused and leaves the call it made.
+#[test]
+fn the_help_holds_every_call_of_the_backend() {
+    use factorium_host::{Backend, Changes, Priority, Programs, Said, TerminalRun};
+    use std::{path::Path, sync::Mutex, time::Duration};
+    #[derive(Default)]
+    struct Refusing(Mutex<Vec<String>>);
+    impl Programs for Refusing {
+        fn run(&self, _: &str, args: &[&str]) -> Said {
+            let mut args = args.to_vec();
+            // The line is wrapped, its pid's file named anew each run.
+            if args[..2] == ["terminal", "run"] {
+                *args.last_mut().unwrap() = "<line>";
+            }
+            self.0.lock().unwrap().push(args.join(" "));
+            Said { ok: false, out: r#"{"error":"no"}"#.into(), err: String::new() }
+        }
+    }
+    let said = Refusing::default();
+    let (backend, tree) = (Backend::new(&said, "b"), Path::new("<worktree>"));
+    let _ = backend.worktree(Path::new("<repo>"), "<name>", "<branch>", "<commit>", "<comment>");
+    let _ = (backend.worktrees(), backend.show_as(tree, "<name>"), backend.comment(tree, "<comment>"));
+    let _ = (backend.clear(tree), backend.remove(tree, Changes::Discard));
+    let _ = backend.open(Path::new("<dir>"), "<title>", "<line>", Some("<group>"));
+    let _ = (backend.ready("<handle>"), backend.send("<handle>", "<text>"), backend.press("<handle>", "<key>"));
+    let _ = (backend.deliver("<handle>", "<text>", Some("<key>")), backend.screen("<handle>"));
+    let _ = (backend.terminals(), backend.close("<handle>"));
+    let run = TerminalRun {
+        dir: Path::new("<dir>"),
+        title: "<title>",
+        group: "<group>",
+        command: "<line>",
+        env: &[],
+        limit: Duration::from_secs(1),
+        timeout_secs: 1,
+        priority: Priority::Normal,
+        kept: None,
+    };
+    let _ = backend.terminal_run(run, &|_| {}, &|| false);
+    let mut made = said.0.into_inner().unwrap();
+    made.iter_mut().for_each(|call| *call = call.replace("--timeout 1 ", "--timeout <seconds> "));
+
+    let help = cli::manual().topic_help("backend").unwrap();
+    let calls = help.lines().filter_map(|l| l.strip_prefix("- `")?.split_once("`: "));
+    let mut told: Vec<_> = calls.map(|(call, _)| call.replace(['[', ']'], "")).collect();
+    made.sort();
+    told.sort();
+    assert_eq!(told, made, "`help backend` names other calls than factorium makes:\n{help}");
+}
+
 /// `worker done --help` says what to run before it, and what its landing
 /// runs; `issue show --help` whose the role it answers is.
 #[test]

@@ -33,16 +33,11 @@ to a standalone CLI behind one contract.
 
 ### Backend CLI contract
 
+Each call factorium makes, its flags and the answer read, is in
+`factorium help backend` (`crates/factorium/src/backend.md`), their one home.
 Commands emit one JSON object on stdout (exit 0) or `{"error": "…"}`
-(non-zero), plus `doctor` and `--version`:
-
-- **Worktrees**: `worktree create|list|set|remove|clear`. `remove` keeps
-  uncommitted changes (refused) but with `--force`, a line work dir's.
-- **Terminals**: `terminal open|ready|send|press|deliver|screen|list|close`
-  (`--group factorium:<checkout>` for workers, `factorium` for watch/owner
-  chat; `screen` returns `running`+`lines` or `exited`, error/timeout ->
-  `Term::Unreadable`), plus `terminal run` (runs a line job in a non-focused
-  window for live viewing/cancel, excluded from `terminal list`).
+(non-zero). A backend also has `doctor` and `--version`, for people and
+factorium's fixes; factorium calls neither.
 
 ### Rex backend semantics (`factorium-rex`)
 
