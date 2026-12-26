@@ -1,0 +1,7 @@
+{
+  "tree": "5e8bdcd3497763e06371f35e82a38a3e8bef42e0+d1fba762150c532c",
+  "picker": "codex:01a2b3fd-6c90-7ad0-8895-65bea9684a4a:default",
+  "author": "claude-code:bc5b8edc-3216-54c7-a15a-bba65470e2f6:opus",
+  "none": "The new test explicitly retrieves the backend topic and compares every documented call with the client's calls, so replacing the entire manual would fail it.",
+  "added_lines": 9
+}
