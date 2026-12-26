@@ -310,3 +310,53 @@ fn a_git_dated_at_a_time_commits_at_it_and_answers_it() {
     assert_eq!(git.committed_at(&one).unwrap(), 1_700_000_000);
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn version_tags_skips_update_ref_when_synced_and_batches_changes_into_one_call() {
+    let (home, dir) = scratch("version-tags");
+    let origin = Git::new(&home, dir.join("origin"));
+    origin.init("one").unwrap();
+    let one = head(&origin);
+    origin.run(&["tag", "v0.1.0"]).unwrap();
+    origin.run(&["tag", "v0.2.0"]).unwrap();
+    let branch = origin.run(&["symbolic-ref", "--short", "HEAD"]).unwrap();
+    Git::new(&home, &dir).run(&["clone", "--quiet", &origin.dir.to_string_lossy(), "here"]).unwrap();
+    let here = Git::new(&home, dir.join("here"));
+    here.fetch(&branch).unwrap();
+    assert_eq!(here.version_tags().unwrap(), ["v0.2.0", "v0.1.0"]);
+
+    // When local refs/tags/v* already match refs/remotes/origin/tags/v*, no update-ref runs.
+    let mut tags = Vec::new();
+    let synced = ran(&home, || tags = here.version_tags().unwrap());
+    assert_eq!(tags, ["v0.2.0", "v0.1.0"]);
+    assert_eq!(synced.iter().filter(|c| *c == "update-ref").count(), 0, "no update-ref when synced: {synced:?}");
+
+    // Origin adds multiple tags, moves an existing one, and local holds extra tags origin lacks:
+    // all changes apply in a single update-ref invocation and return newest-first by version.
+    let two = commit(&origin, "f", "at two\n");
+    origin.run(&["tag", "--force", "v0.2.0", &two]).unwrap();
+    origin.run(&["tag", "v0.10.0", &two]).unwrap();
+    origin.run(&["tag", "v0.3.0", &two]).unwrap();
+    origin.run(&["tag", "--delete", "v0.1.0"]).unwrap();
+    here.run(&["tag", "v0.99.0", &one]).unwrap();
+    here.fetch(&branch).unwrap();
+
+    let changed = ran(&home, || tags = here.version_tags().unwrap());
+    assert_eq!(tags, ["v0.10.0", "v0.3.0", "v0.2.0"]);
+    assert_eq!(
+        changed.iter().filter(|c| *c == "update-ref").count(),
+        1,
+        "all adds, moves and deletes in one update-ref: {changed:?}"
+    );
+    assert_eq!(here.sha("refs/tags/v0.2.0").unwrap(), two);
+    assert_eq!(here.sha("refs/tags/v0.3.0").unwrap(), two);
+    assert_eq!(here.sha("refs/tags/v0.10.0").unwrap(), two);
+    assert!(here.sha("refs/tags/v0.1.0").is_err(), "deleted on origin");
+    assert!(here.sha("refs/tags/v0.99.0").is_err(), "local-only tag dropped");
+
+    // Calling again once synced spawns no update-ref.
+    let again = ran(&home, || tags = here.version_tags().unwrap());
+    assert_eq!(tags, ["v0.10.0", "v0.3.0", "v0.2.0"]);
+    assert_eq!(again.iter().filter(|c| *c == "update-ref").count(), 0, "synced again: {again:?}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}

@@ -118,9 +118,24 @@ impl Git {
         self.run_coded(args, env, None).map(|(_, said)| said)
     }
 
+    /// [`Git::run`], with `input` fed to git's stdin.
+    fn run_stdin(&self, args: &[&str], input: &[u8]) -> Result<String, String> {
+        self.run_io(args, &[], Some(input), None).map(|(_, said)| said)
+    }
+
     /// [`Git::run_with`], exiting `also` answered as well, with its exit code.
     fn run_coded(&self, args: &[&str], env: &[(&str, &Path)], also: Option<i32>) -> Result<(i32, String), String> {
-        let out = self.output(args, env, None)?;
+        self.run_io(args, env, None, also)
+    }
+
+    fn run_io(
+        &self,
+        args: &[&str],
+        env: &[(&str, &Path)],
+        input: Option<&[u8]>,
+        also: Option<i32>,
+    ) -> Result<(i32, String), String> {
+        let out = self.output(args, env, input)?;
         let said = String::from_utf8_lossy(&out.stdout).trim().to_string();
         let code = out.status.code();
         if out.status.success() || (also.is_some() && code == also) {
@@ -652,17 +667,32 @@ impl Git {
     /// moved moved, so a clone made from here holds origin's alone. Reads no
     /// network.
     pub fn version_tags(&self) -> Result<Vec<String>, String> {
-        let refs = |pattern: &str, strip: usize| -> Result<Vec<(String, String)>, String> {
-            let format = format!("--format=%(refname:lstrip={strip}) %(objectname)");
-            let listed = self.run(&["for-each-ref", &format, pattern])?;
-            Ok(listed.lines().filter_map(|l| l.split_once(' ')).map(|(n, o)| (n.into(), o.into())).collect())
-        };
-        let origin = refs(&format!("{ORIGIN_TAGS}v*"), 4)?;
-        for (name, _) in refs(VERSION_TAGS, 2)?.iter().filter(|here| !origin.iter().any(|o| o.0 == here.0)) {
-            self.run(&["update-ref", "-d", &format!("refs/tags/{name}")])?;
+        use std::fmt::Write as _;
+        let listed = self.run(&[
+            "for-each-ref",
+            "--format=%(refname) %(objectname)",
+            &format!("{ORIGIN_TAGS}v*"),
+            VERSION_TAGS,
+        ])?;
+        let (mut origin, mut local) = (BTreeMap::new(), BTreeMap::new());
+        for (refname, object) in listed.lines().filter_map(|l| l.split_once(' ')) {
+            if let Some(name) = refname.strip_prefix(ORIGIN_TAGS) {
+                origin.insert(name, object);
+            } else if let Some(name) = refname.strip_prefix("refs/tags/") {
+                local.insert(name, object);
+            }
+        }
+        let mut updates = String::new();
+        for name in local.keys().filter(|n| !origin.contains_key(*n)) {
+            let _ = writeln!(updates, "delete refs/tags/{name}");
         }
         for (name, object) in &origin {
-            self.run(&["update-ref", &format!("refs/tags/{name}"), object])?;
+            if local.get(name) != Some(object) {
+                let _ = writeln!(updates, "update refs/tags/{name} {object}");
+            }
+        }
+        if !updates.is_empty() {
+            self.run_stdin(&["update-ref", "--stdin"], updates.as_bytes())?;
         }
         self.lines(&["tag", "--list", "v[0-9]*", "--sort=-version:refname"])
     }
