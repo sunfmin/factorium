@@ -1,0 +1,59 @@
+{
+  "tip": "c9db164e8f1507d5ba3ff6b77fb147dcc1ddacb1",
+  "from": "222206498bc05840038d59aea979ac1718067e99",
+  "pool": 260,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/domain/src/line.rs:687:41: replace || with && in Line::landings",
+        "outcome": "killed",
+        "at": "2:41"
+      },
+      {
+        "name": "crates/factorium/src/line.rs:172:93: replace + with - in App::line_look",
+        "outcome": "killed",
+        "at": "16:93"
+      },
+      {
+        "name": "crates/factorium/src/accounts.rs:57:9: replace App::running -> Answer<BTreeMap<String, u32>> with Answer::from(BTreeMap::from_iter([(\"xyzzy\".into(), 1)]))",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/line/moves.rs:131:9: replace Record::write -> Answer<Stage> with Answer::new()",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/domain/src/push.rs:63:9: replace Refusals::found -> Found with Default::default()",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/domain/src/push.rs:52:64: replace > with == in Refusals::lasts",
+        "outcome": "killed",
+        "at": "2:64"
+      },
+      {
+        "name": "crates/factorium/src/beside.rs:145:9: replace Work::restart -> Restart with Default::default()",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/line/stack.rs:469:9: replace App::stack_pushed -> Answer<bool> with Answer::new(true)",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/domain/src/start.rs:33:35: replace * with /",
+        "outcome": "killed",
+        "at": "33:35"
+      },
+      {
+        "name": "crates/factorium/src/life.rs:98:9: replace App::make_worktree -> Answer<(String, Next)> with Answer::new((\"xyzzy\".into(), Default::default()))",
+        "outcome": "unviable",
+        "at": "9:9"
+      }
+    ]
+  }
+}

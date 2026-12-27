@@ -534,7 +534,8 @@ impl Git {
     /// Forgets a worker's worktree at `path` and its `branch`, whatever of
     /// them is left.
     pub fn forget(&self, path: &Path, branch: &str) {
-        let _ = self.worktree_remove(path);
+        // Forced twice: git holds one whose `worktree add` was killed locked, as `initializing`.
+        let _ = self.run(&["worktree", "remove", "--force", "--force", &path.to_string_lossy()]);
         let _ = self.run(&["branch", "-D", branch]);
     }
 

@@ -1,6 +1,7 @@
 //! A worker's life, from start to end: the one module that starts a worker
-//! and ends it. A start takes the issue, opens the worker's session in its
-//! worktree ([`crate::kept`]), records it started and hands it its brief; a
+//! and ends it. A start takes the issue and makes its worktree ([`crate::kept`])
+//! beside the ticks ([`Starting`]); a later tick opens the worker's session
+//! in it, records it started and hands it its brief; a
 //! start that fails after its session opened is undone: what it opened is
 //! closed and its issue is free again; one the daemon died in the middle of
 //! is undone when it starts again ([`App::free_unstarted`]). Every end,
@@ -14,14 +15,14 @@ use factorium_domain::issue::{
 use factorium_domain::mutants;
 use factorium_domain::outbox::{Outcome, Sender};
 use factorium_domain::settings::Settings;
-use factorium_domain::tracker;
+use factorium_domain::tracker::{self, WorkerRow};
 use factorium_domain::when;
 use factorium_domain::worker::{self as w, Started, StartedRole, Status, Workers};
-use factorium_domain::worker_id;
 use factum::Uuid;
 use serde_json::json;
 
-use crate::kept::{Resumed, WorkerBranch};
+use crate::beside::{Task, Work};
+use crate::kept::{Next, Resumed, WorkerBranch};
 use crate::session::{Pick, Role, cheap_steps};
 use crate::{Answer, App, Refusal, Want, fail};
 
@@ -40,47 +41,165 @@ impl End {
     }
 }
 
+/// A worker's start while its worktree is made beside the ticks, until a tick takes it up.
+pub(crate) struct Starting {
+    of: WorkerBranch,
+    /// What its session is to open on.
+    pub(crate) pick: Pick,
+    backend: String,
+    /// The wall and the awake clock as it began.
+    since: (i64, Option<i64>),
+    /// What it goes ahead of, if it is urgent.
+    ahead_of: Option<Vec<String>>,
+    /// Answers the proving tip it read, and the worktree made.
+    pub(crate) run: Task<Answer<(String, Next)>>,
+}
+
+impl Starting {
+    /// Its issue, `checkout#number`.
+    pub(crate) fn issue(&self) -> String {
+        format!("{}#{}", self.of.checkout, self.of.number)
+    }
+}
+
 impl App {
-    /// Starts a worker on issue `number` of `checkout`. Its take claims the
-    /// issue ([`TakeIssue`]) until the start is recorded or undone, so no
-    /// command that abandons a worktree acts on it meanwhile (factorium#189);
-    /// a person's stop meanwhile ends its worker at its end ([`App::stopped_meanwhile`]).
-    pub(crate) async fn start_worker(&self, checkout: &str, number: u64, settings: &Settings) -> Answer {
+    /// Begins a worker's start on issue `number` of `checkout`, beside the ticks: git writes a
+    /// large worktree for a minute. A later tick takes it up ([`App::take_up_start`]). `ahead_of`:
+    /// what an urgent one goes ahead of.
+    pub(crate) async fn begin_start(
+        &self,
+        checkout: &str,
+        number: u64,
+        settings: &Settings,
+        ahead_of: Option<Vec<String>>,
+    ) -> Answer<()> {
         let c = self.checkout(checkout).await?;
-        let mut issue = self.issue(checkout, number).await?;
+        let issue = self.issue(checkout, number).await?;
         let pick = self.pick(checkout, &issue.on).await?;
-        let attempt = issue.attempts + 1;
-        let worker = worker_id(checkout, number, attempt);
+        let of = WorkerBranch { checkout: checkout.into(), number, attempt: issue.attempts + 1 };
+        let (app, backend, since) = (self.clone(), settings.backend().to_string(), (self.now(), Some(self.awake())));
+        let (c, to, on) = (c, of.clone(), backend.clone());
+        let run =
+            Task::blocking(move || tokio::runtime::Handle::current().block_on(app.make_worktree(&c, &issue, &to, &on)));
+        self.beside_add(Work::Start(Box::new(Starting { of, pick, backend, since, ahead_of, run })));
+        Ok(())
+    }
+
+    /// The part of a start beside the ticks: the proving tip fetched, the issue taken, its worktree
+    /// made. The take claims the issue ([`TakeIssue`]) until the start is recorded or undone, so no
+    /// command that abandons a worktree acts on it meanwhile (factorium#189).
+    async fn make_worktree(
+        &self,
+        c: &Checkout,
+        issue: &Issue,
+        of: &WorkerBranch,
+        backend: &str,
+    ) -> Answer<(String, Next)> {
         // Unread, the tip leaves no worktree to start in (ADR 0021): nothing is taken.
         let tip = self.host.git(&c.path).fetch(&c.proving).map_err(fail("git"))?;
-        let pid = std::process::id();
-        self.submit::<TakeIssue>(Taking { checkout: checkout.into(), number, worker, pid }).await?;
-        let started = async {
-            let opened = async {
-                // Read once taken: a comment made before is in its brief, one made after is owed to it.
-                issue.comments = self.issue(checkout, number).await?.comments;
-                self.open_worker(&c, &issue, (attempt, worker), &pick, tip, settings).await
-            };
-            let (st, typed) = match opened.await {
-                Ok(opened) => opened,
-                Err(r) => {
-                    self.submit::<ReleaseIssue>(Take { checkout: checkout.into(), number, worker }).await?;
-                    return Err(r);
+        let (checkout, number, pid) = (of.checkout.clone(), of.number, std::process::id());
+        self.submit::<TakeIssue>(Taking { checkout, number, worker: of.id(), pid, awake: Some(self.awake()) }).await?;
+        let next = self.next_worktree(c, issue, of, &tip, backend).await?;
+        Ok((tip, next))
+    }
+
+    /// Takes up a start whose worktree is made, or failed: its session opens and is recorded. A
+    /// person's stop meanwhile ends it, before its session opens or at its end
+    /// ([`App::stopped_meanwhile`]). Whatever became of it, its claim is freed.
+    pub(crate) async fn take_up_start(&self, s: Starting, settings: &Settings) -> Answer {
+        let Starting { of, pick, backend, ahead_of, run, .. } = s;
+        let made = run.result().await.unwrap_or_else(|e| Err(Refusal::new("panicked", e.to_string())));
+        let mut started = self.open_made(&of, &pick, &backend, made, settings).await;
+        let claim = Claim::of(Claimant::Start, std::process::id());
+        self.unclaim(Claiming { checkout: of.checkout, number: of.number, claim }).await?;
+        if let (Ok(shown), Some(ahead_of)) = (&mut started, ahead_of) {
+            shown["urgent"] = json!({ "ahead_of": ahead_of });
+        }
+        started
+    }
+
+    async fn open_made(
+        &self,
+        of: &WorkerBranch,
+        pick: &Pick,
+        backend: &str,
+        made: Answer<(String, Next)>,
+        settings: &Settings,
+    ) -> Answer {
+        let (checkout, number, worker) = (of.checkout.as_str(), of.number, of.id());
+        let mut shown = json!({ "worker": worker, "issue": format!("{checkout}#{number}") });
+        // Read now: an edit or a comment made before is in its brief, one made after is owed to it.
+        let issue = self.issue(checkout, number).await?;
+        let opened = async {
+            let made = made?;
+            if let Some(why) = issue.left_why() {
+                // One it was to resume is an earlier attempt's: it stays.
+                if made.1.resumed.is_none() && made.1.path.exists() {
+                    self.release_unopened(&of.unstarted(&made.1.path, backend)).await?;
                 }
-            };
-            let shown = json!({ "worker": worker, "issue": format!("{checkout}#{number}"), "harness": st.harness, "account": st.account, "worktree": st.worktree });
-            match self.begin(worker, &st, typed).await {
-                Ok(()) => {
-                    self.pass_early(worker, &issue).await?;
-                    self.stopped_meanwhile(checkout, number, worker, shown).await
-                }
-                Err((why, r)) => Err(self.undo_start(worker, &st, why, r).await),
+                return Ok(Err(why));
+            }
+            let c = self.checkout(checkout).await?;
+            self.open_worker(&c, &issue, of, pick, made, (backend, settings)).await.map(Ok)
+        };
+        let opened = opened.await;
+        if !matches!(opened, Ok(Ok(_))) {
+            match self.submit::<ReleaseIssue>(Take { checkout: checkout.into(), number, worker }).await {
+                Err(r) if r.code == "ended" => {}
+                released => released?,
             }
         }
-        .await;
-        let claim = Claim { by: Claimant::Start, pid };
-        self.unclaim(Claiming { checkout: checkout.into(), number, claim }).await?;
-        started
+        let (st, typed) = match opened? {
+            Ok(opened) => opened,
+            Err(why) => {
+                shown["ended"] = json!(why);
+                return Ok(shown);
+            }
+        };
+        (shown["harness"], shown["account"], shown["worktree"]) =
+            (json!(st.harness), json!(st.account), json!(st.worktree));
+        match self.begin(worker, &st, typed).await {
+            Ok(()) => {
+                self.pass_early(worker, &issue).await?;
+                self.stopped_meanwhile(checkout, number, worker, shown).await
+            }
+            Err((why, r)) => Err(self.undo_start(worker, &st, why, r).await),
+        }
+    }
+
+    /// Whether a start's worktree was being made beside the ticks, once that ended: the next tick
+    /// takes it up.
+    pub async fn start_made(&self) -> bool {
+        self.until_ended(|w| matches!(w, Work::Start(_))).await;
+        self.beside_any::<Box<Starting>>(|_| true)
+    }
+
+    /// Whether the worktree of `of` is being made beside the ticks, or waits for a tick to take it up.
+    pub(crate) fn making_tree(&self, of: &WorkerBranch) -> bool {
+        self.beside_any::<Box<Starting>>(|s| s.of == *of)
+    }
+
+    /// The starts under way, each issue and since when (the wall and the awake clock, ms), the
+    /// `live` workers' not among them: those that took their issue, as any process reads them, and this process's own before that.
+    pub(crate) async fn starting(&self, live: &[WorkerRow]) -> Answer<Vec<(Issue, (i64, Option<i64>))>> {
+        let mut under_way = Vec::new();
+        for row in self.rows(tracker::held()).await? {
+            if live.iter().any(|w| Some(w.worker) == row.holder.worker) {
+                continue;
+            }
+            let issue = self.issue(&row.checkout, row.number).await?;
+            if let Some((at, awake)) =
+                issue.claim.as_ref().filter(|c| c.by == Claimant::Start).map(|c| (c.at, c.awake_at))
+            {
+                under_way.push((issue, (at.unwrap_or_else(|| self.now()), awake)));
+            }
+        }
+        for (of, since) in self.beside_find::<Box<Starting>, _>(|s| Some((s.of.clone(), s.since))) {
+            if !under_way.iter().any(|(i, _)| (&i.checkout, i.number) == (&of.checkout, of.number)) {
+                under_way.push((self.issue(&of.checkout, of.number).await?, since));
+            }
+        }
+        Ok(under_way)
     }
 
     /// Frees each issue taken by a worker never recorded started: the
@@ -88,7 +207,8 @@ impl App {
     /// its start (factorium#190), so it runs as the daemon starts, with no
     /// start under way. As [`App::undo_start`] does, its issue is free again
     /// and the worktree the backend made for it goes, unless it holds work of its
-    /// own (held, doctor names it). Answers what it freed.
+    /// own (held, doctor names it); one no brief was written for, half written or
+    /// whole, holds none ([`App::release_unopened`]). Answers what it freed.
     pub(crate) async fn free_unstarted(&self, backend: &str) -> Answer<Vec<serde_json::Value>> {
         let mut freed = Vec::new();
         for row in self.rows(tracker::held()).await? {
@@ -103,22 +223,19 @@ impl App {
             if let Some(claim) = self.issue(&checkout, number).await?.claim.filter(|c| c.by == Claimant::Start) {
                 self.unclaim(Claiming { checkout: checkout.clone(), number, claim }).await?;
             }
-            let branch = WorkerBranch { checkout: checkout.clone(), number, attempt }.name();
+            let of = WorkerBranch { checkout: checkout.clone(), number, attempt };
+            let branch = of.name();
             let c = self.checkout(&checkout).await?;
             let made = self.host.git(&c.path).worktrees().unwrap_or_default();
             let made = made.into_iter().find(|(_, b)| b.as_deref() == Some(branch.as_str()));
             if let Some((path, _)) = &made {
-                let worktree = path.to_string_lossy().into_owned();
-                let st = Started {
-                    checkout: checkout.clone(),
-                    number,
-                    attempt,
-                    worktree,
-                    branch,
-                    backend: Some(backend.into()),
-                    ..Started::default()
-                };
-                self.release_worker(&st, true).await?;
+                let st = of.unstarted(path, backend);
+                // Written as its session opens.
+                if self.data().brief(&of.worker()).exists() {
+                    self.release_worker(&st, true).await?;
+                } else {
+                    self.release_unopened(&st).await?;
+                }
             }
             freed.push(
                 json!({ "issue": format!("{checkout}#{number}"), "worker": worker, "worktree": made.map(|(p, _)| p) }),
@@ -320,14 +437,12 @@ impl App {
         &self,
         c: &Checkout,
         issue: &Issue,
-        (attempt, worker): (u32, Uuid),
+        of: &WorkerBranch,
         pick: &Pick,
-        tip: String,
-        settings: &Settings,
+        (tip, next): (String, Next),
+        (backend, settings): (&str, &Settings),
     ) -> Answer<(Started, Option<String>)> {
-        let branch = WorkerBranch { checkout: c.name.clone(), number: issue.number, attempt };
-        let name = branch.worker();
-        let next = self.next_worktree(c, issue, &branch, &tip, settings.backend()).await?;
+        let name = of.worker();
         let (path, branch, resumed) = (next.path, next.branch, next.resumed);
         let title = format!("{}#{}", c.name, issue.number);
         let held = self.host.git(&c.path).shown(&tip, "slimfit.toml").and_then(|t| mutants::held_at(&t));
@@ -342,7 +457,7 @@ impl App {
         let brief = worker_brief(c, issue, &branch, resumed.as_ref(), held.as_deref(), closes.as_deref());
         let role_for = c.role_for(issue.on.role.as_deref());
         let role = Role::Worker {
-            id: worker,
+            id: of.id(),
             checkout: &c.name,
             worktree: &path,
             name: &name,
@@ -350,7 +465,7 @@ impl App {
             brief: &brief,
             role: role_for.map(|(r, _)| r),
         };
-        let opened = self.open_session(role, pick, settings.backend())?;
+        let opened = self.open_session(role, pick, backend)?;
         let role = role_for.zip(opened.role).map(|((dir, from), read)| StartedRole {
             dir: dir.into(),
             from: from.into(),
@@ -359,7 +474,7 @@ impl App {
         let started = Started {
             checkout: c.name.clone(),
             number: issue.number,
-            attempt,
+            attempt: of.attempt,
             harness: pick.harness.key().into(),
             account: pick.account.clone(),
             home: Some(opened.home),

@@ -10,7 +10,7 @@
     "not_before": 2000,
     "reason": "which one?",
     "worker": "01900000-0000-7000-8000-000000000001",
-    "claim": { "by": "start_over", "pid": 42 },
+    "claim": { "by": "start_over", "pid": 42, "at": 1200 },
     "attempts": 2,
     "comments": [ { "text": "measured 4.1s", "by": { "worker": "01900000-0000-7000-8000-000000000001" }, "at": 1100, "conversation": { "engine": "codex", "id": "t1" }, "decided": 4 } ],
     "decided": [ { "id": 4, "who": "worker", "what": "kept it" } ],

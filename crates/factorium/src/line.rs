@@ -36,10 +36,11 @@ use factorium_domain::daemon::{Failed, Step, Steps};
 use factorium_domain::declared::{self, Gating};
 use factorium_domain::heavy::Loads;
 use factorium_domain::line::{self, Lines, Move};
+use factorium_domain::push::Pusher;
 use factorium_domain::settings::Settings;
 use factorium_domain::tracker::WorkerRow;
 use factorium_domain::worker as w;
-use factorium_domain::{line_id, mutants};
+use factorium_domain::{line_id, mutants, worker_id};
 use factorium_host::{Git, Lag, Rolesmith};
 use serde_json::{Value, json};
 
@@ -152,7 +153,7 @@ impl App {
         Ok(Pass { landed, lines: flights.lines, failed: flights.failed, stacked: flights.stacked, fetched, moves })
     }
 
-    /// What `c`'s line holds and what the app sees of it, its workers among `live`, for the line
+    /// What `c`'s line holds and what the app sees of it, its workers among `live`, those being started and those among `live`, for the line
     /// to judge, with each of them as seen.
     async fn line_look(
         &self,
@@ -166,6 +167,11 @@ impl App {
         for w in live.iter().filter(|w| w.checkout == c.name) {
             let urgent = w.state.status == w::Status::Landing && self.issue(&w.checkout, w.number).await?.urgent;
             workers.push(line::Seen { worker: w.worker, number: w.number, status: w.state.status, urgent });
+        }
+        // One being started keeps the checkout busy, as it will at work.
+        for (i, _) in self.starting(live).await?.into_iter().filter(|(i, _)| i.checkout == c.name) {
+            let worker = i.worker.unwrap_or_else(|| worker_id(&c.name, i.number, i.attempts + 1));
+            workers.push(line::Seen { worker, number: i.number, status: w::Status::Working, urgent: false });
         }
         let look = line::look(self.now(), settings, &workers, by_hand);
         Ok((l, look, workers))
@@ -259,7 +265,10 @@ impl App {
     async fn promotion_pushed(&self, p: PromotionPush) -> Stage {
         let PromotionPush { promotion, load, end } = p;
         match end.result().await.unwrap_or_else(|e| Err(format!("its push panicked: {e}"))) {
-            Err(e) => Stage::Done(json!({ "promotion": promotion.checkout, "retry": e })),
+            Err(e) => {
+                let refusal = line::Refusal { checkout: promotion.checkout, pusher: Pusher::Promotion, said: e };
+                Stage::Record(Record::Refused(refusal))
+            }
             Ok(synced) => Stage::Record(Record::Pushed(promotion, load, synced)),
         }
     }

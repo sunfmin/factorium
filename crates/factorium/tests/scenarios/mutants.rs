@@ -151,7 +151,8 @@ async fn a_promotion_files_its_mutants_issue_waits_for_its_landing_then_promotes
         (body.find("record-mutants` and the").unwrap(), body.find("`slimfit ratchet --target").unwrap());
     assert!(record < ratchet && !body.contains("once the picks have ended"), "{body}");
     assert_eq!(issue["tasks"][0]["kind"], "promotion-mutants");
-    // Its worker took it at once; its brief does not tell it to skip them, nor did #1's, before the setting.
+    // Its worker takes it at once; its brief does not tell it to skip them, nor did #1's, before the setting.
+    w.tick_starts().await;
     let wk = w.worker_on("web", 2).await;
     assert!(!brief(&w, "web-2-1").contains(NO_MUTANTS) && !brief(&w, "web-1-1").contains(NO_MUTANTS));
     assert!(unlisted(&w.app).await.is_empty(), "a listing that succeeded is no finding");

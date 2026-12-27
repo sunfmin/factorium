@@ -96,6 +96,8 @@ fn failures(c: &Checkout, git: &Git, line: &Line, work: &Idle, (s, now): (&Setti
             &format!("run `factorium promote {checkout}`"),
         ));
     }
+    let lasting = line.refused.iter().filter(|(_, r)| r.lasts(now, s.ms(Time::StallBound)));
+    f.extend(lasting.map(|(pusher, r)| r.found(checkout, *pusher)));
     if let Some(Run { tip, tail, .. }) = work.red().filter(|_| !c.idle_off) {
         f.push(Found::new(
             format!("idle:{checkout}:{tip}"),

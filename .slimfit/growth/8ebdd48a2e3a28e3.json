@@ -1,0 +1,10 @@
+{
+  "tree": "091ccc6ad4726aeb2e0cf701ab93b466e1c2a993+9d07d743a5353f07",
+  "lines": 103,
+  "serves": "factorium#1108",
+  "considered": "NoRoom and GateEnded in line.rs, which count a cut's tries and a gate's ends: neither holds git's words with a first and last time, nor an immediate finding; and the landing: stall finding, which a restack resets each time",
+  "reviewer": "codex:01a2b495-d765-70c1-a6fc-c9f7ac35dbf5:default",
+  "author": "claude-code:84fd7939-1082-5a23-bf90-22b56bc9ad1c:opus",
+  "cut": "In crates/factorium/src/line.rs and line/moves.rs, drop the Value from Record::Refused and build the retry JSON from refusal.checkout and refusal.said when recording it. In crates/domain/src/line.rs and push.rs, inline the single-use Refusals::and into the PushRefused event arm, reading the previous since and times with get before inserting the updated record.",
+  "answer": "Made both cuts."
+}

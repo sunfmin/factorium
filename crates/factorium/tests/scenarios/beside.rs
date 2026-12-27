@@ -22,7 +22,7 @@ async fn declares(w: &World, dir: &Path, toml: &str) -> Value {
     w.kit().await;
     w.land_by_hand("web", "factorium.toml", &toml.replace("{long}", &w.holds(dir)));
     w.app.issue_add("web", "a", "body", false, &[]).await.unwrap();
-    w.tick_alone().await;
+    w.tick_starts().await;
     let one = worker(&w.app).await;
     w.done(&one, "a", "x").await;
     one
@@ -71,7 +71,7 @@ async fn starts_while_it_runs(w: &World, dir: &Path, kind: &str) {
     assert!(w.app.moves_run(), "the move runs beside the ticks");
     assert_eq!(w.recorded(kind), 0);
     w.app.issue_add("web", "b", "body", false, &[]).await.unwrap();
-    let t = w.tick_alone().await;
+    let t = w.tick_starts().await;
     let started = t.started.expect("the worker starts on the next tick, before the move ends");
     assert_eq!(started["issue"], "web#2", "{started}");
     for _ in 0..3 {
@@ -116,7 +116,7 @@ async fn done_while_it_runs(w: &World, first: u64, titles: &[&str]) {
         w.app.issue_add("web", t, "body", false, &[]).await.unwrap();
     }
     for _ in titles {
-        assert!(w.tick_alone().await.started.is_some(), "a worker starts while the move runs");
+        assert!(w.tick_starts().await.started.is_some(), "a worker starts while the move runs");
     }
     for (n, t) in (first..).zip(titles) {
         w.done(&w.worker_on("web", n).await, t, "x").await;
@@ -325,7 +325,7 @@ async fn while_a_landing_runs_beside_the_ticks_the_next_of_its_checkout_stacks_o
     // Another checkout's worker starts, and is done while web's landing runs.
     w.checkout("api").await;
     w.app.issue_add("api", "a", "body", false, &[]).await.unwrap();
-    assert!(w.tick_alone().await.started.is_some());
+    assert!(w.tick_starts().await.started.is_some());
     w.done(&w.worker_on("api", 1).await, "a", "x").await;
     let mut landed = Vec::new();
     tokio::time::timeout(STUCK, async {
@@ -623,7 +623,7 @@ async fn a_swap_held_by_line_moves_past_its_bound_starts_no_new_move_and_swaps_o
     w.advance(2);
     assert_eq!(w.tick_alone().await.restart, None);
     w.app.issue_add("web", "b", "body", false, &[]).await.unwrap();
-    assert!(w.tick_alone().await.started.is_some(), "a worker still starts");
+    assert!(w.tick_starts().await.started.is_some(), "a worker still starts");
     w.done(&w.worker_on("web", 2).await, "b", "x").await;
     for _ in 0..3 {
         w.advance(1);

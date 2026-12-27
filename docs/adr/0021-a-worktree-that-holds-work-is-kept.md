@@ -26,16 +26,20 @@ acts on what it read while another changed it removes the wrong thing.
   uncommitted changes are committed and its branch kept as
   `<branch>-abandoned`, named in a comment.
 - Where the daemon closes the issue, the worktree is set aside once that is
-  committed and removed beside the ticks (ADR 0017): the delete of one held a
-  tick 106 s. A daemon that dies between leaves it to the next one, which
+  committed and removed beside the ticks (ADR 0017). A daemon that dies between leaves it to the next one, which
   drops a worktree gone from disk whose commits its kept branch has. A
   command waits, and answers what failed.
+- A start fetches the tip, takes its issue and makes its worktree beside
+  the ticks (56,056 files held one 61 s); a later tick opens its session.
+  One at a time, live to the cap.
+- A daemon that dies meanwhile frees the issue at its next start. No brief,
+  written as the session opens: nobody was in the worktree, so it goes.
 - A start and the commands that abandon a worktree (start-over, close,
   discard) each claim the issue, one at a time; a claim whose process is
   gone is cleared by the next tick.
 - The owner's stop wins: a start refuses no `close` (abandoning nothing)
-  or `wait-for-human`; its worker recorded, a start whose issue is not
-  ready ends it, worktree kept.
+  or `wait-for-human`; a start whose issue is not ready opens no
+  session, its new worktree removed, or ends its recorded worker, worktree kept.
 - An open issue owns one worktree: its last started attempt's. A worker's
   worktree no open issue owns is a doctor finding, fixed by `discard`,
   which removes it the same way; of one gone from disk, its branch's commits are kept.

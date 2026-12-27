@@ -24,6 +24,7 @@ use factum::Value;
 use serde::Serialize;
 use serde_json::json;
 
+use crate::life::Starting;
 use crate::session::unbooked_in;
 use crate::{Answer, App, LineDir, Refusal, Want};
 
@@ -254,7 +255,8 @@ impl App {
                 Ok(t) => Some(self.failed_still(&self.not_installs(start, &t.failed).await, &t.stacked).await),
                 Err(_) => None,
             };
-            let noted = self.submit::<NoteTick>(Ticked { error, slow, failed, sleep }).await;
+            let starting = self.beside_any::<Box<Starting>>(|_| true);
+            let noted = self.submit::<NoteTick>(Ticked { error, slow, failed, starting, sleep }).await;
             if done.is_err() || noted.is_err() {
                 let settings = self.settings().await.unwrap_or_default();
                 if let Err(e) = self.look_if_due(&settings).await {
@@ -358,7 +360,7 @@ impl App {
         steps.begin("discarding orphaned worktrees that hold nothing", self.awake());
         t.discarded = self.discard_beside(&checkouts).await?;
         steps.begin("starting a worker", self.awake());
-        // One start, if admission allows.
+        // One start at a time, if admission allows: its worktree is made beside the ticks.
         (t.started, t.held) = self.start_one(&load, &settings, &live).await?;
         if t.started.is_some() {
             // Read again: the worker it started keeps the host from idle.

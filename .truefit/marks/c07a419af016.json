@@ -1,0 +1,5 @@
+{
+  "mark": "not",
+  "sentence": "Each try moved the stack, so the line never counted as stopped, and doctor said nothing.",
+  "source": "docs/adr/0087-a-push-refused-for-good-is-a-finding-and-tried-less-often.md:9"
+}

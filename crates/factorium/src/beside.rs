@@ -131,6 +131,8 @@ kinds! {
     GateCheck(crate::needs::GateCheck) => |c| Some(&c.task.ended),
     Sending(crate::notices::Sending) => |s| Some(&s.run.ended),
     Missed(crate::answers::Missing) => |m| Some(&m.run.ended),
+    // A worker's start until its worktree is made: [`crate::life::Starting`].
+    Start(Box<crate::life::Starting>) => |s| Some(&s.run.ended),
     Discard(crate::kept::Discarding) => |d| Some(&d.run.ended),
     Removing(crate::workdir::Removing) => |r| Some(&r.run.ended),
     Processes(crate::load::Scan) => |s| Some(&s.0.ended),
@@ -147,7 +149,10 @@ impl Work {
             Work::Discard(d) if d.writing => Restart::Ended,
             // A tick records an upgrade or global sync retry before swapping, logs idempotent
             // sends, handles the owner's missed messages and moves the line on what a gate or push did.
-            Work::Upgrade(_) | Work::GlobalSync(_) | Work::Sending(_) | Work::Missed(_) => Restart::Collected,
+            // A start's worktree, ended by a restart, would be written again.
+            Work::Upgrade(_) | Work::GlobalSync(_) | Work::Sending(_) | Work::Missed(_) | Work::Start(_) => {
+                Restart::Collected
+            }
             // Its wait for a release uses nothing of the host, and may last as long as a remote queue.
             Work::Move(f) if f.outlives() => Restart::Outlives,
             _ if self.moves_line() => Restart::Collected,
@@ -185,6 +190,7 @@ impl Work {
             Work::StackPush(p) => format!("the push of {}'s landings", p.checkout),
             Work::Typing(_) => "messages typed at sessions".into(),
             Work::Discard(_) => "discarding empty orphaned worktrees".into(),
+            Work::Start(s) => format!("the start of {}", s.issue()),
             Work::Upgrade(_) => "the upgrade from the tap".into(),
             Work::GlobalSync(_) => "the global rolesmith sync".into(),
             Work::Repair(r) => format!("the repair of {}", r.0),

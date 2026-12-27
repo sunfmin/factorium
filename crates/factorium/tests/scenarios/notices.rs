@@ -150,7 +150,7 @@ async fn a_lark_cli_that_does_not_answer_holds_no_tick_and_its_notice_is_sent_on
     w.app.issue_add("web", "Go", "Based on proving 1a2b.\n\nRename the flag.", false, &[]).await.unwrap();
     let mut started = None;
     for _ in 0..3 {
-        let t = bounded("a tick while Feishu does not answer", w.tick_alone()).await;
+        let t = bounded("a tick while Feishu does not answer", w.tick_starts()).await;
         assert!(!t.notices.iter().any(|n| n["sent"].is_string()), "{:?}", t.notices);
         started = started.or(t.started);
     }

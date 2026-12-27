@@ -11,7 +11,7 @@ use factorium_domain::daemon::{Daemon, DaemonEvent, Daemons, Probe, Refused, Slo
 use factum::Aggregate;
 
 use crate::fixture::{
-    BackendCall, CLAUDE, LOOK, NEEDS_NEWER, OPENS, OPENS_ONCE, World, bounded, installing, program, unlinked,
+    BackendCall, CLAUDE, LOOK, NEEDS_NEWER, OPENS, OPENS_ONCE, World, bounded, installing, program, starts, unlinked,
 };
 
 #[tokio::test]
@@ -27,7 +27,7 @@ async fn ticks_failing_in_a_row_past_the_bound_are_a_finding_and_a_round() {
 
     for n in 1..=3 {
         w.advance(5);
-        let failed = w.app.tick().await.expect_err("the start cannot fetch");
+        let failed = starts(&w.app).await.expect_err("the start cannot fetch");
         assert_eq!(failed.code, "git");
         let found = w.finding("daemon:ticks").await;
         assert_eq!(found.is_some(), n == 3, "tick {n}: {found:?}");
@@ -35,7 +35,7 @@ async fn ticks_failing_in_a_row_past_the_bound_are_a_finding_and_a_round() {
     let found = w.finding("daemon:ticks").await.unwrap();
     assert!(found["what"].as_str().unwrap().contains("last 3 ticks failed: git:"), "{found}");
     w.advance(5);
-    w.app.tick().await.unwrap_err();
+    starts(&w.app).await.unwrap_err();
     let episodes = w.app.watch_next().await.unwrap()["episodes"].clone();
     assert!(episodes.get("daemon:ticks").is_some(), "the watch looked though the tick failed: {episodes}");
 
@@ -913,6 +913,7 @@ async fn os_sleep_mid_tick_does_not_raise_slow_tick_while_awake_stall_still_does
 
     // Simulated OS sleep mid-tick: wall-clock jumps 70 s during `starting a worker`,
     // while awake time stays still.
+    w.begun().await;
     let before = w.clock.now();
     let clock = w.clock.clone();
     let once = AtomicBool::new(false);
@@ -934,6 +935,7 @@ async fn os_sleep_mid_tick_does_not_raise_slow_tick_while_awake_stall_still_does
 
     // Genuine awake stall past half the hang bound still raises `daemon:slow-tick:<step>`,
     // and keeps `at` on wall-clock epoch ms (including the earlier sleep jump).
+    w.begun().await;
     let before_stall = w.clock.now();
     let clock = w.clock.clone();
     let once = AtomicBool::new(false);

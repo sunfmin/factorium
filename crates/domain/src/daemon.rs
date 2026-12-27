@@ -489,20 +489,24 @@ pub struct Ticked {
     /// What it could not carry on of one checkout or another; `None`: not known, as it failed itself.
     #[serde(default)]
     pub failed: Option<Vec<Failed>>,
+    /// Whether it left a worker's start under way beside the ticks, how that goes not known yet.
+    #[serde(default)]
+    pub starting: bool,
     /// Updated host-sleep episode when it changed (`Some(Some(_))` started/updated,
     /// `Some(None)` cleared, `None` unchanged).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sleep: Option<Option<HostSleep>>,
 }
 
-// A tick's outcome: a failure adds to the run; a success ends it. A slow one is kept;
+// A tick's outcome: a failure adds to the run; a success ends it, unless a start is still under
+// way: a start that always fails does so in the tick after the one that began it. A slow one is kept;
 // a quick one counts toward resolving the last slow one, until it does. What it could not carry on
 // is kept when it changed.
 command!(NoteTick, "daemon.tick", Daemons, Ticked, |_p| daemon_id(), |s, p, now| {
     let mut events = match (&p.error, &s.failing) {
         (Some(e), _) => vec![DaemonEvent::TickFailed { at: now.0, error: e.clone() }],
-        (None, Some(_)) => vec![DaemonEvent::TickDone],
-        (None, None) => Vec::new(),
+        (None, Some(_)) if !p.starting => vec![DaemonEvent::TickDone],
+        (None, _) => Vec::new(),
     };
     match &p.slow {
         Some((took_ms, longest)) => events.push(DaemonEvent::TickSlow(SlowTick {

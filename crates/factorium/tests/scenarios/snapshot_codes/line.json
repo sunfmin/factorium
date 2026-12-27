@@ -19,6 +19,7 @@
     "unlisted": { "from": "b1", "tip": "b2", "at": 1300, "fault": "turtles is needed, found none", "fix": "install turtles" },
     "merging": "m1",
     "promoted_at": 1050,
-    "cut_free": 1060
+    "cut_free": 1060,
+    "refused": { "landing": { "since": 1600, "last": 1700, "times": 2, "said": "This repository was archived so it is read-only." } }
   }
 }

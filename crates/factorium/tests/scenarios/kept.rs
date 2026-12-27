@@ -8,8 +8,8 @@ use std::path::PathBuf;
 use serde_json::json;
 
 use crate::fixture::{
-    BackendCall, CLAUDE, KeptTrace, LOOK, STUCK, TAPS, World, bounded, comments, findings, id, keyed, paused, tap,
-    worker, worktree,
+    BackendCall, CLAUDE, KeptTrace, LOOK, STUCK, TAPS, World, bounded, comments, findings, id, keyed, paused, starts,
+    tap, worker, worktree,
 };
 
 /// The branch a comment of factorium's names, in backticks, which a git
@@ -67,14 +67,14 @@ async fn a_start_with_the_proving_tip_unread_takes_nothing_and_resumes_once_it_r
     let tree = waiting_for_human(&w, true).await;
     w.app.issue_ready("web", 1).await.unwrap();
     let away = Unreachable::web(&w);
-    let refused = w.app.tick().await.unwrap_err();
+    let refused = starts(&w.app).await.unwrap_err();
     assert_eq!(refused.code, "git", "{refused:?}");
     assert_eq!(w.app.issue_show("web", 1).await.unwrap()["worker"], json!(null), "nothing taken");
     assert!(tree.exists(), "the kept worktree stays");
 
     away.back();
     *w.host.programs.backend.refuse_open.lock().unwrap() = true;
-    assert!(w.app.tick().await.is_err(), "the session does not open");
+    assert!(starts(&w.app).await.is_err(), "the session does not open");
     *w.host.programs.backend.refuse_open.lock().unwrap() = false;
     let again = w.tick().await.started.unwrap();
     assert_eq!(
@@ -233,6 +233,19 @@ async fn a_kept_worktree_a_later_attempt_resumed_is_that_attempt_s_and_not_orpha
 }
 
 #[tokio::test]
+async fn a_stop_as_a_later_attempt_resumes_a_kept_worktree_leaves_its_work() {
+    let w = World::new();
+    let tree = waiting_for_human(&w, true).await;
+    w.app.issue_ready("web", 1).await.unwrap();
+    w.begun().await;
+    w.run().issue_wait_for_human("web", 1, "which one?").await.unwrap();
+    let ended = w.tick_alone().await.started.expect("the start's end is told");
+    assert!(ended["ended"].is_string(), "{ended}");
+    crate::fixture::bounded("a removal", w.app.beside_ended()).await;
+    assert!(tree.join("kept.txt").exists(), "attempt 1's work stays");
+}
+
+#[tokio::test]
 async fn starting_over_with_the_proving_tip_unread_discards_the_worktree_and_keeps_its_branch() {
     let w = World::new();
     let tree = waiting_for_human(&w, false).await;
@@ -272,12 +285,13 @@ async fn a_start_undone_with_the_proving_tip_unread_leaves_its_worktree_to_docto
     w.checkout("web").await;
     w.kit().await;
     w.app.issue_add("web", "t", "body", false, &[]).await.unwrap();
+    w.begun().await;
     // Its session does not open, and by then the proving tip cannot be read:
     // what its new worktree holds is unknown, so the undone start keeps it.
     let (at, away) = (w.dir.join("remotes").join("web.git"), w.dir.join("remotes").join("web.git.away"));
     let (from, to) = (at.clone(), away.clone());
-    w.host.programs.backend.on(BackendCall::Open, move |_: &str| {
-        if from.exists() {
+    w.host.programs.backend.on(BackendCall::Open, move |dir: &str| {
+        if dir.contains("web-1-") && from.exists() {
             std::fs::rename(&from, &to).unwrap()
         }
     });
@@ -407,7 +421,7 @@ async fn a_later_attempt_s_start_is_no_finding_while_under_way_and_one_once_undo
         }
     });
     *w.host.programs.backend.refuse_open.lock().unwrap() = true;
-    assert!(w.app.tick().await.is_err(), "the session does not open");
+    assert!(starts(&w.app).await.is_err(), "the session does not open");
     w.host.programs.backend.off(BackendCall::Open);
     std::fs::rename(&away, &at).unwrap();
     let second = w.dir.join("worktrees").join("web-1-2");
@@ -428,7 +442,10 @@ async fn a_later_attempt_s_start_is_no_finding_while_under_way_and_one_once_undo
 /// hook panics as its terminal opens, `then` run first.
 fn a_daemon_dies_mid_start(w: &World, then: impl FnMut() + Send + 'static) {
     let mut then = then;
-    w.host.programs.backend.on(BackendCall::Open, move |_: &str| {
+    w.host.programs.backend.on(BackendCall::Open, move |dir: &str| {
+        if !dir.contains("web-1-") {
+            return;
+        }
         then();
         panic!("the daemon dies");
     });
@@ -436,7 +453,7 @@ fn a_daemon_dies_mid_start(w: &World, then: impl FnMut() + Send + 'static) {
     let dying = std::thread::spawn(move || {
         let app = factorium::App::open(&db, "owner", host).unwrap();
         let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
-        rt.block_on(app.tick())
+        rt.block_on(starts(&app))
     });
     assert!(dying.join().is_err(), "it died");
     w.host.programs.backend.off(BackendCall::Open);
@@ -458,7 +475,7 @@ async fn a_daemon_that_died_mid_start_frees_its_issue_when_it_starts_again() {
     restarted.daemon_start().await.unwrap();
     assert_eq!(w.app.issue_show("web", 1).await.unwrap()["worker"], json!(null), "the issue is free");
     assert!(!tree.exists(), "it held nothing: it goes");
-    let again = restarted.tick().await.unwrap().started.expect("it starts again");
+    let again = starts(&restarted).await.unwrap().started.expect("it starts again");
     assert_eq!(again["worker"], json!(factorium_domain::worker_id("web", 1, 2)));
 }
 
@@ -484,7 +501,7 @@ async fn a_daemon_that_died_mid_start_leaves_its_held_worktree_to_doctor() {
         "{f}"
     );
     std::fs::rename(&away, &at).unwrap();
-    assert!(restarted.tick().await.unwrap().started.is_some(), "it starts again");
+    assert!(starts(&restarted).await.unwrap().started.is_some(), "it starts again");
 }
 
 /// factorium#189, behaviour 1: a tick, as another process, between
@@ -531,9 +548,9 @@ async fn stopped_during_a_start(stop: &'static str) -> (World, serde_json::Value
     w.app.issue_add("web", "t", "body", false, &[]).await.unwrap();
     let during = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
     let (db, host, into) = (w.db.clone(), w.host.clone(), during.clone());
-    // Once: its worker's terminal, the first the start opens.
-    w.host.programs.backend.on(BackendCall::Open, move |_: &str| {
-        if !into.lock().unwrap().is_empty() {
+    // Once: its worker's terminal; the watch's opens too.
+    w.host.programs.backend.on(BackendCall::Open, move |dir: &str| {
+        if !dir.contains("web-1-") || !into.lock().unwrap().is_empty() {
             return;
         }
         let stopped = crate::fixture::another(&db, &host, move |app| async move {
@@ -590,8 +607,8 @@ async fn a_discard_between_a_closed_start_s_record_and_its_last_look_leaves_the_
     let (db, host) = (w.db.clone(), w.host.clone());
     // Once: its worker's terminal, the first the start opens.
     let mut once = true;
-    w.host.programs.backend.on(BackendCall::Open, move |_: &str| {
-        if std::mem::take(&mut once) {
+    w.host.programs.backend.on(BackendCall::Open, move |dir: &str| {
+        if dir.contains("web-1-") && std::mem::take(&mut once) {
             // A comment after the start read the issue is owed to its worker, typed once it is
             // recorded started (pass_early): the discard runs as it is typed.
             let closed = crate::fixture::another(&db, &host, |app| async move {
@@ -640,8 +657,8 @@ async fn a_discard_whose_worktree_a_worker_started_in_since_it_began_leaves_it()
     let (at, begun) = (tree.clone(), held.join("started"));
     let (says, said) = std::sync::mpsc::channel();
     let mut once = Some(says);
-    w.host.programs.backend.on(BackendCall::Open, move |_: &str| {
-        let Some(says) = once.take() else { return };
+    w.host.programs.backend.on(BackendCall::Open, move |dir: &str| {
+        let Some(says) = once.take_if(|_| dir.contains("web-1-")) else { return };
         let closed = crate::fixture::another(&db, &host, |app| async move { app.issue_close("web", 1, "no").await });
         closed.unwrap().expect("never refused for a start");
         let (db, host, at) = (db.clone(), host.clone(), at.clone());
@@ -699,8 +716,8 @@ async fn a_daemon_that_died_before_a_closed_start_s_last_look_ends_its_worker_wh
     w.app.issue_add("web", "t", "body", false, &[]).await.unwrap();
     let (db, host) = (w.db.clone(), w.host.clone());
     let mut once = true;
-    w.host.programs.backend.on(BackendCall::Open, move |_: &str| {
-        if std::mem::take(&mut once) {
+    w.host.programs.backend.on(BackendCall::Open, move |dir: &str| {
+        if dir.contains("web-1-") && std::mem::take(&mut once) {
             let closed = crate::fixture::another(&db, &host, |app| async move {
                 app.issue_comment("web", 1, "mind the edge").await?;
                 app.issue_close("web", 1, "no").await
@@ -712,7 +729,7 @@ async fn a_daemon_that_died_before_a_closed_start_s_last_look_ends_its_worker_wh
         assert!(!text.contains("mind the edge"), "the daemon dies");
     });
     let (db, host) = (w.db.clone(), w.host.clone());
-    let died = crate::fixture::another(&db, &host, |app| async move { app.tick().await });
+    let died = crate::fixture::another(&db, &host, |app| async move { starts(&app).await });
     assert!(died.is_err(), "it died");
     w.host.programs.backend.off(BackendCall::Open);
     w.host.programs.backend.off(BackendCall::Send);
@@ -769,7 +786,7 @@ async fn a_daemon_that_died_mid_start_whose_worktree_is_gone_frees_its_issue_wit
     assert_eq!(freed[0]["issue"], "web#1", "{freed}");
     assert_eq!(freed[0]["worktree"], json!(null), "no worktree left to release: {freed}");
     assert_eq!(w.app.issue_show("web", 1).await.unwrap()["worker"], json!(null), "the issue is free");
-    assert!(restarted.tick().await.unwrap().started.is_some(), "it starts again");
+    assert!(starts(&restarted).await.unwrap().started.is_some(), "it starts again");
 }
 
 /// `web` with attempt 1's worktree left behind by attempt 2 (as

@@ -46,11 +46,15 @@ async fn a_worker_starts_on_stablehand_s_pick_its_secret_off_the_command_line_an
     w.kit().await;
     w.app.issue_add("web", "t", "body", false, &[]).await.unwrap();
     let secrets = w.data().secrets();
+    w.begun().await;
+    let kept = std::fs::read_dir(&secrets).unwrap().count();
     *w.host.programs.backend.refuse_open.lock().unwrap() = true;
     let refused = w.app.tick().await.unwrap_err();
     assert!(refused.message.contains("terminal open: terminal open refused"), "not the kit's: {refused:?}");
-    assert_eq!(std::fs::read_dir(&secrets).unwrap().count(), 0, "a terminal that never opened leaves no secret");
+    assert_eq!(std::fs::read_dir(&secrets).unwrap().count(), kept, "a terminal that never opened leaves no secret");
     *w.host.programs.backend.refuse_open.lock().unwrap() = false;
+    // The discard of the refused start's worktree, beside the ticks, may claim the issue first.
+    crate::fixture::bounded("the discard", w.app.beside_ended()).await;
     w.tick().await;
     let wk = worker(&w.app).await;
     assert_eq!(wk["account"], "team");
@@ -199,7 +203,7 @@ async fn a_used_up_account_is_told_to_stablehand_and_no_worker_starts_on_it_unti
     assert_ne!(issue["worker"], wk["worker"], "its issue starts again, on a new worker");
 
     // truefit's stablehand fault `limit-refused`: stablehand refuses to book the limit, so the
-    // worker still ends, saying stablehand's words, and the same tick starts the issue again on it.
+    // worker still ends, saying stablehand's words, and its issue starts again on it.
     let wk2 = worker(&w.app).await;
     w.host.programs.fault("limit-refused", true);
     w.set_screen(
@@ -207,13 +211,19 @@ async fn a_used_up_account_is_told_to_stablehand_and_no_worker_starts_on_it_unti
         &["■ You've hit your usage limit reached.", "Increase your limits to continue using Codex."],
     );
     let t = w.tick().await;
+    let mut started = t.started.clone();
+    if started.is_none() {
+        // The discard of attempt 1's worktree, beside the ticks, may claim the issue first.
+        crate::fixture::bounded("the discard", w.app.beside_ended()).await;
+        started = w.tick().await.started;
+    }
     assert_eq!(t.seen[0]["ended"], "quota");
     let unbooked = t.seen[0]["unbooked"].as_str().unwrap();
     assert!(unbooked.contains("stablehand limit night") && unbooked.contains("Permission denied"), "{t:?}");
     assert!(unbooked.ends_with("(fault)"), "{t:?}");
     assert!(crate::fixture::closed(&w.app, wk2["terminal"].as_str().unwrap()).await, "its terminal is closed");
     assert!(w.host.programs.stablehand.lock().unwrap().limits.is_empty(), "no limit booked");
-    assert!(t.started.is_some() && t.held.is_none(), "the account is picked again: {t:?}");
+    assert!(started.is_some(), "the account is picked again: {t:?}");
     let wk3 = worker(&w.app).await;
     assert_eq!(wk3["account"], "night");
     assert_ne!(wk3["worker"], wk2["worker"], "its issue starts again, on a new worker");

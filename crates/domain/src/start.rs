@@ -28,6 +28,10 @@ use crate::issue::{On, urgent_first};
 use crate::settings::{Setting, Settings};
 use crate::tracker::IssueRow;
 
+/// How long a start's worktree may take to make before doctor names it, ms: ten times what the
+/// largest measured took (56,056 files in 61 s).
+pub const LONG_START_MS: i64 = 10 * 60_000;
+
 /// What the host read, as the rules see it (ADR 0058).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Reading {

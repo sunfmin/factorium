@@ -17,6 +17,7 @@ use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
 use crate::beside::{Task, Work};
+use crate::life::Starting;
 use crate::{Answer, App, Refusal};
 
 /// How long after one round of readings the next is due. Counted from the round's end, each account
@@ -51,7 +52,7 @@ fn refusal(f: stablehand::Failed) -> Refusal {
 
 impl App {
     /// How many sessions factorium runs on each account now: its live
-    /// workers' and its watch's.
+    /// workers', its watch's, and the one it is about to open for a start under way.
     pub(crate) async fn running(&self) -> Answer<BTreeMap<String, u32>> {
         let mut on = BTreeMap::new();
         for row in self.live_workers().await? {
@@ -60,6 +61,9 @@ impl App {
         }
         if let Some(st) = self.state::<Watches>(watch_id()).await?.session {
             *on.entry(st.account).or_insert(0) += 1;
+        }
+        for account in self.beside_find::<Box<Starting>, _>(|s| Some(s.pick.account.clone())) {
+            *on.entry(account).or_insert(0) += 1;
         }
         Ok(on.into_iter().filter_map(|(a, n)| Some((a?, n))).collect())
     }
