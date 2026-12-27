@@ -1,0 +1,34 @@
+{
+  "tree": "d5947c34fd464a6673b0f882095303ab78236eef+d1fba762150c532c",
+  "picker": "codex:01a2b527-186f-7fb3-9a41-24cc4ef4ad09:default",
+  "author": "claude-code:b7c89815-05b4-5047-8094-b1300443f576:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/domain/src/issue.rs:1312:30: delete field held from struct Course expression in History::course",
+        "why": "A worker already holding the issue when the answer arrives could disappear from the course if no later event repeats its identity.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/notice.rs:796:43: replace && with || in follow_due",
+        "why": "An overdue issue that ended without a successful start could receive a misleading NotTaken reply alongside its end notice.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/notice.rs:796:34: delete ! in follow_due",
+        "why": "A successfully started worker could trigger a contradictory NotTaken reply once the follow bound passes.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/notices.rs:429:78: replace - with + in App::follow_answers",
+        "why": "Adding timestamps could make a pending or failed start appear overdue immediately, before the configured waiting period expires.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "added_lines": 35
+}
