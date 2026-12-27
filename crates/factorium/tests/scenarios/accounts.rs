@@ -28,6 +28,20 @@ fn bound(w: &World, name: &str) -> std::path::PathBuf {
     home
 }
 
+/// Ticks until a worker is listed: it. The discard of a worktree a start or a worker left, beside
+/// the ticks, may claim its issue first, and the start then waits for a later tick.
+async fn started(w: &World) -> serde_json::Value {
+    w.until(async || {
+        let there = !w.workers().await.is_empty();
+        if !there {
+            w.tick().await;
+        }
+        there
+    })
+    .await;
+    worker(&w.app).await
+}
+
 /// The `stablehand` commands run, oldest first.
 fn asked(w: &World) -> Vec<String> {
     let ran = w.host.ran.lock().unwrap();
@@ -53,10 +67,7 @@ async fn a_worker_starts_on_stablehand_s_pick_its_secret_off_the_command_line_an
     assert!(refused.message.contains("terminal open: terminal open refused"), "not the kit's: {refused:?}");
     assert_eq!(std::fs::read_dir(&secrets).unwrap().count(), kept, "a terminal that never opened leaves no secret");
     *w.host.programs.backend.refuse_open.lock().unwrap() = false;
-    // The discard of the refused start's worktree, beside the ticks, may claim the issue first.
-    crate::fixture::bounded("the discard", w.app.beside_ended()).await;
-    w.tick().await;
-    let wk = worker(&w.app).await;
+    let wk = started(&w).await;
     assert_eq!(wk["account"], "team");
     let pick = format!("pick --machine {}", this_machine());
     assert!(asked(&w).contains(&pick), "on this machine, none running yet: {:?}", asked(&w));
@@ -211,21 +222,14 @@ async fn a_used_up_account_is_told_to_stablehand_and_no_worker_starts_on_it_unti
         &["■ You've hit your usage limit reached.", "Increase your limits to continue using Codex."],
     );
     let t = w.tick().await;
-    let mut started = t.started.clone();
-    if started.is_none() {
-        // The discard of attempt 1's worktree, beside the ticks, may claim the issue first.
-        crate::fixture::bounded("the discard", w.app.beside_ended()).await;
-        started = w.tick().await.started;
-    }
     assert_eq!(t.seen[0]["ended"], "quota");
     let unbooked = t.seen[0]["unbooked"].as_str().unwrap();
     assert!(unbooked.contains("stablehand limit night") && unbooked.contains("Permission denied"), "{t:?}");
     assert!(unbooked.ends_with("(fault)"), "{t:?}");
     assert!(crate::fixture::closed(&w.app, wk2["terminal"].as_str().unwrap()).await, "its terminal is closed");
     assert!(w.host.programs.stablehand.lock().unwrap().limits.is_empty(), "no limit booked");
-    assert!(started.is_some(), "the account is picked again: {t:?}");
-    let wk3 = worker(&w.app).await;
-    assert_eq!(wk3["account"], "night");
+    let wk3 = started(&w).await;
+    assert_eq!(wk3["account"], "night", "the account is picked again");
     assert_ne!(wk3["worker"], wk2["worker"], "its issue starts again, on a new worker");
 
     // A limit stablehand cannot take (account removed) is said and the worker still ends.
