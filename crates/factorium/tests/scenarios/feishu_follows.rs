@@ -6,7 +6,7 @@
 use factorium_domain::issue::{Blocker, Wait};
 use serde_json::{Value, json};
 
-use crate::fixture::{MESSAGES, OWNER, TAPS, World, bounded, id, message, tap};
+use crate::fixture::{BackendCall, MESSAGES, OWNER, TAPS, World, bounded, id, message, paused, tap};
 
 /// [`World::asking`] web#1 alone: its card's message_id.
 async fn asked(kit: bool) -> (World, String) {
@@ -77,6 +77,43 @@ async fn a_quoted_reply_is_followed_to_its_worker_its_comment_and_its_landing_ea
     assert!(said[3].starts_with(&format!("web#1 已落地：{short} ")), "in order: {said:?}");
     let notices = w.doctor().await["notices"].clone();
     assert_eq!(notices["follows"], json!({ "open": 0, "replies": 3 }), "{notices}");
+}
+
+/// A start takes the issue, then makes its worktree, for a minute: nothing says who took it until a
+/// worker is recorded started, as its engine, account and model are not known before. One whose
+/// start failed never took it.
+#[tokio::test]
+async fn who_took_it_is_said_once_its_worker_started_and_never_of_a_start_that_failed() {
+    let (w, card) = asked(true).await;
+    let (hold, mut making, release) = paused();
+    let mut hold = Some(hold);
+    w.host.programs.backend.on(BackendCall::Create, move |_: &str| {
+        if let Some(hold) = hold.take() {
+            hold();
+        }
+    });
+    w.feed(MESSAGES, &message("om_m1", OWNER, Some(&card), "go on", 1));
+    w.until(async || {
+        w.tick_alone().await;
+        making.try_recv().is_ok()
+    })
+    .await;
+    let taken_by = w.app.issue_show("web", 1).await.unwrap()["worker"].clone();
+    assert!(taken_by.is_string() && w.workers().await.is_empty(), "taken, not started: {taken_by}");
+    w.tick_alone().await;
+
+    // Its branch is there already: git refuses the worktree, and the next start is another worker.
+    w.git(&w.dir.join("repos/web"), &["branch", "factorium/web-1-1", "main"]).unwrap();
+    release.send(()).unwrap();
+    assert!(bounded("its worktree failing", w.app.start_made()).await);
+    w.app.tick().await.expect_err("the start failed");
+    let wk = taken(&w, 1).await;
+    assert_ne!(wk["worker"], taken_by);
+    w.tick().await;
+    let said = replied_to(&w, "om_m1");
+    let short: String = wk["worker"].as_str().unwrap().chars().take(8).collect();
+    assert_eq!(said.len(), 2, "the receipt, and who took it: {said:?}");
+    assert!(said[1].starts_with(&format!("web#1 由 worker {short}（")) && said[1].contains("claude"), "{said:?}");
 }
 
 #[tokio::test]

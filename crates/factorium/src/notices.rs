@@ -17,7 +17,8 @@ use factorium_domain::notice::{
 use factorium_domain::notice::{Briefing, QueueBriefing, SubmitBriefing};
 use factorium_domain::settings::{Settings, Text, Time};
 use factorium_domain::when::{self, DAY};
-use factorium_domain::{tracker, watch, worker::Workers};
+use factorium_domain::worker::{Started, Workers};
+use factorium_domain::{tracker, watch};
 use factorium_host::{Lightbox, Unread};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
@@ -418,8 +419,15 @@ impl App {
                 continue;
             }
             let course = cached(self, histories, &f.issue).await?.course(f.after).map_err(crate::fail("bad_event"))?;
-            for part in follow_due(&course, sent, feishu.now - f.at >= bound) {
-                let text = self.follow_text(f, part, &course, bound).await?;
+            let mut took = None;
+            for worker in &course.held {
+                if let Some(started) = self.state::<Workers>(*worker).await?.started {
+                    took = Some((*worker, started));
+                    break;
+                }
+            }
+            for part in follow_due(&course, took.is_some(), sent, feishu.now - f.at >= bound) {
+                let text = self.follow_text(f, part, &course, took.as_ref(), bound).await?;
                 let key = Key::Follow { answer: answer.clone(), part };
                 let reply = Reply { to: f.message_id.clone(), text, markdown: false };
                 self.queue(vec![(key, Notice::Reply(reply))]).await?;
@@ -428,25 +436,29 @@ impl App {
         Ok(())
     }
 
-    /// What reply `part` of follow `f` says, its issue's course `c`.
-    async fn follow_text(&self, f: &Follow, part: Part, c: &Course, bound: i64) -> Answer<String> {
+    /// What reply `part` of follow `f` says, its issue's course `c`; `took`, the first worker that
+    /// started on it.
+    async fn follow_text(
+        &self,
+        f: &Follow,
+        part: Part,
+        c: &Course,
+        took: Option<&(factum::Uuid, Started)>,
+        bound: i64,
+    ) -> Answer<String> {
         let on = &f.issue;
         let (checkout, number) = (on.checkout.as_str(), on.number);
         Ok(match (part, &c.end) {
             (Part::Taken, _) => {
-                let id = c.taken.unwrap_or_default();
-                let started = self.state::<Workers>(id).await?.started;
+                let (id, st) = took.expect("due once a worker started");
                 let short = id.to_string().chars().take(8).collect::<String>();
-                match started {
-                    Some(st) => format!(
-                        "{on} 由 worker {short}（{}）接手：{}，账号 {}{}",
-                        st.branch,
-                        st.harness,
-                        st.account.as_deref().unwrap_or("默认"),
-                        st.model.map(|m| format!("，模型 {m}")).unwrap_or_default()
-                    ),
-                    None => format!("{on} 由 worker {short} 接手"),
-                }
+                format!(
+                    "{on} 由 worker {short}（{}）接手：{}，账号 {}{}",
+                    st.branch,
+                    st.harness,
+                    st.account.as_deref().unwrap_or("默认"),
+                    st.model.as_ref().map(|m| format!("，模型 {m}")).unwrap_or_default()
+                )
             }
             (Part::Answer, _) => {
                 let text = c.answer.as_deref().unwrap_or_default().trim();

@@ -1309,9 +1309,11 @@ impl History {
             Start::Count(n) => n.min(self.moments.len()),
         };
         let (before, later) = self.moments.split_at(from);
-        let mut c = Course { taken: before.last().and_then(|m| m.held), ..Course::default() };
+        let mut c = Course { held: before.last().and_then(|m| m.held).into_iter().collect(), ..Course::default() };
         for m in later {
-            c.taken = c.taken.or(m.held);
+            if m.held != c.held.last().copied() {
+                c.held.extend(m.held);
+            }
             c.answer = c.answer.or_else(|| m.answer.clone());
             if let Some(end) = &m.end {
                 c.end = Some(end.clone());

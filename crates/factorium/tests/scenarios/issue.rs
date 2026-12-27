@@ -82,7 +82,7 @@ fn a_follow_starting_after_a_release_sees_no_holder_until_a_later_take() {
         Ok((released, IssueEvent::IssueReleased, 3, By::Principal("daemon".into()))),
     ];
     let history = History::read(events.into_iter()).unwrap();
-    assert_eq!(history.course(Start::Event(released)).unwrap().taken, None);
+    assert!(history.course(Start::Event(released)).unwrap().held.is_empty());
 
     let events = [
         Ok((Uuid::now_v7(), opened, 1, By::Principal("owner".into()))),
@@ -91,7 +91,7 @@ fn a_follow_starting_after_a_release_sees_no_holder_until_a_later_take() {
         Ok((Uuid::now_v7(), IssueEvent::IssueTaken { worker: second }, 4, By::Principal("daemon".into()))),
     ];
     let history = History::read(events.into_iter()).unwrap();
-    assert_eq!(history.course(Start::Event(released)).unwrap().taken, Some(second));
+    assert_eq!(history.course(Start::Event(released)).unwrap().held, [second]);
 }
 
 #[test]

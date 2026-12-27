@@ -777,21 +777,23 @@ pub enum End {
 /// What became of a followed issue after the answer.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Course {
-    /// The worker that started on it after the answer, or held it as the answer came.
-    pub taken: Option<factum_core::Uuid>,
+    /// Each worker its issue was taken for after the answer, or that held it as the answer came,
+    /// oldest first. A start takes the issue before its worker is recorded started, and may fail.
+    pub held: Vec<factum_core::Uuid>,
     /// The first comment a worker wrote on it after the answer.
     pub answer: Option<String>,
     pub end: Option<End>,
 }
 
 /// The replies of course `c` due, in the order they are sent, none of those `sent` already;
-/// `late`, whether `follow_bound` has passed since the answer.
-pub fn follow_due(c: &Course, sent: impl Fn(Part) -> bool, late: bool) -> Vec<Part> {
+/// `started`, whether one of those that held it is recorded started; `late`, whether
+/// `follow_bound` has passed since the answer.
+pub fn follow_due(c: &Course, started: bool, sent: impl Fn(Part) -> bool, late: bool) -> Vec<Part> {
     let parts = [
-        (Part::Taken, c.taken.is_some()),
+        (Part::Taken, started),
         (Part::Answer, c.answer.is_some()),
         (Part::End, c.end.is_some()),
-        (Part::NotTaken, late && c.taken.is_none() && c.end.is_none()),
+        (Part::NotTaken, late && !started && c.end.is_none()),
     ];
     parts.into_iter().filter(|(p, now)| *now && !sent(*p)).map(|(p, _)| p).collect()
 }
