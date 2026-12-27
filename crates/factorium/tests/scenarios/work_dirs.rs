@@ -214,6 +214,23 @@ async fn a_work_dir_left_with_an_untracked_file_is_removed_its_changes_discarded
     assert!(!left.exists());
 }
 
+/// Only another being made at its path leaves a work dir to a later tick unsaid: a placement that
+/// fails otherwise is named each tick.
+#[tokio::test]
+async fn a_work_dir_left_whose_placement_cannot_be_locked_is_kept_and_named_with_why() {
+    let w = World::new();
+    let web = w.checkout("web").await;
+    let head = w.git(&web, &["rev-parse", "HEAD"]).unwrap();
+    let gone = format!("a landing. {MARK}999999).");
+    let left = Backend::new(&*w.host, DEFAULT_BACKEND).worktree(&web, "landing web#9", "left-9", &head, &gone).unwrap();
+    let placement = w.data().made_in(factorium::LineDir::Landing, "web");
+    std::fs::create_dir_all(&placement).unwrap();
+    let t = w.tick_alone().await;
+    let why = t.work_dirs.iter().find(|d| d["work_dir"] == "landing web#9").and_then(|d| d["error"].as_str());
+    assert!(why.is_some_and(|e| e.contains(&placement.display().to_string())), "{:?}", t.work_dirs);
+    assert!(left.exists());
+}
+
 #[tokio::test]
 async fn a_file_unchanged_since_the_last_landing_keeps_its_mtime_in_the_next_ones_work_dir_a_changed_one_is_new() {
     let w = World::new();

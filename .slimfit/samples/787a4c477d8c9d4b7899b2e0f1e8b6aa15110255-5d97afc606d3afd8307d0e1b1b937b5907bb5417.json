@@ -1,0 +1,64 @@
+{
+  "tip": "787a4c477d8c9d4b7899b2e0f1e8b6aa15110255",
+  "from": "5d97afc606d3afd8307d0e1b1b937b5907bb5417",
+  "pool": 112,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/line.rs:199:12: delete ! in App::prepare_promotion",
+        "outcome": "killed",
+        "at": "13:12"
+      },
+      {
+        "name": "crates/factorium/src/workdir.rs:531:9: replace App::work_dir_touched with ()",
+        "outcome": "killed",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/workdir.rs:508:9: replace App::work_dir_making -> Task<Answer<Ready>> with Task::from_iter([Answer::new(Default::default())])",
+        "outcome": "unviable",
+        "at": "8:9"
+      },
+      {
+        "name": "crates/factorium/src/workdir.rs:508:9: replace App::work_dir_making -> Task<Answer<Ready>> with Task::from_iter([Answer::new()])",
+        "outcome": "unviable",
+        "at": "8:9"
+      },
+      {
+        "name": "crates/factorium/src/workdir.rs:816:9: replace App::sweep_work_dirs -> Vec<Value> with vec![Default::default()]",
+        "outcome": "killed",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/line/moves.rs:371:9: replace Ticket::keeps_place -> Answer<()> with Answer::new(())",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/line.rs:188:9: replace App::prepare_promotion -> Answer<(Promoting, Wanted)> with Answer::new((Default::default(), Default::default()))",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/line/fetch.rs:124:64: replace && with || in App::start_fetches",
+        "outcome": "killed",
+        "at": "21:64"
+      },
+      {
+        "name": "crates/factorium/src/workdir.rs:508:9: replace App::work_dir_making -> Task<Answer<Ready>> with Task::from_iter([Answer::from_iter([Default::default()])])",
+        "outcome": "unviable",
+        "at": "8:9"
+      },
+      {
+        "name": "crates/factorium/src/workdir.rs:480:9: replace App::dirs -> Dirs with Default::default()",
+        "outcome": "unviable",
+        "at": "2:9"
+      }
+    ]
+  },
+  "failing_unmutated": {
+    "rust": [
+      "factorium::scenarios::work_dirs::a_step_that_reads_target_release_after_cargo_build_release_passes_in_a_landings_work_dir"
+    ]
+  }
+}

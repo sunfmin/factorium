@@ -1,12 +1,12 @@
 {
   "suites": {
     "rust": {
-      "prod_lines": 32356,
-      "test_lines": 38780,
-      "tests": 1189,
+      "prod_lines": 32487,
+      "test_lines": 38961,
+      "tests": 1196,
       "failures": 0,
       "test_seconds": 186.755,
-      "covered_lines": 20557,
+      "covered_lines": 20624,
       "uncovered_lines": 107
     }
   },
@@ -365,12 +365,6 @@
     },
     {
       "suite": "rust",
-      "test": "factorium::scenarios::work_dirs::a_promotion_runs_in_a_work_dir_named_for_its_tip_removed_once_it_promotes",
-      "hash": "07ea0da81c8b5bf0",
-      "reason": "No assertion maps: queue's promote-by-hand test asserts a refusal while the daemon's runs; this asserts the promotion's work dir name and comment for its tip, and its removal."
-    },
-    {
-      "suite": "rust",
       "test": "factorium::scenarios::work_dirs::a_landing_runs_in_a_work_dir_named_for_its_issue_removed_once_it_lands",
       "hash": "f519c717f3fa0049",
       "reason": "No assertion maps: the cut test asserts a cut's work dir; this asserts a landing's, named and commented for its issue. Each job kind names its dir by its own rule."
@@ -569,21 +563,9 @@
     },
     {
       "suite": "rust",
-      "test": "factorium::scenarios::work_dirs::a_work_dir_whose_delete_fails_is_left_in_the_trash_and_the_sweep_deletes_it",
-      "hash": "f7dd3ea436f67e02",
-      "reason": "A work dir whose delete fails is reported with its error, its files stay in the trash while the backend forgets it, and a later sweep deletes it; the queue test never fails a delete"
-    },
-    {
-      "suite": "rust",
       "test": "factorium::scenarios::work_dirs::a_slot_s_previous_cache_goes_to_the_trash_and_the_work_dir_s_takes_its_place",
       "hash": "44737779861b7f79",
       "reason": "At a landing's end the slot's previous cache is renamed whole into the trash, the work dir's target takes the slot, and the sweep later deletes the old copy; the queue test has no cache slot"
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::beside::while_a_cut_runs_a_worker_starts_two_land_and_their_promotion_is_made_and_is_cut_next",
-      "hash": "8651adab28c93135",
-      "reason": "Workers land and a promotion is made while a cut runs, cut and slow gate queue beside each other with no second cut, and the cut is v0.1.0 of the base it read with v0.1.1 owed next; the failed-cut test checks only the doctor finding and one CutMade"
     },
     {
       "suite": "rust",
@@ -893,12 +875,6 @@
     },
     {
       "suite": "rust",
-      "test": "factorium::scenarios::daemon::a_tick_past_half_the_hang_bound_is_a_finding_naming_its_longest_step",
-      "hash": "cd244b48e5dce6b4",
-      "reason": "the slow-tick finding, its standing over quick ticks and raising afresh: the terminals test asserts none of it"
-    },
-    {
-      "suite": "rust",
       "test": "factorium::scenarios::daemon::a_landing_that_cannot_fetch_is_its_checkouts_finding_and_the_tick_does_its_work",
       "hash": "f31c50b67cbb5dbd",
       "reason": "a landing's fetch failing is its checkout's finding, not a failed tick: the stall test asserts a gate not asked for"
@@ -1016,12 +992,6 @@
       "test": "factorium::scenarios::in_line::a_landing_that_no_longer_merges_is_told_no_earlier_than_the_push_it_conflicts_with_lands",
       "hash": "28b75af376b67ce5",
       "reason": "A post-receive hook pauses after proving moves so the conflicting second worker must stay in line until the first lands. The pre-receive pause must leave proving unchanged and has no second worker."
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::beside::a_daemon_stopping_while_a_promotions_slow_gate_runs_ends_its_turn",
-      "hash": "9235943a9dfc03d6",
-      "reason": "Stopping before tick one must end a still running slow gate and release its queue entry. Red log retention requires the gate to finish by itself with a long failure report."
     },
     {
       "suite": "rust",
@@ -2237,12 +2207,6 @@
     },
     {
       "suite": "rust",
-      "test": "factorium::scenarios::queue::two_overdue_cuts_of_checkouts_fetched_in_alternate_ticks_do_not_hold_each_other",
-      "hash": "9f6e34903732d10a",
-      "reason": "Asserts two checkouts fetched in alternate ticks keep their overdue cut entries, report held_why behind each other and CPU, and both cut without deadlocking; stall's test checks a single checkout behind a forgotten entry."
-    },
-    {
-      "suite": "rust",
       "test": "factorium::scenarios::queue::a_queued_gate_no_longer_due_leaves_the_queue",
       "hash": "5fb317195f93ee1f",
       "reason": "Asserts an unswapped daemon drops a queued gate from its own in-memory queued set via asking_once when held; the swap test calls daemon_start/adopt_queued from SQLite, which would mask a broken memory.queued insert."
@@ -2348,12 +2312,6 @@
       "test": "factorium::scenarios::work_dirs::a_disk_short_over_several_ticks_has_each_cache_deleted_once_and_a_running_gate_s_left",
       "hash": "67a924ca5eca1443",
       "reason": "Tests short-disk reclamation across 3 ticks deleting each Promotion/Cut cache once while keeping the running gate's target/new; other_test checks work-dir naming and mid-job backend switching without short disk or extra caches, folding would mix unrelated behaviours."
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::work_dirs::a_tick_leaves_a_promotion_whose_work_dir_the_backend_still_holds_to_a_later_one",
-      "hash": "577ec58a8ed01a95",
-      "reason": "Tests shared lock on Promotion made_in path causing a tick to defer promotion cleanly without failure until lock drops; finish's push test holds git push via pre-receive hook and never locks promotion work dirs, conflicting setups."
     },
     {
       "suite": "rust",
@@ -2869,8 +2827,8 @@
   "mutants_from": "aecedfe95ea64c2ffd1051647d481738087a510c",
   "measured": {
     "rust": {
-      "uncovered_lines": 282,
-      "test_seconds": 1059.477
+      "uncovered_lines": 278,
+      "test_seconds": 1090.701
     }
   }
 }

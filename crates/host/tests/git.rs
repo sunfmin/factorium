@@ -301,6 +301,24 @@ fn worktree_remove_drops_a_gone_worktrees_record_and_errors_only_on_an_existing_
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// A checkout moves no time of a file whose content `rev` keeps, though its times are not the index's.
+#[test]
+fn a_worktree_detached_on_a_rev_writes_no_file_whose_content_it_keeps() {
+    let (home, dir) = scratch("detached");
+    let git = Git::new(&home, dir.join("repo"));
+    git.init("one").unwrap();
+    commit(&git, "kept", "kept\n");
+    let two = commit(&git, "changed", "two\n");
+    commit(&git, "changed", "three\n");
+    let (kept, long_ago) =
+        (git.dir.join("kept"), std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000));
+    std::fs::File::open(&kept).unwrap().set_modified(long_ago).unwrap();
+    git.detached(&two).unwrap();
+    assert_eq!(std::fs::read_to_string(git.dir.join("changed")).unwrap(), "two\n");
+    assert_eq!(std::fs::metadata(&kept).unwrap().modified().unwrap(), long_ago, "left be");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 #[test]
 fn a_git_dated_at_a_time_commits_at_it_and_answers_it() {
     let (home, dir) = scratch("dated");

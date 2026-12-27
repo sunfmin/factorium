@@ -1,0 +1,46 @@
+{
+  "tree": "787a4c477d8c9d4b7899b2e0f1e8b6aa15110255+63c5560587016338",
+  "picker": "codex:01a2b4f8-77d4-78f2-8dca-7cb7e7e3daa3:default",
+  "author": "claude-code:017f89b9-ea1f-58a6-b413-796804c69bdc:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/workdir.rs:491:17: replace && with || in App::work_dir_ready",
+        "why": "A matching backend could reuse a stale work directory after the requested revision or outside-base merge changes.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/workdir.rs:592:26: replace match guard busy.code == \"work_dir_busy\" with true in App::work_dir_placed",
+        "why": "A genuine placement failure would disappear from sweep results as though another job merely held the lock.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/line/moves.rs:534:21: delete match arm Stage::Making{..} in Flight::drive",
+        "why": "A queued move could lose its place on the first tick of rebuilding its directory even if subsequent ticks preserve it.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/line/moves.rs:597:41: replace && with || in App::cut_dir_making",
+        "why": "A promotion on the same checkout or a cut being prepared elsewhere could incorrectly suppress detection of an active cut during fetch.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/host/src/git.rs:374:9: replace Git::refresh with ()",
+        "why": "Git can still report correct contents while deferring the expensive index refresh until a daemon tick after timestamps are restored.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "removed_tests": {
+    "rust": [
+      "crates/factorium/tests/scenarios/work_dirs.rs:380: a_tick_that_asks_for_several_work_dirs_lists_the_backend_s_worktrees_once_for_them",
+      "crates/factorium/tests/scenarios/work_dirs.rs:748: a_tick_leaves_a_promotion_whose_work_dir_the_backend_still_holds_to_a_later_one"
+    ]
+  },
+  "added_lines": 257
+}
