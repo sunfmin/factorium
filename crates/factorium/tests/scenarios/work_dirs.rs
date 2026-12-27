@@ -800,7 +800,8 @@ async fn ticks_stay_quick_while_a_promotion_s_or_a_cut_s_work_dir_is_made_and_it
         let (release, released) = std::sync::mpsc::channel::<()>();
         let w = makes_a_work_dir(kind, move || {
             let _ = started.send(());
-            let _ = released.recv();
+            // Bounded: a tick that makes it itself fails below, and does not hang here.
+            let _ = released.recv_timeout(STUCK);
         })
         .await;
         bounded("its work dir being made", async {
