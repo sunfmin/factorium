@@ -306,6 +306,8 @@ async fn while_a_cut_runs_a_worker_starts_two_land_and_their_promotion_is_made_a
     assert_eq!((&cut["version"], &cut["commit"]), (&"v0.1.0".into(), &one.as_str().into()), "of the base it read");
     assert!(cut["failed"].is_null(), "{cut}");
     assert!(w.git(&w.dir.join("remotes/web.git"), &["rev-parse", "v0.1.0"]).is_ok(), "tagged");
+    // The fetch that tick collected began while the cut ran, maybe before it pushed its tag.
+    assert!(!w.app.moves_run(), "the next cut waits for a fetch begun after this one");
     let t = w.tick().await;
     let next = t.lines.iter().find(|l| l["cut"] == "web").unwrap_or_else(|| panic!("owed a cut: {:?}", t.lines));
     assert_eq!((&next["version"], &next["commit"]), (&"v0.1.1".into(), &last.as_str().into()), "{next}");

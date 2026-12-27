@@ -77,6 +77,22 @@ async fn a_cut_with_no_room_three_times_waits_longer_each_time_and_is_made_with_
     assert_eq!(w.recorded("RoundStarted"), 0, "no round of the watch's");
 }
 
+/// A try whose work dir could not be removed leaves it at its path, as its steps left it: the next
+/// try, at the same base, has its tree reset, not taken as it was made.
+#[tokio::test]
+async fn a_cut_tried_again_in_a_work_dir_that_could_not_be_removed_runs_on_a_clean_tree() {
+    let w = World::new();
+    // No trash to set it aside in, and a backend that removes none.
+    std::fs::create_dir_all(w.data().trash().parent().unwrap()).unwrap();
+    std::fs::write(w.data().trash(), "blocked").unwrap();
+    w.host.programs.fault("remove-refused", true);
+    let first = cut_first(&w, "steps = [\"$TRY; test $n -gt 1 || { touch stray; exit 75; }; test ! -e stray\"]").await;
+    assert!(first["retries_at"].is_string(), "{first}");
+    assert!(w.dir.join("worktrees/cut-web/stray").exists(), "its work dir stands as its steps left it");
+    let tried = tried_after(&w, 15).await;
+    assert_eq!((&tried["version"], &tried["failed"]), (&json!("v0.1.0"), &json!(null)), "{tried}");
+}
+
 /// The part that asks for the release is the `wait`: it says so the same way.
 #[tokio::test]
 async fn a_cut_with_no_room_past_its_bound_is_a_finding_of_its_tries_and_since_and_is_tried_on() {
