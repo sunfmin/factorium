@@ -776,14 +776,16 @@ async fn until_made(w: &World) -> factorium::Tick {
 }
 
 /// `web` with #1 done, its line about to make a work dir of `kind` (a promotion's or a cut's), and
-/// `on_name` called with its path as the backend, which has made it, is to name it.
+/// `on_name` called as the backend, which has made it, is to name it: never on the ticks' thread,
+/// which a tick that made it itself would hold, the scenario's own time limits with it.
 async fn makes_a_work_dir(kind: &str, on_name: impl FnMut() + Send + 'static) -> World {
     let w = World::new();
     declares(&w, &w.dir.join("long"), "[gate]\nfast = \"true\"\nslow = \"true\"\n\n[cut]\nsteps = [\"true\"]\n").await;
     one_done(&w).await;
-    let (at, mut on_name) = (format!("{kind}-web"), on_name);
+    let (at, mut on_name, ticks) = (format!("{kind}-web"), on_name, std::thread::current().id());
     w.host.programs.backend.on(BackendCall::Name, move |path: &str| {
         if path.ends_with(&at) {
+            assert_ne!(std::thread::current().id(), ticks, "a tick makes {at} itself");
             on_name();
         }
     });
@@ -800,7 +802,6 @@ async fn ticks_stay_quick_while_a_promotion_s_or_a_cut_s_work_dir_is_made_and_it
         let (release, released) = std::sync::mpsc::channel::<()>();
         let w = makes_a_work_dir(kind, move || {
             let _ = started.send(());
-            // Bounded: a tick that makes it itself fails below, and does not hang here.
             let _ = released.recv_timeout(STUCK);
         })
         .await;
