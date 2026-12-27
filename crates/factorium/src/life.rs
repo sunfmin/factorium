@@ -47,7 +47,8 @@ pub(crate) struct Starting {
     /// What its session is to open on.
     pub(crate) pick: Pick,
     backend: String,
-    since: i64,
+    /// The wall and the awake clock as it began.
+    since: (i64, Option<i64>),
     /// What it goes ahead of, if it is urgent.
     ahead_of: Option<Vec<String>>,
     /// Answers the proving tip it read, and the worktree made.
@@ -76,7 +77,7 @@ impl App {
         let issue = self.issue(checkout, number).await?;
         let pick = self.pick(checkout, &issue.on).await?;
         let of = WorkerBranch { checkout: checkout.into(), number, attempt: issue.attempts + 1 };
-        let (app, backend, since) = (self.clone(), settings.backend().to_string(), self.now());
+        let (app, backend, since) = (self.clone(), settings.backend().to_string(), (self.now(), Some(self.awake())));
         let (c, to, on) = (c, of.clone(), backend.clone());
         let run =
             Task::blocking(move || tokio::runtime::Handle::current().block_on(app.make_worktree(&c, &issue, &to, &on)));
@@ -97,7 +98,7 @@ impl App {
         // Unread, the tip leaves no worktree to start in (ADR 0021): nothing is taken.
         let tip = self.host.git(&c.path).fetch(&c.proving).map_err(fail("git"))?;
         let (checkout, number, pid) = (of.checkout.clone(), of.number, std::process::id());
-        self.submit::<TakeIssue>(Taking { checkout, number, worker: of.id(), pid }).await?;
+        self.submit::<TakeIssue>(Taking { checkout, number, worker: of.id(), pid, awake: Some(self.awake()) }).await?;
         let next = self.next_worktree(c, issue, of, &tip, backend).await?;
         Ok((tip, next))
     }
@@ -178,17 +179,19 @@ impl App {
         self.beside_any::<Box<Starting>>(|s| s.of == *of)
     }
 
-    /// The starts under way, each issue and since when (ms), the `live` workers' not among them:
-    /// those that took their issue, as any process reads them, and this process's own before that.
-    pub(crate) async fn starting(&self, live: &[WorkerRow]) -> Answer<Vec<(Issue, i64)>> {
+    /// The starts under way, each issue and since when (the wall and the awake clock, ms), the
+    /// `live` workers' not among them: those that took their issue, as any process reads them, and this process's own before that.
+    pub(crate) async fn starting(&self, live: &[WorkerRow]) -> Answer<Vec<(Issue, (i64, Option<i64>))>> {
         let mut under_way = Vec::new();
         for row in self.rows(tracker::held()).await? {
             if live.iter().any(|w| Some(w.worker) == row.holder.worker) {
                 continue;
             }
             let issue = self.issue(&row.checkout, row.number).await?;
-            if let Some(since) = issue.claim.as_ref().filter(|c| c.by == Claimant::Start).map(|c| c.at) {
-                under_way.push((issue, since.unwrap_or_else(|| self.now())));
+            if let Some((at, awake)) =
+                issue.claim.as_ref().filter(|c| c.by == Claimant::Start).map(|c| (c.at, c.awake_at))
+            {
+                under_way.push((issue, (at.unwrap_or_else(|| self.now()), awake)));
             }
         }
         for (of, since) in self.beside_find::<Box<Starting>, _>(|s| Some((s.of.clone(), s.since))) {

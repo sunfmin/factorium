@@ -226,3 +226,17 @@ async fn a_worktree_ten_minutes_in_the_making_is_a_finding() {
     assert!(w.tick_alone().await.started.is_some());
     assert!(w.finding("start:web#1").await.is_none());
 }
+
+/// Doctor is another process than the daemon that saw the host sleep: it reads the time awake too.
+#[tokio::test]
+async fn doctor_as_its_own_process_counts_a_start_by_its_time_awake() {
+    let w = World::new();
+    ready(&w, 1).await;
+    let (_creates, _release) = making(&w).await;
+    w.clock.advance_wall(20 * 60_000);
+    w.tick_alone().await;
+    assert_eq!(w.finding("start:web#1").await, None, "asleep 20 min, awake none");
+    w.advance(11);
+    let what = w.finding("start:web#1").await.expect("a finding")["what"].to_string();
+    assert!(what.contains("web#1 has been making its worktree for 11 min"), "{what}");
+}

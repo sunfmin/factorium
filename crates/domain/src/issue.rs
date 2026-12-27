@@ -938,12 +938,15 @@ pub struct Claim {
     /// When it was made (ms), as its command stamps it; none on one made before claims kept it.
     #[serde(default)]
     pub at: Option<i64>,
+    /// The awake clock then, on a start's: what its age is judged by.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub awake_at: Option<i64>,
 }
 
 impl Claim {
     /// `by`'s, in process `pid`.
     pub fn of(by: Claimant, pid: u32) -> Claim {
-        Claim { by, pid, at: None }
+        Claim { by, pid, at: None, awake_at: None }
     }
 }
 
@@ -960,13 +963,18 @@ pub struct Taking {
     pub number: u64,
     pub worker: Uuid,
     pub pid: u32,
+    /// The awake clock now.
+    #[serde(default)]
+    pub awake: Option<i64>,
 }
 
 on_issue!(TakeIssue, "issue.take", Taking, |s, p, now| match (s.status, s.worker, &s.claim) {
     (_, _, Some(c)) => no("claimed", c.to_string()),
     (Status::Ready, None, None) => Ok(vec![
         IssueEvent::IssueTaken { worker: p.worker },
-        IssueEvent::IssueClaimed { claim: Claim { at: Some(now.0), ..Claim::of(Claimant::Start, p.pid) } },
+        IssueEvent::IssueClaimed {
+            claim: Claim { at: Some(now.0), awake_at: p.awake, ..Claim::of(Claimant::Start, p.pid) }
+        },
     ]),
     (_, Some(_), _) => no("taken", "a worker holds it already"),
     _ => no("not_ready", format!("it is {}", named(s.status))),

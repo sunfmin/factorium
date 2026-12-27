@@ -10,7 +10,7 @@ use factorium_domain::start::Reading;
 use factorium_domain::start::{self, Kind, Reason, Until, Verdicts};
 use factorium_domain::tracker::{self, WorkerRow};
 use factorium_domain::watch::{Found, NoteAdmission, Watch};
-use factorium_domain::when::minutes;
+use factorium_domain::when::{awake_since, minutes};
 use factum::Value;
 use serde_json::json;
 
@@ -163,12 +163,13 @@ impl App {
 
 impl App {
     /// The starts under way ([`App::starting`]), as doctor shows them; a finding for each whose
-    /// worktree is long in the making: nothing times the backend, and no other start begins meanwhile.
+    /// worktree is long in the making, by the time awake: nothing times the backend, and no other
+    /// start begins meanwhile.
     pub(crate) async fn start_findings(&self, f: &mut Vec<Found>) -> Answer<Vec<Value>> {
         let mut shown = Vec::new();
-        for (i, since) in self.starting(&self.live_workers().await?).await? {
+        for (i, (since, awake)) in self.starting(&self.live_workers().await?).await? {
             let issue = format!("{}#{}", i.checkout, i.number);
-            let took = self.now() - since - self.slept_since(since);
+            let took = awake_since(since, awake, self.now(), self.awake());
             if took >= start::LONG_START_MS {
                 f.push(Found::new(
                     format!("start:{issue}"),
@@ -184,7 +185,7 @@ impl App {
 
     pub(crate) fn admission_finding(&self, w: &Watch, s: &Settings) -> Option<Found> {
         let (since, why) = w.held.as_ref()?;
-        let held = factorium_domain::when::awake_since(*since, w.held_awake, self.now(), self.awake());
+        let held = awake_since(*since, w.held_awake, self.now(), self.awake());
         if held < s.ms(Time::HeldFor) {
             return None;
         }
