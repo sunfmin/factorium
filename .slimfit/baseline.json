@@ -1,12 +1,12 @@
 {
   "suites": {
     "rust": {
-      "prod_lines": 32089,
-      "test_lines": 38413,
-      "tests": 1176,
+      "prod_lines": 32356,
+      "test_lines": 38780,
+      "tests": 1189,
       "failures": 0,
       "test_seconds": 186.755,
-      "covered_lines": 20377,
+      "covered_lines": 20557,
       "uncovered_lines": 107
     }
   },
@@ -305,12 +305,6 @@
     },
     {
       "suite": "rust",
-      "test": "factorium::scenarios::beside::while_a_landing_runs_beside_the_ticks_the_next_of_its_checkout_stacks_on_it_and_another_checkouts_lands",
-      "hash": "0e633077d06e2c85",
-      "reason": "Asserts that while web's fast gate holds, web's next landing stacks on it with its own gate asked and api's lands, then web's two land in order; queue's long-gate test asserts only a lone landing's missing stall finding, with one checkout and no second landing."
-    },
-    {
-      "suite": "rust",
       "test": "factorium::scenarios::mutants::a_checkout_whose_slimfit_holds_no_record_at_the_base_promotes_as_before_and_asks_slimfit_nothing",
       "hash": "edd7687a6cf9b1b9",
       "reason": "No assertion maps: the other starts from a record held at the base and a refused listing; this asserts a checkout that never held one runs no --mutants listing at all and its workers' briefs still ask for mutants before done. Its setup (no record ever) is what the assertions are about."
@@ -563,18 +557,6 @@
     },
     {
       "suite": "rust",
-      "test": "factorium::scenarios::work_dirs::a_checkout_whose_work_dir_cannot_be_made_stops_no_other_and_doctor_names_it",
-      "hash": "420bc70bd76ce1fb",
-      "reason": "One checkout's landing work dir that cannot be made lets another's land in the same tick, and doctor's failing finding names the backend error until web lands; the beside test never makes a work dir fail"
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::work_dirs::a_file_unchanged_since_the_last_landing_keeps_its_mtime_in_the_next_ones_work_dir_a_changed_one_is_new",
-      "hash": "3e5b66b12942aa5c",
-      "reason": "A file unchanged between two landings keeps its mtime in the next work dir while a changed one is newer, both at one path; the cargo test checks only target/release survives, through a gate that would mix a build into the mtime probe"
-    },
-    {
-      "suite": "rust",
       "test": "factorium::scenarios::work_dirs::a_leftover_that_holds_a_file_not_ignored_is_named_and_a_live_worktree_or_another_name_is_left",
       "hash": "6b9cc8d69a0e3cf3",
       "reason": "The sweep leaves a removed work dir's path that came back holding a file not ignored and names it by that file, and leaves a live worktree and other names; the terminals test only closes a landed worker's terminal"
@@ -596,12 +578,6 @@
       "test": "factorium::scenarios::work_dirs::a_slot_s_previous_cache_goes_to_the_trash_and_the_work_dir_s_takes_its_place",
       "hash": "44737779861b7f79",
       "reason": "At a landing's end the slot's previous cache is renamed whole into the trash, the work dir's target takes the slot, and the sweep later deletes the old copy; the queue test has no cache slot"
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::work_dirs::a_workers_worktree_is_commented_with_its_issue",
-      "hash": "343dbf9bcf9158bc",
-      "reason": "The backend makes a worker's worktree named web-1-1 with a comment naming the worker, its issue and that it lands or closes; no other test asserts that name or comment"
     },
     {
       "suite": "rust",
@@ -980,12 +956,6 @@
       "test": "factorium::scenarios::daemon::a_refused_swap_stands_until_a_link_names_another",
       "hash": "410109c8dd32a027",
       "reason": "the refused swap's record stands until a link names another, by the aggregate alone: the scenario asserts the tracker, not this"
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::one_cut::cut_by_hand_while_the_daemons_cut_runs_is_refused_and_one_version_commit_is_tagged",
-      "hash": "bffa368a15b45171",
-      "reason": "a cut by hand refused while the daemon's runs, one version commit tagged: the work-dirs test asserts the cut's work dir"
     },
     {
       "suite": "rust",
@@ -1781,12 +1751,6 @@
     },
     {
       "suite": "rust",
-      "test": "factorium::scenarios::work_dirs::a_step_that_reads_target_release_after_cargo_build_release_passes_in_a_landings_work_dir",
-      "hash": "4d2ee1fc2d42eda0",
-      "reason": "Runs a real cargo build --release checking CARGO_TARGET_DIR is unset, target/release/web executes, the artifact is persisted to the landing cache slot, and reused on the next landing; other_test checks chmod 555 trash deletion failure and sweep with no Cargo build or cache reuse."
-    },
-    {
-      "suite": "rust",
       "test": "factorium::scenarios_worker::outbox::a_message_its_session_cannot_take_is_refused_to_whoever_asked_and_a_red_sends_its_worker_to_the_watch",
       "hash": "60fe3950f32dce11",
       "reason": "Injects send-refused across all 4 message kinds checking outbox not_typed, sender-specific refusals/watch escalation, no retry after fault clears, and gone-terminal comment delivery; other_test only checks comments resume after a red landing."
@@ -1886,12 +1850,6 @@
       "test": "factorium::scenarios_host::own_tmp::every_gate_cut_and_idle_run_has_a_tmpdir_of_its_own_gone_once_it_ends",
       "hash": "9c338aed63ed151d",
       "reason": "It checks each gate, cut and idle run gets a new empty TMPDIR removed at its end; the other checks the sweep of dead runs' dirs and a worker's: different runs and outcomes."
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios_host::own_tmp::a_tmpdir_whose_run_died_is_swept_and_a_worker_s_goes_with_its_worktree",
-      "hash": "5c9154a272c990ff",
-      "reason": "It checks the sweep removes dead and failed runs' dirs and leaves others' names; the other checks a slow directory read holds up no tick: no assertion maps."
     },
     {
       "suite": "rust",
@@ -2384,12 +2342,6 @@
       "test": "factorium::scenarios::beside::a_newer_version_linked_while_the_daemon_drains_for_a_swap_does_not_start_its_hold_over",
       "hash": "84cc02d51c0cf49f",
       "reason": "Tests linking a newer 0.1.1 while draining for 0.1.0 (hold does not restart, proof holds swap, orphan worktree kept during drain, swaps to 0.1.1); other_test relinks 0.0.9 to cancel drain and resume stacking, conflicting setups."
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::work_dirs::a_landing_whose_path_a_leftover_takes_is_stacked_in_the_same_tick_at_another_number",
-      "hash": "67c7090e8640c4b1",
-      "reason": "Tests non-ignored leftover notes.txt left intact at landing-web while #2 stacks and lands at landing-web-1-2 in the same tick; other_test plants only git-ignored files and asserts the sweep deletes them, conflicting setups."
     },
     {
       "suite": "rust",
@@ -2917,8 +2869,8 @@
   "mutants_from": "aecedfe95ea64c2ffd1051647d481738087a510c",
   "measured": {
     "rust": {
-      "uncovered_lines": 281,
-      "test_seconds": 989.361
+      "uncovered_lines": 282,
+      "test_seconds": 1059.477
     }
   }
 }

@@ -1,0 +1,40 @@
+{
+  "tree": "c9db164e8f1507d5ba3ff6b77fb147dcc1ddacb1+eff897e9b5fc225b",
+  "picker": "codex:01a2b4bc-9e0a-7923-8622-b5588c378572:default",
+  "author": "claude-code:e477c1eb-6268-5b2f-aa14-3f52aa7897e7:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/accounts.rs:66:45: replace += with *= in App::running",
+        "why": "A pending start could reserve no account capacity while tests still see the correct account once its session opens.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/life.rs:136:45: replace && with || in App::open_made",
+        "why": "Stopping a start that resumes an existing worktree could discard the previous attempt's work.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/factorium/src/daemon/start.rs:171:43: replace - with + in App::start_findings",
+        "why": "Host sleep during worktree creation could trigger a premature finding even when ordinary elapsed-time tests pass.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/domain/src/line.rs:611:50: replace < with <= in Line::push_waits",
+        "why": "A push could remain blocked at its exact retry deadline, including an immediate retry after the first refusal.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/push.rs:52:40: replace > with >= in Refusals::lasts",
+        "why": "A single ordinary refusal left past the stall bound could become a finding without ever being retried.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      }
+    ]
+  },
+  "added_lines": 357
+}
