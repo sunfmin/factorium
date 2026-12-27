@@ -89,6 +89,18 @@ async fn a_landing_s_push_refused_otherwise_is_a_finding_past_the_stall_bound_an
 }
 
 #[tokio::test]
+async fn a_push_refused_once_and_not_tried_again_yet_is_no_finding_however_long_ago() {
+    let w = World::new();
+    w.working(CLAUDE, "a").await;
+    let tries = refuse(&w, "proving", PROTECTED);
+    w.done(&worker(&w.app).await, "a", "x").await;
+    assert_eq!(after(&w, 0, &tries).await, 1);
+    // No tick meanwhile, as with the daemon down.
+    w.advance(61);
+    assert_eq!(w.finding("push:web:landing").await, None);
+}
+
+#[tokio::test]
 async fn a_promotion_s_refused_push_is_a_finding_of_its_own_and_one_by_hand_tries_now() {
     let w = World::new();
     w.two_at_work().await;

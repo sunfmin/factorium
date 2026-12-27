@@ -233,6 +233,19 @@ async fn a_kept_worktree_a_later_attempt_resumed_is_that_attempt_s_and_not_orpha
 }
 
 #[tokio::test]
+async fn a_stop_as_a_later_attempt_resumes_a_kept_worktree_leaves_its_work() {
+    let w = World::new();
+    let tree = waiting_for_human(&w, true).await;
+    w.app.issue_ready("web", 1).await.unwrap();
+    w.begun().await;
+    w.run().issue_wait_for_human("web", 1, "which one?").await.unwrap();
+    let ended = w.tick_alone().await.started.expect("the start's end is told");
+    assert!(ended["ended"].is_string(), "{ended}");
+    crate::fixture::bounded("a removal", w.app.beside_ended()).await;
+    assert!(tree.join("kept.txt").exists(), "attempt 1's work stays");
+}
+
+#[tokio::test]
 async fn starting_over_with_the_proving_tip_unread_discards_the_worktree_and_keeps_its_branch() {
     let w = World::new();
     let tree = waiting_for_human(&w, false).await;

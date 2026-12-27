@@ -53,6 +53,8 @@ async fn a_worker_starts_on_stablehand_s_pick_its_secret_off_the_command_line_an
     assert!(refused.message.contains("terminal open: terminal open refused"), "not the kit's: {refused:?}");
     assert_eq!(std::fs::read_dir(&secrets).unwrap().count(), kept, "a terminal that never opened leaves no secret");
     *w.host.programs.backend.refuse_open.lock().unwrap() = false;
+    // The discard of the refused start's worktree, beside the ticks, may claim the issue first.
+    crate::fixture::bounded("the discard", w.app.beside_ended()).await;
     w.tick().await;
     let wk = worker(&w.app).await;
     assert_eq!(wk["account"], "team");
