@@ -210,6 +210,20 @@ async fn a_daemon_that_dies_as_a_worktree_is_half_written_frees_its_issue_and_th
     drop(release);
 }
 
+/// The time the daemon saw the host sleep is not the backend's, as its own doctor counts it.
+#[tokio::test]
+async fn a_worktree_in_the_making_as_the_host_slept_is_no_finding_of_the_daemon() {
+    let w = World::new();
+    ready(&w, 1).await;
+    let (_creates, release) = making(&w).await;
+    w.clock.advance_wall(20 * 60_000);
+    w.tick_alone().await;
+    let doctor = w.app.doctor().await.unwrap();
+    assert_eq!(doctor["starting"][0]["issue"], "web#1", "{}", doctor["starting"]);
+    assert!(!crate::fixture::finding_keys(&doctor).contains(&"start:web#1".to_string()), "{doctor}");
+    drop(release);
+}
+
 /// Nothing times the backend: one that hangs holds every start, and doctor says so.
 #[tokio::test]
 async fn a_worktree_ten_minutes_in_the_making_is_a_finding() {
