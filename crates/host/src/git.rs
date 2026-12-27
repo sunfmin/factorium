@@ -361,11 +361,17 @@ impl Git {
     /// a forced checkout writes anew each whose times are not the index's, so that is refreshed first.
     pub fn detached(&self, rev: &str) -> Result<(), String> {
         let branch = self.branch();
-        // It fails where a file did change: the checkout puts that one back.
-        let _ = self.run(&["update-index", "-q", "--refresh"]);
+        self.refresh();
         self.run(&["checkout", "--quiet", "--detach", "--force", rev])?;
         self.run(&["clean", "-fdq"])?;
         branch.map_or(Ok(()), |b| self.run(&["branch", "-D", &b]).map(drop))
+    }
+
+    /// Has git note each tracked file's times as they are now, reading each whose times moved
+    /// (every one, where all were set: 4 s for 56,000), so that no later command here does.
+    pub fn refresh(&self) {
+        // It fails where a file's content did change: that one reads as changed, as it is.
+        let _ = self.run(&["update-index", "-q", "--refresh"]);
     }
 
     /// Each file tracked here whose content is as checked out: its path and

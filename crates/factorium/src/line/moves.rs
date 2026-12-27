@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use factorium_domain::checkout::Checkout;
 use factorium_domain::daemon::{Failed, Steps};
-use factorium_domain::heavy::{LineJob, Loads};
+use factorium_domain::heavy::{Asker, LineJob, Loads};
 use factorium_domain::issue::Status;
 use factorium_domain::line::{self, Due, InFlight, Lines, Move, NotDue, Phase};
 use factorium_domain::line_id;
@@ -32,8 +32,8 @@ use crate::data::Data;
 use crate::gate::At;
 use crate::heavy::{Done, Running, StepsRun, Took, Turn};
 use crate::lock::{self, Lock, Taken};
-use crate::workdir::Parts;
-use crate::{Answer, App, LineDir};
+use crate::workdir::{Parts, Ready, Wanted};
+use crate::{Answer, App, LineDir, Refusal};
 
 /// How many times what failed on an install is tried again, a tick apart ([`App::tries_again`]):
 /// Homebrew links a keg seconds after it unlinks the one before.
@@ -170,10 +170,35 @@ pub(super) enum After {
     Cut(Cutting),
 }
 
+/// What a move goes on to once its work dir is made.
+pub(super) enum Then {
+    /// A promotion's mutants, of the proving `tip`, listed against `target`.
+    List {
+        tip: String,
+        base: String,
+        target: String,
+    },
+    Promote(Promoting),
+    Cut(Cutting),
+}
+
 pub(super) enum Stage {
-    Listing { tip: String, base: String, since: i64, task: Task<ListingAnswer> },
+    /// Its work dir made beside the ticks as `wanted`.
+    Making {
+        wanted: Wanted,
+        then: Box<Then>,
+        task: Task<Answer<Ready>>,
+    },
+    Listing {
+        tip: String,
+        base: String,
+        since: i64,
+        task: Task<ListingAnswer>,
+    },
     Promote(Promoting),
     Cut,
+    /// A cut's steps asked for, its work dir made.
+    Steps(Cutting),
     Queued,
     Gating(Box<Running>, After),
     Releasing(StepsRun, Cutting),
@@ -193,6 +218,7 @@ impl Flight {
     /// A retained record is ready immediately. Every running phase reports its actual task.
     pub(crate) fn ended(&self) -> Option<&watch::Receiver<()>> {
         Some(match &self.stage {
+            Stage::Making { task, .. } => task.end(),
             Stage::Listing { task, .. } => task.end(),
             Stage::Gating(run, _) => run.steps.end(),
             Stage::Releasing(off, _) => off.end(),
@@ -277,25 +303,10 @@ impl Ticket {
                 Ok(Stage::Record(Record::Filed(line::Await { checkout: c.name.clone(), number, range }, did)))
             }
             Next::List(target) => {
-                self.here = Some(app.promotion_dir(c, &tip, &self.backend)?);
-                let since = app.now();
-                self.at(Phase::Listing, since);
-                let host = app.host.clone();
-                let dir = &self.here.as_ref().unwrap().dir;
-                app.work_dir_touched(dir);
-                let at = dir.to_string_lossy().into_owned();
-                let to = tip.clone();
-                let task = Task::blocking(move || {
-                    let listing = Slimfit(host.programs()).promotion(&at, &target)?;
-                    let from = listing["landing"]["from"].as_str().unwrap_or(&target).to_string();
-                    Ok(mutants::only_its_own(listing, |file| git.recorded_of((&from, &to), &to, file)))
-                });
-                Ok(Stage::Listing { tip, base, since, task })
+                let wanted = super::promotion_dir(c, &tip);
+                Ok(self.make(app, wanted, Then::List { tip, base, target }))
             }
             Next::Go => {
-                if self.here.is_none() {
-                    self.here = Some(app.promotion_dir(c, &tip, &self.backend)?);
-                }
                 let promotion = line::Promotion {
                     checkout: c.name.clone(),
                     tip,
@@ -306,18 +317,75 @@ impl Ticket {
                     merged: None,
                     landed: None,
                 };
-                app.prepare_promotion(c, self.here.as_ref().unwrap(), promotion).await
+                let (promoting, wanted) = app.prepare_promotion(c, promotion).await?;
+                Ok(self.make(app, wanted, Then::Promote(promoting)))
             }
         }
     }
 
+    /// `then`, in the work dir as it is `wanted`: at once where it is made so already (this move
+    /// waited its turn there, or its mutants were listed there), else made beside the ticks first.
+    fn make(&mut self, app: &App, wanted: Wanted, then: Then) -> Stage {
+        let here = self.here.take();
+        let ready = match &here {
+            None => app.work_dir_ready(&self.c, &self.backend, &wanted),
+            Some(here) => wanted.merge.is_none().then(|| Ready { here: here.clone(), merged: None }),
+        };
+        match ready {
+            Some(ready) => self.made(app, wanted, ready, then),
+            None => {
+                let task = app.work_dir_making(&self.c, &self.backend, &wanted, here);
+                Stage::Making { wanted, then: Box::new(then), task }
+            }
+        }
+    }
+
+    /// `then`, its work dir `ready`.
+    fn made(&mut self, app: &App, wanted: Wanted, ready: Ready, then: Then) -> Stage {
+        app.work_dir_made(&self.c, &self.backend, wanted.clone(), &ready);
+        let Ready { here, merged } = ready;
+        let dir = here.dir.clone();
+        self.here = Some(here);
+        match then {
+            Then::List { tip, base, target } => {
+                let since = app.now();
+                self.at(Phase::Listing, since);
+                app.work_dir_touched(&dir);
+                let (host, git) = (app.host.clone(), app.host.git(&self.c.path));
+                let (at, to) = (dir.to_string_lossy().into_owned(), tip.clone());
+                let task = Task::blocking(move || {
+                    let listing = Slimfit(host.programs()).promotion(&at, &target)?;
+                    let from = listing["landing"]["from"].as_str().unwrap_or(&target).to_string();
+                    Ok(mutants::only_its_own(listing, |file| git.recorded_of((&from, &to), &to, file)))
+                });
+                Stage::Listing { tip, base, since, task }
+            }
+            Then::Promote(p) => App::promotion_ready(&self.c, p, wanted, merged),
+            Then::Cut(cut) => Stage::Steps(cut),
+        }
+    }
+
+    /// Its entry in the heavy queue, if it waited its turn, keeps its place while its work dir is
+    /// made anew: a tip or base that moved, or a daemon that execed another binary, which forgot it.
+    async fn keeps_place(&self, app: &App) -> Answer<()> {
+        let cuts = self.kind == LineDir::Cut;
+        app.still_asked(|a| {
+            matches!(a, Asker::Line { checkout, job, .. } if *checkout == self.c.name && (*job == LineJob::Cut) == cuts)
+        })
+        .await
+    }
+
     /// One transition. A turn which waits in the queue is asked for afresh on the next pass.
     async fn step(&mut self, app: &App, stage: Stage, settings: &Settings) -> Answer<Stage> {
-        if matches!(stage, Stage::Promote(_) | Stage::Cut) {
+        if matches!(stage, Stage::Promote(_) | Stage::Steps(_)) {
             self.at(Phase::Gating, app.now());
         }
         let (c, bound_at) = (&self.c, self.bound);
         match stage {
+            Stage::Making { wanted, then, task } => {
+                let ready = task.result().await.unwrap_or_else(|e| Err(Refusal::new("internal", e.to_string())))?;
+                Ok(self.made(app, wanted, ready, *then))
+            }
             Stage::Listing { tip, base, since, task } => {
                 let answer = task.result().await.unwrap_or_else(|_| mutants::listed(false, "", ""));
                 // One by hand has no next tick to list again at: it goes on.
@@ -349,7 +417,10 @@ impl Ticket {
                 if let Some(tagged) = cut.tagged.take() {
                     return Ok(app.cut_found(c, cut, tagged));
                 }
-                let here = self.here.insert(app.cut_dir(c, &cut, &self.backend)?);
+                Ok(self.make(app, cut.dir(c), Then::Cut(cut)))
+            }
+            Stage::Steps(cut) => {
+                let here = self.here.as_ref().expect("a cut has a work dir");
                 let (job, key) = cut.job(c, bound_at, here);
                 let turn = if self.waited { Turn::Wait } else { Turn::Beside { key: Some(key), yields: false } };
                 match app.heavy(job, turn, settings).await? {
@@ -448,6 +519,7 @@ impl Flight {
                 Err(e) => break Err(e),
             };
             match self.stage {
+                Stage::Making { .. } => ticket.at(Phase::Making, app.now()),
                 Stage::Releasing(..) => ticket.at(Phase::Releasing, app.now()),
                 Stage::Pushing(_) => ticket.at(Phase::Pushing, app.now()),
                 Stage::Finishing(_) => ticket.at(Phase::Finishing, app.now()),
@@ -458,8 +530,12 @@ impl Flight {
                 ticket.release_dir(app, parts);
             }
             if !ticket.waited && self.ended().is_some() {
+                let kept = match self.stage {
+                    Stage::Making { .. } => self.ticket.keeps_place(app).await,
+                    _ => Ok(()),
+                };
                 app.beside_add(Work::Move(self));
-                return Ok(Progress::Running);
+                return kept.map(|()| Progress::Running);
             }
         };
         self.ticket.release_dir(app, parts);
@@ -515,6 +591,13 @@ impl App {
             .map_or_else(|| self.runs(checkout, kind), |(mv, _)| lock::held(&lock_of(&self.data(), checkout, mv)))
     }
 
+    /// Whether the work dir of the daemon's own cut of `checkout` is being made.
+    pub(super) fn cut_dir_making(&self, checkout: &str) -> bool {
+        self.beside_any::<Box<Flight>>(|f| {
+            f.ticket.c.name == checkout && f.ticket.kind == LineDir::Cut && matches!(f.stage, Stage::Making { .. })
+        })
+    }
+
     pub(crate) async fn stop_flights(&self, pick: impl Fn(&Flight) -> bool) {
         let runs = |f: &Flight| matches!(f.stage, Stage::Gating(..) | Stage::Releasing(..));
         for f in self.beside_take::<Box<Flight>>(|f| runs(f) && pick(f)) {
@@ -546,9 +629,16 @@ impl App {
                 }
                 continue;
             }
+            // Its work dir could not be made: the sweep goes first, as what a daemon that died left may
+            // hold its path. Or its turn is asked for already.
+            let making = matches!(f.stage, Stage::Making { .. });
             let ready = match &mut f.stage {
                 Stage::Gating(run, _) => self.ready(run, false).await,
-                Stage::Listing { .. } | Stage::Record(Record::Mutants { .. }) if self.fetching(&checkout) => Ok(false),
+                Stage::Making { .. } | Stage::Listing { .. } | Stage::Record(Record::Mutants { .. })
+                    if self.fetching(&checkout) =>
+                {
+                    Ok(false)
+                }
                 _ => Ok(f.ended().is_none_or(|e| e.has_changed().is_err())),
             };
             let result = if matches!(ready, Ok(true)) {
@@ -560,15 +650,17 @@ impl App {
                 );
                 let finishing_cut = matches!(f.stage, Stage::Finishing(_) | Stage::Record(Record::Cut(..)));
                 let result = f.drive(self, live, settings, &mut part).await;
-                if (listed && matches!(result, Ok(Progress::Done(_))))
+                if (making && !matches!(result, Ok(Progress::Running)))
+                    || (listed && matches!(result, Ok(Progress::Done(_))))
                     || (finishing_cut && matches!(&result, Ok(Progress::Done(d)) if d["failed"].is_string()))
                 {
                     pass.carried.push((checkout.clone(), kind));
                 }
                 result
             } else {
+                let kept = if making { f.ticket.keeps_place(self).await } else { Ok(()) };
                 self.beside_add(Work::Move(f));
-                ready.map(|_| Progress::Running)
+                kept.and(ready).map(|_| Progress::Running)
             };
             if let Err(e) = pass.note(&checkout, kind, result) {
                 flights.for_each(|f| self.beside_add(Work::Move(f)));

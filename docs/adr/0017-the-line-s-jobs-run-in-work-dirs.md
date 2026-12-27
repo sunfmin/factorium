@@ -8,8 +8,7 @@ The owner, 2026-11-26: every worktree factorium makes is made in Orca,
 saying what it is and what it is for, and removed once its job is done.
 
 The line's jobs ran in one clone per checkout and kind under the data
-directory, reused forever and kept out of Orca so that it listed no
-unnamed "Detached HEAD" workspaces.
+directory, kept out of Orca, which would list unnamed workspaces.
 
 ## Decision
 
@@ -35,7 +34,9 @@ unnamed "Detached HEAD" workspaces.
   free at once. Orca's removal, by the identity it listed (a work dir made
   since at the path is another), and the delete run beside the ticks: a
   25k-file `.build` held a tick 58 s. What a failed one leaves, the sweep
-  removes. Idle work's dir is made and set aside beside them too (41 s of a tick).
+  removes. Idle work's is set aside there too.
+- Every work dir is made beside the ticks (56,056 files: 62 s of a tick), a
+  move's lock held. The sweep leaves one being made be.
 - A move waiting its turn keeps its work dir as made until its rev moves or
   something ran in it: reset each tick, git wrote every file again (52 s).
 - Each tick, the daemon removes a work dir whose job no longer runs. One
@@ -52,4 +53,3 @@ unnamed "Detached HEAD" workspaces.
 ## Consequences
 
 - A gate rebuilds what changed since the last job of its kind.
-- A process that dies mid-job leaves its work dir until the next tick.

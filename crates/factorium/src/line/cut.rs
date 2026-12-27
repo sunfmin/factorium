@@ -22,6 +22,7 @@ use super::moves::{Flights, Progress, Record, Stage};
 use crate::beside::{Task, Work};
 use crate::heavy::Job;
 use crate::needs::sync_global;
+use crate::workdir::Wanted;
 use crate::{Answer, App, LineDir, fail};
 
 /// A cut whose steps passed, finished beside the daemon's ticks: its tag pushed, its formula
@@ -146,6 +147,17 @@ impl Cutting {
         true
     }
 
+    /// The work dir its steps run in.
+    pub(super) fn dir(&self, c: &Checkout) -> Wanted {
+        let Cutting { version, base, .. } = self;
+        let short = &base[..base.len().min(7)];
+        let about = format!(
+            "factorium's cut of {} {version} from its base {short}: its steps, then the tag and the install.",
+            c.name
+        );
+        Wanted { kind: LineDir::Cut, label: format!("{} {version}", c.name), about, rev: base.clone(), merge: None }
+    }
+
     pub(super) fn job<'a>(&'a self, c: &Checkout, bound: Option<i64>, here: &'a Git) -> (Job<'a>, String) {
         let job = Job::cut(&c.name, bound, &here.dir, &self.cut.steps, &self.version, self.cut.limit);
         (job, format!("cut:{}:{}:{}", c.name, self.version, self.base))
@@ -190,17 +202,6 @@ impl App {
             Err(last) => (next_version(last.as_deref()), None),
         };
         Ok(Some(Cutting { version, base, cut, tagged }))
-    }
-
-    /// The work dir the steps of `cutting` run in.
-    pub(super) fn cut_dir(&self, c: &Checkout, cutting: &Cutting, backend: &str) -> Answer<Git> {
-        let Cutting { version, base, .. } = cutting;
-        let short = &base[..base.len().min(7)];
-        let about = format!(
-            "factorium's cut of {} {version} from its base {short}: its steps, then the tag and the install.",
-            c.name
-        );
-        self.work_dir(c, LineDir::Cut, backend, &format!("{} {version}", c.name), &about, base)
     }
 
     /// Installs the version `cutting` found tagged at `tagged`.

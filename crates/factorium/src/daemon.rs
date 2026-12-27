@@ -224,7 +224,6 @@ impl App {
         Box::pin(async {
             let first = {
                 let mut m = self.memory.lock().unwrap();
-                m.worktrees = None;
                 !std::mem::replace(&mut m.ticks, true)
             };
             let start = self.now();

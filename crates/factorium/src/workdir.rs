@@ -158,13 +158,57 @@ struct Leftover {
     holds: Result<Option<String>, String>,
 }
 
-/// A line move's work dir as it was made at `rev`, nothing run in it since: a move waiting its
-/// turn, which asks each tick, is answered with it as it is ([`App::work_dir`]).
+/// The work dir a promotion or a cut asks for: named `label` after its kind (it starts with the
+/// checkout's name), `about` saying what runs there, at `rev`, `merge` merged onto that.
+#[derive(Clone)]
+pub(crate) struct Wanted {
+    pub(crate) kind: LineDir,
+    pub(crate) label: String,
+    pub(crate) about: String,
+    pub(crate) rev: String,
+    pub(crate) merge: Option<BaseMerge>,
+}
+
+/// A base moved outside factorium, merged onto a promotion's tip as a landing merges a branch: one
+/// merge commit, conflicts only in `records` (which the gate regenerates) taking the tip's copy.
+/// Dated `at`, it is the same commit each time it is made.
+#[derive(Clone, PartialEq, Eq)]
+pub(crate) struct BaseMerge {
+    pub(crate) base: String,
+    pub(crate) message: String,
+    pub(crate) records: Vec<String>,
+    pub(crate) at: i64,
+}
+
+/// How a [`BaseMerge`] went: its commit and the records it took from the tip's copy, or why it does
+/// not merge.
+pub(crate) type Merge = Result<(String, Vec<String>), String>;
+
+/// A work dir made as it was [`Wanted`]: where, and how its merge went, if it asked for one.
+#[derive(Clone)]
+pub(crate) struct Ready {
+    pub(crate) here: Git,
+    pub(crate) merged: Option<Merge>,
+}
+
+/// A line move's work dir as it was made, nothing run in it since: a move waiting its turn, which
+/// asks each tick, is answered with it as it is ([`App::work_dir_ready`]).
 pub(crate) struct Untouched {
     backend: String,
-    label: String,
-    rev: String,
-    here: Git,
+    wanted: Wanted,
+    ready: Ready,
+}
+
+/// How a work dir's placement is taken ([`Dirs::placement`]).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Placing {
+    /// To make one there: alone.
+    Makes,
+    /// To end one: beside the others that end.
+    Ends,
+    /// The sweep's end of one left over: refused, `work_dir_busy`, while one is made there, which
+    /// can take a minute no tick waits.
+    Sweeps,
 }
 
 /// What makes and ends the work dirs, apart from the app: a job that makes its own beside the
@@ -175,30 +219,39 @@ pub(crate) struct Dirs {
     host: std::sync::Arc<dyn factorium_host::Host>,
     data: crate::data::Data,
     pub(crate) backend: String,
-    ticks: bool,
     caches: Caches,
+}
+
+impl BaseMerge {
+    /// Merges it onto what `here` has checked out, the records it took from the tip's copy keeping
+    /// the base's verdicts the gate does not rewrite.
+    fn onto(&self, here: &Git) -> Answer<Merge> {
+        let merge = here.clone().dated_at(self.at).merge(&self.base, &self.message, &self.records);
+        if let Ok((_, regenerated)) = &merge {
+            crate::line::keep_verdicts(here, &self.base, regenerated)?;
+        }
+        Ok(merge.map_err(|e| e.to_string()))
+    }
 }
 
 impl Dirs {
     /// The backend chooses the actual path, including any numbered suffix. Lock its placement
     /// file across processes for all slots of this checkout and kind. Removals share the lock
     /// so one slow removal never holds up another slot's end. Creation needs it exclusively.
-    fn placement(&self, kind: LineDir, checkout: &str, removing: bool) -> Answer<Lock> {
+    fn placement(&self, kind: LineDir, checkout: &str, placing: Placing) -> Answer<Lock> {
         let path = self.data.made_in(kind, checkout);
         let failed = |e| Refusal::new("work_dir", format!("{}: {e}", path.display()));
         let file = std::fs::create_dir_all(self.data.line(kind))
             .and_then(|()| File::options().read(true).write(true).create(true).truncate(false).open(&path))
             .map_err(failed)?;
-        if removing {
-            file.lock_shared().map_err(failed)?;
-        } else if !self.ticks || matches!(kind, LineDir::Landing | LineDir::Idle) {
-            // Stacking and idle work make theirs on their own thread, and commands by hand can wait too.
-            file.lock().map_err(failed)?;
-        } else {
-            file.try_lock().map_err(|e| match e {
-                TryLockError::WouldBlock => Refusal::new("work_dir_busy", "the backend still holds the work dir"),
+        match placing {
+            // Each is made on a thread of its own, or by a command, which can wait.
+            Placing::Makes => file.lock().map_err(failed)?,
+            Placing::Ends => file.lock_shared().map_err(failed)?,
+            Placing::Sweeps => file.try_lock_shared().map_err(|e| match e {
+                TryLockError::WouldBlock => Refusal::new("work_dir_busy", "a work dir is being made there"),
                 TryLockError::Error(e) => failed(e),
-            })?;
+            })?,
         }
         Ok(Lock(file))
     }
@@ -206,11 +259,11 @@ impl Dirs {
     /// The work dir of `c`'s job of `kind`, `label` naming it after the kind
     /// (it starts with the checkout's name) and `about` saying what runs
     /// there: a backend worktree of the checkout detached at `rev`, the
-    /// declared caches of its `slot` moved in. A job waiting its turn asks each tick: this
+    /// declared caches of its `slot` moved in. This
     /// process reuses its slot even when the tip or version in the name changes. Jobs that run at
     /// once (a checkout's stacked landings) each take a slot of their own, its path and cache;
     /// every other job takes slot 0. `listed` is the backend's worktrees as read for the work dirs
-    /// asked for together (a tick's, a stacking's): read here if it holds none yet, the one made
+    /// a stacking asks for together: read here if it holds none yet, the one made
     /// added to it, so those asked for together list them once (factorium#842).
     pub(crate) fn make(
         &self,
@@ -221,7 +274,7 @@ impl Dirs {
         (label, about): (&str, &str),
         rev: &str,
     ) -> Answer<Git> {
-        let placement = self.placement(kind, &c.name, false)?;
+        let placement = self.placement(kind, &c.name, Placing::Makes)?;
         let (name, comment) = named(kind, label, about);
         let backend = self.host.backend(&self.backend);
         let listed = match listed {
@@ -294,6 +347,8 @@ impl Dirs {
         here.detached(rev).map_err(fail("git"))?;
         self.caches.lock().unwrap().insert(path.clone(), cache.clone());
         restore_mtimes(&here, &cache);
+        // Here, on the job's own thread: the tick that ends it asks git what changed.
+        here.refresh();
         for dir in cached(&path) {
             let (kept, there) = (cache.join(&dir), path.join(&dir));
             if kept.exists() && !there.exists() {
@@ -308,7 +363,8 @@ impl Dirs {
     /// [`Ending::finish`]. Answers why it is not removed, if it is not. For a job's own thread,
     /// which waits on nothing the ticks do.
     pub(crate) fn end(&self, kind: LineDir, checkout: &str, dir: &Path) -> Result<(), String> {
-        self.set_aside(kind, checkout, dir, self.placement(kind, checkout, true), &mut |_| ()).finish(&self.host)
+        self.set_aside(kind, checkout, dir, self.placement(kind, checkout, Placing::Ends), &mut |_| ())
+            .finish(&self.host)
     }
 
     /// What of the end of the work dir at `dir` of `checkout`'s job of `kind` is quick: its
@@ -422,54 +478,57 @@ impl App {
     /// What makes and ends the work dirs, for a job's thread.
     pub(crate) fn dirs(&self, backend: &str) -> Dirs {
         let m = self.memory.lock().unwrap();
-        Dirs {
-            host: self.host.clone(),
-            data: self.data(),
-            backend: backend.into(),
-            ticks: m.ticks,
-            caches: m.caches.clone(),
-        }
+        Dirs { host: self.host.clone(), data: self.data(), backend: backend.into(), caches: m.caches.clone() }
     }
 
-    /// The work dir of `c`'s job of `kind`, as [`Dirs::make`] makes it, used by this process; the
-    /// one it made at `rev` as it is, unless something ran in it since ([`App::work_dir_touched`]). A
-    /// tick's work dirs share one listing of the backend's worktrees, read at the first it asks
-    /// for; one asked for by hand lists them itself.
-    pub(crate) fn work_dir(
+    /// Takes the work dir this process made of `c`'s move as it is `wanted`, unless something ran in
+    /// it since ([`App::work_dir_touched`]); [`App::work_dir_made`] keeps it again.
+    pub(crate) fn work_dir_ready(&self, c: &Checkout, backend: &str, wanted: &Wanted) -> Option<Ready> {
+        let slot = self.data().cache(wanted.kind, &c.name, 0);
+        let same = |u: &Untouched| {
+            let (was, now) = (&u.wanted, wanted);
+            u.backend == backend
+                && (&was.rev, &was.label, &was.merge) == (&now.rev, &now.label, &now.merge)
+                && u.ready.here.dir.is_dir()
+        };
+        // One made as something else is no longer as it was, even where making it anew fails half way.
+        self.memory.lock().unwrap().untouched.remove(&slot).filter(same).map(|u| u.ready)
+    }
+
+    /// Makes the work dir of `c`'s move as it is `wanted` ([`Dirs::make`]), or takes the one it
+    /// has, `here`, at `wanted`'s rev; then merges what it asks for there. Beside the ticks: git
+    /// writes every file of a new one, a minute for 56,000 of them.
+    pub(crate) fn work_dir_making(
         &self,
         c: &Checkout,
-        kind: LineDir,
         backend: &str,
-        label: &str,
-        about: &str,
-        rev: &str,
-    ) -> Answer<Git> {
-        let slot = self.data().cache(kind, &c.name, 0);
-        let kept = self.memory.lock().unwrap().untouched.remove(&slot);
-        let same = |u: &Untouched| u.backend == backend && u.rev == rev && u.label == label && u.here.dir.is_dir();
-        let here = match kept.filter(same) {
-            Some(u) => u.here,
-            None => {
-                let dirs = self.dirs(backend);
-                let ticks = dirs.ticks;
-                let mut listed = if ticks { self.memory.lock().unwrap().worktrees.take() } else { None };
-                let made = dirs.make(&mut listed, c, kind, 0, (label, about), rev);
-                if ticks {
-                    self.memory.lock().unwrap().worktrees = listed;
-                }
-                made?
-            }
-        };
-        self.work_dir_used(&here.dir);
-        let untouched = Untouched { backend: backend.into(), label: label.into(), rev: rev.into(), here: here.clone() };
+        wanted: &Wanted,
+        here: Option<Git>,
+    ) -> Task<Answer<Ready>> {
+        let (dirs, c, w) = (self.dirs(backend), c.clone(), wanted.clone());
+        Task::blocking(move || {
+            let here = match here {
+                Some(here) => here,
+                None => dirs.make(&mut None, &c, w.kind, 0, (&w.label, &w.about), &w.rev)?,
+            };
+            let merged = w.merge.map(|m| m.onto(&here)).transpose()?;
+            Ok(Ready { here, merged })
+        })
+    }
+
+    /// `ready`, made of `c`'s move as it was `wanted`, is used by this process, and is as made until
+    /// something runs in it.
+    pub(crate) fn work_dir_made(&self, c: &Checkout, backend: &str, wanted: Wanted, ready: &Ready) {
+        self.work_dir_used(&ready.here.dir);
+        let slot = self.data().cache(wanted.kind, &c.name, 0);
+        let untouched = Untouched { backend: backend.into(), wanted, ready: ready.clone() };
         self.memory.lock().unwrap().untouched.insert(slot, untouched);
-        Ok(here)
     }
 
     /// Something runs in the work dir `dir`, or changes it, and its job may ask for it again: it is
     /// reset then.
     pub(crate) fn work_dir_touched(&self, dir: &Path) {
-        self.memory.lock().unwrap().untouched.retain(|_, u| u.here.dir != dir);
+        self.memory.lock().unwrap().untouched.retain(|_, u| u.ready.here.dir != dir);
     }
 
     /// The work dir `dir` this process made is used: by a tick's job, the sweep leaves it while a
@@ -515,24 +574,35 @@ impl App {
         dir: &Path,
         parts: Parts<'_>,
     ) -> Result<(), String> {
-        self.work_dir_touched(dir);
-        {
-            let mut m = self.memory.lock().unwrap();
-            m.work_dirs.remove(dir);
-            if let Some(l) = &mut m.worktrees {
-                l.retain(|l| l.path != dir);
-            }
-        }
+        self.work_dir_placed(backend, kind, checkout, dir, Placing::Ends, parts).map_err(|e| e.to_string())?
+    }
+
+    /// [`App::work_dir_ending`], its placement taken as `placing`: refused, nothing of it done, where that is.
+    fn work_dir_placed(
+        &self,
+        backend: &str,
+        kind: LineDir,
+        checkout: &str,
+        dir: &Path,
+        placing: Placing,
+        parts: Parts<'_>,
+    ) -> Answer<Result<(), String>> {
         let dirs = self.dirs(backend);
-        let ending = dirs.set_aside(kind, checkout, dir, dirs.placement(kind, checkout, true), parts);
-        self.tree_ending(Some(dir), ending, || ())
+        let placement = match dirs.placement(kind, checkout, placing) {
+            Err(busy) if busy.code == "work_dir_busy" => return Err(busy),
+            taken => taken,
+        };
+        self.work_dir_touched(dir);
+        self.memory.lock().unwrap().work_dirs.remove(dir);
+        let ending = dirs.set_aside(kind, checkout, dir, placement, parts);
+        Ok(self.tree_ending(Some(dir), ending, || ()))
     }
 
     /// Ends the work dir of `idle` beside the ticks, its setting aside
     /// too. Why it is not removed, if it is not, a later tick's sweep says.
     pub(crate) fn work_dir_ended(&self, idle: &crate::idle::Running) {
         let (dirs, checkout, at) = (self.dirs(&idle.backend), idle.checkout.clone(), idle.dir.clone());
-        let placement = dirs.placement(LineDir::Idle, &checkout, true);
+        let placement = dirs.placement(LineDir::Idle, &checkout, Placing::Ends);
         let run = Task::blocking(move || {
             dirs.set_aside(LineDir::Idle, &checkout, &at, placement, &mut |_| ()).finish(&dirs.host)
         });
@@ -778,11 +848,9 @@ impl App {
             let runs = match m.pid {
                 None => true, // kept: the owner's now
                 Some(pid) if pid == me => {
-                    // A stacking and idle work make their work dirs beside the ticks, before a tick asks for them.
+                    // Each job makes its work dir beside the ticks, before a tick asks for it.
                     // A checkout whose fetch runs this tick left be: what it asked keeps its place.
-                    used.contains(&m.path)
-                        || self.fetching(&m.checkout)
-                        || (matches!(m.kind, LineDir::Landing | LineDir::Idle) && self.runs(&m.checkout, m.kind))
+                    used.contains(&m.path) || self.fetching(&m.checkout) || self.making(&m.checkout, m.kind)
                 }
                 Some(pid) => self.host.alive(pid),
             };
@@ -801,9 +869,12 @@ impl App {
                 did.push(kept);
                 continue;
             }
-            did.push(match self.work_dir_done(backend, m.kind, &m.checkout, &m.path) {
-                Ok(()) => json!({ "work_dir": m.name, "path": path, "removed": true }),
-                Err(e) => json!({ "work_dir": m.name, "path": path, "error": e }),
+            let swept = self.work_dir_placed(backend, m.kind, &m.checkout, &m.path, Placing::Sweeps, &mut |_| ());
+            did.push(match swept {
+                // Another is being made there: a later tick's sweep takes this one.
+                Err(_) => continue,
+                Ok(Ok(())) => json!({ "work_dir": m.name, "path": path, "removed": true }),
+                Ok(Err(e)) => json!({ "work_dir": m.name, "path": path, "error": e }),
             });
         }
         for l in self.leftovers(checkouts, backend).into_iter().filter(|l| l.holds == Ok(None)) {

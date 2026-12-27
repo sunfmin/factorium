@@ -11,9 +11,6 @@
   "crates/domain/src/line.rs": {
     "local_refs": 1
   },
-  "crates/domain/src/needs.rs": {
-    "local_refs": 1
-  },
   "crates/domain/src/outbox.rs": {
     "local_refs": 2
   },
@@ -22,9 +19,6 @@
   },
   "crates/domain/src/settings.rs": {
     "local_refs": 1
-  },
-  "crates/domain/src/steps.rs": {
-    "local_refs": 2
   },
   "crates/domain/src/tracker.rs": {
     "local_refs": 3
@@ -108,7 +102,7 @@
     "local_refs": 8
   },
   "crates/factorium/tests/scenarios/one_harness.rs": {
-    "local_refs": 3
+    "local_refs": 2
   },
   "crates/factorium/tests/scenarios/order.rs": {
     "local_refs": 1

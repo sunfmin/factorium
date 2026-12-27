@@ -297,9 +297,6 @@ struct Memory {
     /// Whether this app ticks (the daemon's): the work dirs it makes are asked for tick by tick,
     /// not held until their job ends.
     ticks: bool,
-    /// The backend's worktrees as this tick read them for the work dirs it asks for
-    /// ([`workdir`]): read once a tick, at the first, cleared as the next starts.
-    worktrees: Option<Vec<factorium_host::Listed>>,
     /// Each checkout's range whose mutants' listing a promotion went on past: slimfit found
     /// it owes no record, or its listing failed. A promotion waiting its turn does not list the
     /// same tip again.

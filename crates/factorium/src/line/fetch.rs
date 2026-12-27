@@ -119,7 +119,9 @@ impl App {
                 }
             }
             let (checkout, git, c) = (c.name.clone(), self.host.git(&c.path), c.clone());
-            let cutting = self.making(&checkout, LineDir::Cut);
+            // The daemon's own whose work dir is being made pushes no tag before this fetch ended:
+            // it goes on only then.
+            let cutting = self.making(&checkout, LineDir::Cut) && !self.cut_dir_making(&checkout);
             let end = Task::blocking(move || fetch(&c, &git));
             self.beside_add(Work::Fetch(Fetching { checkout, cutting, end }));
         }

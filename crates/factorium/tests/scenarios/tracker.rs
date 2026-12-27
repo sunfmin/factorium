@@ -101,11 +101,9 @@ async fn removing_a_checkout_ends_its_live_workers_and_running_gate_keeps_work_a
     w.git(&tree, &["commit", "-m", "wip"]).unwrap();
     std::fs::write(tree.join("uncommitted.txt"), "half done").unwrap();
 
-    // Advance past promote_bound so the slow gate starts running beside the ticks.
+    // Advance past promote_bound: its work dir made, the slow gate runs beside the ticks.
     w.advance(31);
-    w.app.fetch_of_before_tick(|_| true).await.unwrap();
-    w.tick_alone().await;
-    crate::fixture::until_file(&hold.join("started")).await;
+    w.ticks_to(&hold.join("started")).await;
     let pid: u32 = std::fs::read_to_string(hold.join("pid")).unwrap().trim().parse().unwrap();
     assert!(factorium::host::procs::alive(pid), "slow gate runs before removal");
     assert!(w.finding(&format!("halt:web#{second}")).await.is_some(), "urgent halt stands before removal");

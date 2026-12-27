@@ -98,6 +98,31 @@ async fn a_queued_gate_no_longer_due_leaves_the_queue() {
 /// Seen 2026-11-19 (factorium#112): the daemon queued a slow gate, then
 /// execed the binary its own cut installed, as the same pid. The new process
 /// never asked for the gate again nor ended it, so it held the queue's head.
+/// The swap forgets the work dir a waiting promotion's gate waits in, and the next binary makes it
+/// anew beside its ticks: the gate keeps its place in the queue until it is asked for again there.
+#[tokio::test]
+async fn a_promotion_s_waiting_gate_keeps_its_place_while_a_swapped_daemon_makes_its_work_dir_anew() {
+    let w = World::new();
+    w.checkout("web").await;
+    w.kit().await;
+    w.push_by_hand("web", "proving", "next", "x");
+    w.while_busy(async {
+        w.tick().await;
+        let queued = w.queued_entry("slow gate of web").await;
+        assert!(queued["started_at"].is_null(), "{queued}");
+        let swapped = w.run();
+        swapped.daemon_start().await.unwrap();
+        for _ in 0..4 {
+            w.advance(1);
+            swapped.tick().await.unwrap();
+            let now = w.queued_entry("slow gate of web").await;
+            assert_eq!((&now["id"], &now["queued_at"]), (&queued["id"], &queued["queued_at"]), "{now}");
+            bounded("what runs beside the tick", swapped.beside_ended()).await;
+        }
+    })
+    .await;
+}
+
 #[tokio::test]
 async fn a_daemon_swapped_in_place_ends_its_queued_job_no_longer_due() {
     let w = World::new();
@@ -594,10 +619,13 @@ async fn two_overdue_cuts_of_checkouts_fetched_in_alternate_ticks_do_not_hold_ea
     w.while_busy(async {
         // Past the cut bound of 24 h: each cut is a line move past its bound.
         w.advance(24 * 60 + 1);
-        // Both start their fetches, then both are asked: each cut waits for room.
-        later(&w).await;
-        later(&w).await;
-        assert_eq!(cuts(&w).await, ["cut of api", "cut of web"]);
+        // Their fetches, their work dirs' making, then both are asked: each cut waits for room.
+        bounded("both cuts queued", async {
+            while cuts(&w).await != ["cut of api", "cut of web"] {
+                later(&w).await;
+            }
+        })
+        .await;
         // api's fetch a tick early: from now on api is asked in the ticks web fetches in, and back.
         bounded("api's fetch", w.app.fetch_of_before_tick(|c| c == "api")).await.unwrap();
         for _ in 0..3 {

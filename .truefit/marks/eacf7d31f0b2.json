@@ -1,0 +1,5 @@
+{
+  "mark": "promise",
+  "sentence": "Every work dir is made beside the ticks (56,056 files: 62 s of a tick), a move's lock held.",
+  "source": "docs/adr/0017-the-line-s-jobs-run-in-work-dirs.md:38"
+}
